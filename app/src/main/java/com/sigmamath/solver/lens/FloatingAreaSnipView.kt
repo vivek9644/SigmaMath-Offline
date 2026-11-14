@@ -1,0 +1,494 @@
+package com.sigmamath.solver.lens
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+
+/**
+ * Interactive Full-Screen Area Snip Viewfinder:
+ * 1. Semi-transparent dimmed overlay with clear crop hole.
+ * 2. 4 corner resize handles + box drag with clamping.
+ * 3. Top Header Bar with title, instructions, and close button.
+ * 4. Bottom Controls with Cancel, Full Screen, and "Solve Now" buttons.
+ * 5. Back Key handling to safely dismiss without trapping the user.
+ * 6. Visual scanning spinner when solve is triggered.
+ */
+@SuppressLint("ViewConstructor")
+class FloatingAreaSnipView(
+    context: Context,
+    private val isHindi: Boolean = true,
+    private val onSnipConfirmed: (cropX: Int, cropY: Int, cropWidth: Int, cropHeight: Int) -> Unit,
+    private val onDismiss: () -> Unit
+) : FrameLayout(context) {
+
+    private val cropRect = RectF()
+    private var isInitialized = false
+    private var isProcessing = false
+
+    private lateinit var canvasView: SnipCanvasView
+    private lateinit var topBarView: LinearLayout
+    private lateinit var bottomBarView: LinearLayout
+    private lateinit var loadingOverlay: LinearLayout
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
+
+        setupViews()
+    }
+
+    private fun dpToPx(dp: Float): Int {
+        return (dp * context.resources.displayMetrics.density + 0.5f).toInt()
+    }
+
+    private fun setupViews() {
+        // 1. Drawing Canvas for Dim Overlay & Crop Box
+        canvasView = SnipCanvasView(context)
+        addView(canvasView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        // 2. Top Header Bar
+        topBarView = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpToPx(14f), dpToPx(10f), dpToPx(14f), dpToPx(10f))
+
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EE0F172A"))
+                cornerRadius = dpToPx(16f).toFloat()
+                setStroke(dpToPx(1f), Color.parseColor("#6366F1"))
+            }
+
+            val iconText = TextView(context).apply {
+                text = "📷"
+                textSize = 18f
+                setPadding(0, 0, dpToPx(8f), 0)
+            }
+            addView(iconText)
+
+            val textColumn = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+                val titleView = TextView(context).apply {
+                    text = if (isHindi) "OCR स्निप टूल" else "Area Snip & OCR"
+                    setTextColor(Color.WHITE)
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                }
+                val subView = TextView(context).apply {
+                    text = if (isHindi) "बॉक्स को सवाल पर रखें और 'हल करें' दबाएं" else "Drag box over equation & tap Solve"
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    textSize = 10f
+                }
+                addView(titleView)
+                addView(subView)
+            }
+            addView(textColumn)
+
+            // Close button (✖)
+            val closeBtn = TextView(context).apply {
+                text = "✖"
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                val btnSize = dpToPx(34f)
+                layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#DC2626"))
+                }
+                setOnClickListener { cancelSnip() }
+            }
+            addView(closeBtn)
+        }
+
+        val topParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setMargins(dpToPx(16f), dpToPx(36f), dpToPx(16f), 0)
+        }
+        addView(topBarView, topParams)
+
+        // 3. Bottom Action Controls Bar
+        bottomBarView = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dpToPx(10f), dpToPx(8f), dpToPx(10f), dpToPx(8f))
+
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F50F172A"))
+                cornerRadius = dpToPx(20f).toFloat()
+                setStroke(dpToPx(1.2f), Color.parseColor("#6366F1"))
+            }
+
+            // Cancel Button
+            val cancelBtn = TextView(context).apply {
+                text = if (isHindi) "✖ रद्द करें" else "✖ Cancel"
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dpToPx(12f), dpToPx(8f), dpToPx(12f), dpToPx(8f))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#334155"))
+                    cornerRadius = dpToPx(12f).toFloat()
+                }
+                setOnClickListener { cancelSnip() }
+            }
+            addView(cancelBtn)
+
+            val spacer1 = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dpToPx(8f), 1)
+            }
+            addView(spacer1)
+
+            // Full Screen Snip Button
+            val fullScreenBtn = TextView(context).apply {
+                text = if (isHindi) "📱 पूरी स्क्रीन" else "📱 Full Screen"
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dpToPx(12f), dpToPx(8f), dpToPx(12f), dpToPx(8f))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1E1B4B"))
+                    cornerRadius = dpToPx(12f).toFloat()
+                    setStroke(dpToPx(1f), Color.parseColor("#818CF8"))
+                }
+                setOnClickListener {
+                    snipFullScreen()
+                }
+            }
+            addView(fullScreenBtn)
+
+            val spacer2 = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dpToPx(8f), 1)
+            }
+            addView(spacer2)
+
+            // Solve / Confirm Button
+            val solveBtn = TextView(context).apply {
+                text = if (isHindi) "⚡ हल करें (Solve)" else "⚡ Solve Now"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dpToPx(16f), dpToPx(10f), dpToPx(16f), dpToPx(10f))
+                background = GradientDrawable().apply {
+                    colors = intArrayOf(Color.parseColor("#4F46E5"), Color.parseColor("#7C3AED"), Color.parseColor("#EC4899"))
+                    orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                    cornerRadius = dpToPx(14f).toFloat()
+                }
+                setOnClickListener { confirmSnip() }
+            }
+            addView(solveBtn)
+        }
+
+        val bottomParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            setMargins(dpToPx(12f), 0, dpToPx(12f), dpToPx(48f))
+        }
+        addView(bottomBarView, bottomParams)
+
+        // 4. Loading Overlay (shown when processing solve)
+        loadingOverlay = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#CC000000"))
+
+            val spinner = ProgressBar(context).apply {
+                isIndeterminate = true
+            }
+            addView(spinner)
+
+            val loadingText = TextView(context).apply {
+                text = if (isHindi) "गणितीय प्रश्न पहचाना जा रहा है..." else "Scanning math problem..."
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dpToPx(12f), 0, dpToPx(16f))
+            }
+            addView(loadingText)
+
+            val cancelLoadingBtn = TextView(context).apply {
+                text = if (isHindi) "✖ रद्द करें" else "✖ Cancel"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dpToPx(18f), dpToPx(10f), dpToPx(18f), dpToPx(10f))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#334155"))
+                    cornerRadius = dpToPx(12f).toFloat()
+                    setStroke(dpToPx(1f), Color.parseColor("#64748B"))
+                }
+                setOnClickListener { cancelSnip() }
+            }
+            addView(cancelLoadingBtn)
+        }
+        addView(loadingOverlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                cancelSnip()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun snipFullScreen() {
+        if (isProcessing) return
+        isProcessing = true
+        loadingOverlay.visibility = View.VISIBLE
+        topBarView.visibility = View.GONE
+        bottomBarView.visibility = View.GONE
+
+        onSnipConfirmed(
+            0,
+            0,
+            width.coerceAtLeast(1),
+            height.coerceAtLeast(1)
+        )
+    }
+
+    fun confirmSnip() {
+        if (isProcessing) return
+        isProcessing = true
+        loadingOverlay.visibility = View.VISIBLE
+        topBarView.visibility = View.GONE
+        bottomBarView.visibility = View.GONE
+
+        val cropLeft = cropRect.left.toInt().coerceAtLeast(0)
+        val cropTop = cropRect.top.toInt().coerceAtLeast(0)
+        val cropW = cropRect.width().toInt().coerceIn(1, width - cropLeft)
+        val cropH = cropRect.height().toInt().coerceIn(1, height - cropTop)
+
+        onSnipConfirmed(cropLeft, cropTop, cropW, cropH)
+    }
+
+    fun cancelSnip() {
+        isProcessing = false
+        loadingOverlay.visibility = View.GONE
+        onDismiss()
+    }
+
+    /**
+     * Inner Canvas View handling drawing the translucent dark overlay,
+     * the transparent cutout, glowing borders, and interactive touch handles.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    inner class SnipCanvasView(context: Context) : View(context) {
+
+        private val dimPaint = Paint().apply {
+            color = Color.parseColor("#A6000000") // 65% dark dim
+            style = Paint.Style.FILL
+        }
+        private val transparentPaint = Paint().apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        private val borderPaint = Paint().apply {
+            color = Color.parseColor("#818CF8")
+            style = Paint.Style.STROKE
+            strokeWidth = dpToPx(2.5f).toFloat()
+            isAntiAlias = true
+        }
+        private val handlePaint = Paint().apply {
+            color = Color.parseColor("#EC4899")
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+        private val handleBorderPaint = Paint().apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = dpToPx(2f).toFloat()
+            isAntiAlias = true
+        }
+
+        private var activeTouchMode = TouchMode.NONE
+        private var activePointerId = MotionEvent.INVALID_POINTER_ID
+        private var lastTouchX = 0f
+        private var lastTouchY = 0f
+        private val handleRadius = dpToPx(20f).toFloat()
+        private val minBoxWidth = dpToPx(100f).toFloat()
+        private val minBoxHeight = dpToPx(60f).toFloat()
+
+        init {
+            setWillNotDraw(false)
+            setLayerType(LAYER_TYPE_HARDWARE, null)
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (!isInitialized && w > 0 && h > 0) {
+                isInitialized = true
+                val boxW = (w * 0.85f).coerceAtMost(dpToPx(380f).toFloat())
+                val boxH = (h * 0.28f).coerceIn(dpToPx(160f).toFloat(), dpToPx(320f).toFloat())
+                val left = (w - boxW) / 2f
+                val top = (h - boxH) / 2.5f
+                cropRect.set(left, top, left + boxW, top + boxH)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (!isInitialized) return
+
+            // 1. Dim the whole screen
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+
+            // 2. Cut out clear transparent viewport
+            canvas.drawRect(cropRect, transparentPaint)
+
+            // 3. Draw neon bounding border
+            canvas.drawRect(cropRect, borderPaint)
+
+            // 4. Draw 4 corner handles
+            val corners = listOf(
+                Pair(cropRect.left, cropRect.top),
+                Pair(cropRect.right, cropRect.top),
+                Pair(cropRect.left, cropRect.bottom),
+                Pair(cropRect.right, cropRect.bottom)
+            )
+
+            corners.forEach { (cx, cy) ->
+                canvas.drawCircle(cx, cy, handleRadius * 0.6f, handlePaint)
+                canvas.drawCircle(cx, cy, handleRadius * 0.6f, handleBorderPaint)
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (isProcessing) return false
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    activePointerId = event.getPointerId(0)
+                    val x = event.getX(0)
+                    val y = event.getY(0)
+                    lastTouchX = x
+                    lastTouchY = y
+
+                    activeTouchMode = when {
+                        isNear(x, y, cropRect.right, cropRect.bottom) -> TouchMode.RESIZE_BR
+                        isNear(x, y, cropRect.left, cropRect.bottom) -> TouchMode.RESIZE_BL
+                        isNear(x, y, cropRect.right, cropRect.top) -> TouchMode.RESIZE_TR
+                        isNear(x, y, cropRect.left, cropRect.top) -> TouchMode.RESIZE_TL
+                        cropRect.contains(x, y) -> TouchMode.DRAG_BOX
+                        else -> {
+                            val w = cropRect.width()
+                            val h = cropRect.height()
+                            val newLeft = (x - w / 2f).coerceIn(0f, width.toFloat() - w)
+                            val newTop = (y - h / 2f).coerceIn(dpToPx(70f).toFloat(), height.toFloat() - h - dpToPx(100f))
+                            cropRect.set(newLeft, newTop, newLeft + w, newTop + h)
+                            invalidate()
+                            TouchMode.DRAG_BOX
+                        }
+                    }
+                    return true
+                }
+
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // Ignore secondary touches so 2 fingers do not distort crop box
+                    return true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val pointerIndex = event.findPointerIndex(activePointerId)
+                    if (pointerIndex == -1) return false
+
+                    val x = event.getX(pointerIndex)
+                    val y = event.getY(pointerIndex)
+
+                    val dx = x - lastTouchX
+                    val dy = y - lastTouchY
+
+                    val maxW = width.toFloat()
+                    val maxH = height.toFloat()
+
+                    when (activeTouchMode) {
+                        TouchMode.DRAG_BOX -> {
+                            val w = cropRect.width()
+                            val h = cropRect.height()
+
+                            val newLeft = (cropRect.left + dx).coerceIn(0f, maxW - w)
+                            val newTop = (cropRect.top + dy).coerceIn(dpToPx(70f).toFloat(), maxH - h - dpToPx(100f))
+                            cropRect.set(newLeft, newTop, newLeft + w, newTop + h)
+                        }
+                        TouchMode.RESIZE_BR -> {
+                            cropRect.right = (cropRect.right + dx).coerceIn(cropRect.left + minBoxWidth, maxW)
+                            cropRect.bottom = (cropRect.bottom + dy).coerceIn(cropRect.top + minBoxHeight, maxH - dpToPx(80f))
+                        }
+                        TouchMode.RESIZE_BL -> {
+                            cropRect.left = (cropRect.left + dx).coerceIn(0f, cropRect.right - minBoxWidth)
+                            cropRect.bottom = (cropRect.bottom + dy).coerceIn(cropRect.top + minBoxHeight, maxH - dpToPx(80f))
+                        }
+                        TouchMode.RESIZE_TR -> {
+                            cropRect.right = (cropRect.right + dx).coerceIn(cropRect.left + minBoxWidth, maxW)
+                            cropRect.top = (cropRect.top + dy).coerceIn(dpToPx(70f).toFloat(), cropRect.bottom - minBoxHeight)
+                        }
+                        TouchMode.RESIZE_TL -> {
+                            cropRect.left = (cropRect.left + dx).coerceIn(0f, cropRect.right - minBoxWidth)
+                            cropRect.top = (cropRect.top + dy).coerceIn(dpToPx(70f).toFloat(), cropRect.bottom - minBoxHeight)
+                        }
+                        TouchMode.NONE -> {}
+                    }
+
+                    lastTouchX = x
+                    lastTouchY = y
+                    invalidate()
+                    return true
+                }
+
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val pointerIndex = event.actionIndex
+                    val pointerId = event.getPointerId(pointerIndex)
+                    if (pointerId == activePointerId) {
+                        val newPointerIndex = if (pointerIndex == 0) 1 else 0
+                        if (newPointerIndex < event.pointerCount) {
+                            activePointerId = event.getPointerId(newPointerIndex)
+                            lastTouchX = event.getX(newPointerIndex)
+                            lastTouchY = event.getY(newPointerIndex)
+                        }
+                    }
+                    return true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    activeTouchMode = TouchMode.NONE
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+
+        private fun isNear(x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+            val dist = Math.hypot((x1 - x2).toDouble(), (y1 - y2).toDouble())
+            return dist <= handleRadius * 1.5f
+        }
+    }
+
+    private enum class TouchMode {
+        NONE, DRAG_BOX, RESIZE_BR, RESIZE_BL, RESIZE_TR, RESIZE_TL
+    }
+}

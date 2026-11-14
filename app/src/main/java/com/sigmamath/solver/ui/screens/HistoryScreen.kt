@@ -1,0 +1,399 @@
+package com.sigmamath.solver.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sigmamath.solver.data.local.ProblemEntity
+import com.sigmamath.solver.ui.components.PrettyMathText
+import com.sigmamath.solver.ui.viewmodel.MathViewModel
+import java.text.SimpleDateFormat
+import java.util.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HistoryScreen(
+    viewModel: MathViewModel,
+    modifier: Modifier = Modifier,
+    onSelectProblem: () -> Unit,
+    onBack: (() -> Unit)? = null
+) {
+    val language by viewModel.language.collectAsState()
+    val isHindi = language == "hi"
+
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val categoryFilter by viewModel.categoryFilter.collectAsState()
+    val historyItems by viewModel.filteredHistory.collectAsState()
+    val favoriteItems by viewModel.favoriteHistory.collectAsState()
+
+    var showClearDialog by remember { mutableStateOf(false) }
+
+    val categories = if (isHindi) {
+        listOf("All" to "सभी", "Favorites" to "पसंदीदा ⭐", "Algebra" to "बीजगणित", "Calculus" to "कलन", "Trigonometry" to "त्रिकोणमिति", "Arithmetic" to "अंकगणित")
+    } else {
+        listOf("All" to "All", "Favorites" to "Favorites ⭐", "Algebra" to "Algebra", "Calculus" to "Calculus", "Trigonometry" to "Trigonometry", "Arithmetic" to "Arithmetic")
+    }
+
+    val displayList = if (categoryFilter == "Favorites") favoriteItems else historyItems
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        val isCompact = maxWidth < 360.dp
+        val horizontalPadding = if (isCompact) 8.dp else 12.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .align(Alignment.TopCenter)
+                .padding(horizontal = horizontalPadding)
+        ) {
+            // Top Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onBack != null) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .testTag("history_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = if (isHindi) "सॉल्वर पर वापस" else "Back to Solver",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = if (isHindi) "लाइब्रेरी एवं इतिहास" else "Library & History",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "${displayList.size} ${if (isHindi) "समीकरण सहेजे गए" else "saved equations"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (displayList.isNotEmpty()) {
+                    IconButton(
+                        onClick = { showClearDialog = true },
+                        modifier = Modifier.testTag("clear_history_btn")
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteSweep,
+                            contentDescription = "Clear All",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            // Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { viewModel.setSearchQuery(it) },
+                placeholder = {
+                    Text(
+                        if (isHindi) "समीकरण या उत्तर खोजें..." else "Search equations or answers...",
+                        fontSize = 13.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .testTag("history_search_input")
+            )
+
+            // Filter Chips Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                categories.forEach { (catKey, catLabel) ->
+                    FilterChip(
+                        selected = categoryFilter == catKey,
+                        onClick = { viewModel.setCategoryFilter(catKey) },
+                        label = { Text(catLabel, fontSize = 12.sp) },
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.testTag("filter_$catKey")
+                    )
+                }
+            }
+
+        // History Items List
+        if (displayList.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 60.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Default.HistoryEdu,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (isHindi) "कोई सहेजा गया प्रश्न नहीं मिला" else "No history items yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isHindi) "समीकरण हल करें और वे यहाँ अपने आप सहेज लिए जाएँगे।"
+                        else "Solve equations and they will be saved here automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
+            ) {
+                items(displayList, key = { it.id }) { item ->
+                    HistoryItemCard(
+                        item = item,
+                        isHindi = isHindi,
+                        onSelect = {
+                            viewModel.loadFromHistory(item)
+                            onSelectProblem()
+                        },
+                        onToggleFavorite = { viewModel.toggleFavorite(item) },
+                        onDelete = { viewModel.deleteProblem(item) }
+                    )
+            }
+        }
+    }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = {
+                Text(if (isHindi) "पूरा इतिहास साफ़ करें?" else "Clear All History?")
+            },
+            text = {
+                Text(
+                    if (isHindi)
+                        "क्या आप वाकई सभी सहेजे गए समीकरण समाधान हटाना चाहते हैं? यह क्रिया पूर्ववत नहीं की जा सकती।"
+                    else
+                        "Are you sure you want to delete all saved solutions? This action cannot be undone."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearAllHistory()
+                        showClearDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isHindi) "हटाएँ" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text(if (isHindi) "रद्द करें" else "Cancel")
+                }
+            }
+        )
+    }
+}
+}
+
+@Composable
+fun HistoryItemCard(
+    item: ProblemEntity,
+    isHindi: Boolean,
+    onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val dateStr = remember(item.timestamp) {
+        val sdf = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
+        sdf.format(Date(item.timestamp))
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .testTag("history_card_${item.id}")
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    val catText = if (isHindi) {
+                        when (item.category) {
+                            "Algebra" -> "बीजगणित"
+                            "Calculus" -> "कलन"
+                            "Trigonometry" -> "त्रिकोणमिति"
+                            "Arithmetic" -> "अंकगणित"
+                            "Geometry" -> "ज्यामिति"
+                            "Matrices" -> "आव्यूह"
+                            else -> item.category
+                        }
+                    } else item.category
+                    Text(
+                        text = catText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = dateStr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(32.dp).testTag("fav_btn_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (item.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                            contentDescription = "Favorite",
+                            tint = if (item.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(32.dp).testTag("delete_btn_${item.id}")
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Delete",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            PrettyMathText(
+                expression = item.equation,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                textColor = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = if (isHindi) "उत्तर: " else "Ans: ",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        PrettyMathText(
+                            expression = item.finalAnswer,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            textColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (isHindi) "हल देखें" else "View Steps",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

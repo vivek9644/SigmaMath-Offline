@@ -1,6 +1,8 @@
 {
   "name": "SigmaMath",
-  "description": "100% pure offline Math Solver with step-by-step solutions in Hindi and English, 2D graph engine, camera OCR, handwriting scratchpad, audio tutor, floating smart lens overlay, and formulas sheet.",
+  "description": "100% pure offline math solver with step-by-step bilingual solutions, 2D graphing, floating smart lens, and on-device ML Kit OCR.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

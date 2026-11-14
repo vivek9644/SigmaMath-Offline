@@ -1,0 +1,843 @@
+package com.sigmamath.solver.ui.screens
+
+import android.Manifest
+import android.graphics.Bitmap
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.sigmamath.solver.lens.FloatingVoiceRecognizer
+import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.sigmamath.solver.R
+import com.sigmamath.solver.ui.components.PrettyMathText
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.sigmamath.solver.core.util.AppHaptics
+import com.sigmamath.solver.core.util.ImageOptimizationUtil
+import com.sigmamath.solver.data.model.SolverUiState
+import com.sigmamath.solver.ui.components.MathKeypad
+import com.sigmamath.solver.ui.components.SolutionCard
+import com.sigmamath.solver.ui.components.SolverErrorCard
+import com.sigmamath.solver.ui.components.SolvingProgressCard
+import com.sigmamath.solver.ui.viewmodel.MathViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun SolverScreen(
+    viewModel: MathViewModel,
+    modifier: Modifier = Modifier,
+    initialScanOpen: Boolean = false,
+    onScanOpened: (() -> Unit)? = null,
+    initialLibraryOpen: Boolean = false,
+    onLibraryOpened: (() -> Unit)? = null,
+    onNavigateToHistory: () -> Unit = {},
+    onNavigateToFormulas: () -> Unit = {},
+    onNavigateToSettings: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    val uiState by viewModel.uiState.collectAsState()
+    val equation by viewModel.inputEquation.collectAsState()
+    val language by viewModel.language.collectAsState()
+    val isHindi = language == "hi"
+    val audioTutorState by viewModel.audioTutorState.collectAsState()
+    val practiceProblem by viewModel.practiceProblem.collectAsState()
+    val isSpeaking = audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.SPEAKING
+
+    var textFieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = equation,
+                selection = TextRange(equation.length)
+            )
+        )
+    }
+
+    // Keep textFieldValue in sync whenever ViewModel's inputEquation is updated externally (e.g. OCR, history, presets)
+    LaunchedEffect(equation) {
+        if (equation != textFieldValue.text) {
+            val newCursorPos = if (textFieldValue.selection.start <= equation.length) {
+                textFieldValue.selection.start
+            } else {
+                equation.length
+            }
+            textFieldValue = TextFieldValue(
+                text = equation,
+                selection = TextRange(newCursorPos)
+            )
+        }
+    }
+
+    val voiceRecognizer = remember { com.sigmamath.solver.lens.FloatingVoiceRecognizer(context) }
+    val voiceState by voiceRecognizer.voiceState.collectAsState()
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            voiceRecognizer.startListening()
+        } else {
+            Toast.makeText(
+                context,
+                if (isHindi) "वॉइस इनपुट के लिए माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission required for voice input",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    LaunchedEffect(voiceState) {
+        when (val state = voiceState) {
+            is com.sigmamath.solver.lens.VoiceState.Success -> {
+                textFieldValue = TextFieldValue(state.recognizedText, TextRange(state.recognizedText.length))
+                viewModel.onEquationChange(state.recognizedText)
+                viewModel.solve()
+            }
+            is com.sigmamath.solver.lens.VoiceState.Error -> {
+                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+            }
+            else -> {}
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRecognizer.destroy()
+        }
+    }
+
+    fun handleKeypadInsertion(symbol: String) {
+        val text = textFieldValue.text
+        val sel = textFieldValue.selection
+        val start = minOf(sel.start, sel.end).coerceIn(0, text.length)
+        val end = maxOf(sel.start, sel.end).coerceIn(0, text.length)
+        val hasSelection = start != end
+        val selectedSubstring = if (hasSelection) text.substring(start, end) else ""
+
+        val (insertedText, cursorOffset) = when {
+            symbol == "(" -> {
+                if (hasSelection) Pair("($selectedSubstring)", selectedSubstring.length + 2)
+                else Pair("()", 1)
+            }
+            symbol.endsWith("(") -> {
+                if (hasSelection) Pair("$symbol$selectedSubstring)", symbol.length + selectedSubstring.length + 1)
+                else Pair("$symbol)", symbol.length)
+            }
+            else -> {
+                Pair(symbol, symbol.length)
+            }
+        }
+
+        val newText = text.substring(0, start) + insertedText + text.substring(end)
+        val newCursor = (start + cursorOffset).coerceIn(0, newText.length)
+        val updatedValue = TextFieldValue(text = newText, selection = TextRange(newCursor))
+        textFieldValue = updatedValue
+        viewModel.onEquationChange(newText)
+    }
+
+    fun handleKeypadBackspace() {
+        val text = textFieldValue.text
+        val sel = textFieldValue.selection
+        val start = minOf(sel.start, sel.end).coerceIn(0, text.length)
+        val end = maxOf(sel.start, sel.end).coerceIn(0, text.length)
+
+        if (start != end) {
+            val newText = text.substring(0, start) + text.substring(end)
+            val updatedValue = TextFieldValue(text = newText, selection = TextRange(start))
+            textFieldValue = updatedValue
+            viewModel.onEquationChange(newText)
+        } else if (start > 0) {
+            val isBetweenEmptyParens = start < text.length && text[start - 1] == '(' && text[start] == ')'
+            val newText = if (isBetweenEmptyParens) {
+                text.substring(0, start - 1) + text.substring(start + 1)
+            } else {
+                text.substring(0, start - 1) + text.substring(start)
+            }
+            val newCursor = (start - 1).coerceIn(0, newText.length)
+            val updatedValue = TextFieldValue(text = newText, selection = TextRange(newCursor))
+            textFieldValue = updatedValue
+            viewModel.onEquationChange(newText)
+        }
+    }
+
+    var showKeypad by remember { mutableStateOf(true) }
+    var isCameraScanActive by remember { mutableStateOf(false) }
+    var isLibraryOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialScanOpen) {
+        if (initialScanOpen) {
+            isCameraScanActive = true
+            onScanOpened?.invoke()
+        }
+    }
+
+    LaunchedEffect(initialLibraryOpen) {
+        if (initialLibraryOpen) {
+            isLibraryOpen = true
+            onLibraryOpened?.invoke()
+        }
+    }
+
+    BackHandler(enabled = isCameraScanActive || isLibraryOpen) {
+        if (isCameraScanActive) {
+            isCameraScanActive = false
+        } else if (isLibraryOpen) {
+            isLibraryOpen = false
+        }
+    }
+
+    // Gallery Photo Picker (100% On-Device ML Kit OCR)
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                try {
+                    val (loaded, detectedText) = withContext(Dispatchers.IO) {
+                        var bitmap: Bitmap? = null
+                        var enhanced: Bitmap? = null
+                        try {
+                            bitmap = ImageOptimizationUtil.decodeSampledBitmapFromUri(
+                                context = context,
+                                uri = uri,
+                                reqWidth = 1080,
+                                reqHeight = 1920
+                            )
+                            if (bitmap == null) {
+                                Pair(false, "")
+                            } else {
+                                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                var ocrText = ""
+                                try {
+                                    val result = com.google.android.gms.tasks.Tasks.await(
+                                        recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                                    )
+                                    ocrText = result.text.trim()
+                                } catch (_: Exception) {}
+
+                                if (ocrText.isBlank() || ImageOptimizationUtil.isLikelyGarbledOcr(ocrText)) {
+                                    enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
+                                    try {
+                                        val retryResult = com.google.android.gms.tasks.Tasks.await(
+                                            recognizer.process(InputImage.fromBitmap(enhanced, 0))
+                                        )
+                                        val retryText = retryResult.text.trim()
+                                        if (retryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(retryText)) {
+                                            ocrText = retryText
+                                        }
+                                    } catch (_: Exception) {}
+                                }
+
+                                val cleanOcr = if (ImageOptimizationUtil.isLikelyGarbledOcr(ocrText)) "" else ocrText
+                                Pair(true, cleanOcr)
+                            }
+                        } finally {
+                            try {
+                                if (enhanced != null && enhanced !== bitmap && !enhanced.isRecycled) {
+                                    enhanced.recycle()
+                                }
+                                if (bitmap != null && !bitmap.isRecycled) {
+                                    bitmap.recycle()
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }
+
+                    if (!loaded) {
+                        Toast.makeText(
+                            context,
+                            if (isHindi) "फोटो लोड नहीं हो सकी" else "Could not load photo",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else if (detectedText.isNotBlank()) {
+                        AppHaptics.success(context)
+                        viewModel.setEquation(detectedText)
+                        viewModel.solveMath(detectedText)
+                    } else {
+                        AppHaptics.error(context)
+                        Toast.makeText(
+                            context,
+                            if (isHindi) "फोटो में गणित का समीकरण स्पष्ट नहीं पढ़ा जा सका। कृपया साफ फोटो चुनें या टाइप करें।" else "Could not clearly read equation from photo. Please choose a clearer photo or type it.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } catch (e: Exception) {
+                    AppHaptics.error(context)
+                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    // Suppress system keyboard when custom math keypad is active
+    LaunchedEffect(showKeypad) {
+        if (showKeypad) {
+            keyboardController?.hide()
+        }
+    }
+
+    // Haptic feedback for completion states
+    LaunchedEffect(uiState) {
+        when (uiState) {
+            is SolverUiState.Solved -> AppHaptics.success(context)
+            is SolverUiState.Error -> AppHaptics.error(context)
+            else -> Unit
+        }
+    }
+
+    if (isCameraScanActive) {
+        CameraScanScreen(
+            viewModel = viewModel,
+            onNavigateBack = { isCameraScanActive = false },
+            onSolveEquation = { scannedText ->
+                if (scannedText.isNotBlank()) {
+                    viewModel.setEquation(scannedText)
+                    viewModel.solveMath(scannedText)
+                }
+                isCameraScanActive = false
+            },
+            showTopBar = true
+        )
+    } else if (isLibraryOpen) {
+        HistoryScreen(
+            viewModel = viewModel,
+            onSelectProblem = {
+                isLibraryOpen = false
+            },
+            onBack = {
+                isLibraryOpen = false
+            }
+        )
+    } else {
+        val quickPills = listOf(
+            "x² − 5x + 6 = 0",
+            "2x + 7 = 21",
+            "d/dx(x³ + 2x − 5)",
+            "∫ (2x + 3) dx",
+            "sin(30°) + cos(60°)",
+            "25% of 800",
+            "det([3, 2; 1, 4])"
+        )
+
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            val isCompact = maxWidth < 360.dp
+            val horizontalPadding = if (isCompact) 8.dp else 12.dp
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 680.dp)
+                    .align(Alignment.TopCenter)
+            ) {
+                // App Top Bar (Consistent logo and title adjustment matching SettingsScreen)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_app_logo),
+                            contentDescription = if (isHindi) "सिग्मा मैथ्स लोगो" else "SigmaMath Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                    RoundedCornerShape(10.dp)
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = if (isHindi) "सिग्मा मैथ्स" else "SigmaMath",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = if (isHindi) "100% ऑफ़लाइन गणित सॉल्वर" else "100% Offline Math Solver",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // Library (लाइब्रेरी) Top Bar Button
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                                .clickable {
+                                    AppHaptics.click(context)
+                                    isLibraryOpen = true
+                                }
+                                .testTag("top_library_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.FolderSpecial,
+                                    contentDescription = "Library",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isHindi) "लाइब्रेरी" else "Library",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // Language Switcher (हिंदी / English)
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                                .clickable {
+                                    viewModel.setLanguage(if (isHindi) "en" else "hi")
+                                }
+                                .testTag("language_toggle_solver")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Translate,
+                                    contentDescription = "Language",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isHindi) "हिंदी" else "English",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+            // Main Scrollable Area for problem input and solutions
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Quick equation chips row with Library shortcut chip
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AssistChip(
+                            onClick = {
+                                AppHaptics.click(context)
+                                isLibraryOpen = true
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.History,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isHindi) "📚 लाइब्रेरी (सहेजे गए)" else "📚 Library (Saved)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.primary,
+                                leadingIconContentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.testTag("quick_chip_library")
+                        )
+
+                        quickPills.forEach { pill ->
+                            SuggestionChip(
+                                onClick = {
+                                    AppHaptics.tick(context)
+                                    viewModel.setEquation(pill)
+                                    viewModel.solve()
+                                },
+                                label = {
+                                    PrettyMathText(
+                                        expression = pill,
+                                        fontSize = 12.sp,
+                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.testTag("pill_$pill")
+                            )
+                        }
+                    }
+                }
+
+                // Math Equation Input Field Card
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isHindi) "समीकरण या प्रश्न दर्ज करें" else "Enter Equation or Problem",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                IconButton(
+                                    onClick = {
+                                        AppHaptics.click(context)
+                                        showKeypad = !showKeypad
+                                    },
+                                    modifier = Modifier.size(28.dp).testTag("toggle_keypad_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showKeypad) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
+                                        contentDescription = "Keypad Toggle",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            OutlinedTextField(
+                                value = textFieldValue,
+                                onValueChange = { newValue ->
+                                    textFieldValue = newValue
+                                    viewModel.onEquationChange(newValue.text)
+                                },
+                                placeholder = {
+                                    Text(
+                                        text = if (isHindi) "उदा. 2x + 5 = 15 या x^2 - 5x + 6 = 0" else "e.g. 2x + 5 = 15 or x^2 - 5x + 6 = 0",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        fontSize = 15.sp
+                                    )
+                                },
+                                trailingIcon = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val isListening = voiceState is com.sigmamath.solver.lens.VoiceState.Listening
+                                        IconButton(
+                                            onClick = {
+                                                AppHaptics.tick(context)
+                                                if (isListening) {
+                                                    voiceRecognizer.stopListening()
+                                                } else {
+                                                    if (FloatingVoiceRecognizer.hasAudioPermission(context)) {
+                                                        voiceRecognizer.startListening()
+                                                    } else {
+                                                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("voice_input_btn")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
+                                                contentDescription = if (isHindi) "बोलकर इनपुट करें" else "Voice Input",
+                                                tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+
+                                        if (textFieldValue.text.isNotBlank()) {
+                                            IconButton(
+                                                onClick = {
+                                                    AppHaptics.tick(context)
+                                                    textFieldValue = TextFieldValue("", TextRange.Zero)
+                                                    viewModel.onClearInput()
+                                                },
+                                                modifier = Modifier.testTag("clear_input_btn")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Clear,
+                                                    contentDescription = if (isHindi) "हटाएँ" else "Clear",
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused && showKeypad) {
+                                            keyboardController?.hide()
+                                        }
+                                    }
+                                    .testTag("equation_input"),
+                                shape = RoundedCornerShape(12.dp),
+                                textStyle = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { viewModel.solve() }),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        AppHaptics.click(context)
+                                        isCameraScanActive = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                        .testTag("btn_camera_scan_solver"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.tertiary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CameraEnhance,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isHindi) "कैमरा" else "Camera",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+
+                                FilledTonalButton(
+                                    onClick = {
+                                        AppHaptics.click(context)
+                                        galleryLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                        .testTag("btn_gallery_picker_solver"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.PhotoLibrary,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isHindi) "गैलरी" else "Gallery",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+
+                                Button(
+                                    onClick = { viewModel.solve() },
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .testTag("btn_solve_now"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Calculate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isHindi) "हल करें" else "Solve",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Results and States
+                when (val state = uiState) {
+                is SolverUiState.Idle -> {
+                    // Card removed per user request
+                }
+                is SolverUiState.Solving -> {
+                    item {
+                        SolvingProgressCard(state = state, isHindi = isHindi)
+                    }
+                }
+                is SolverUiState.Solved -> {
+                    item {
+                        SolutionCard(
+                            solution = state.solution,
+                            isHindi = isHindi,
+                            isSpeaking = isSpeaking,
+                            onToggleAudio = {
+                                if (isSpeaking) {
+                                    viewModel.stopAudioSolution()
+                                } else {
+                                    viewModel.playAudioSolution(state.solution)
+                                }
+                            },
+                            onPracticeSimilar = {
+                                viewModel.generateSimilarPracticeProblem(state.solution.problem, state.solution.category)
+                            },
+                            practiceProblem = practiceProblem,
+                            onLoadPracticeProblem = { newProblem ->
+                                viewModel.onEquationChange(newProblem)
+                                viewModel.solveMath(newProblem)
+                            },
+                            onSolveAnother = {
+                                viewModel.stopAudioSolution()
+                                viewModel.clearPracticeProblem()
+                                viewModel.onClearInput()
+                            }
+                        )
+                    }
+                }
+                is SolverUiState.Error -> {
+                    item {
+                        SolverErrorCard(
+                            state = state,
+                            isHindi = isHindi,
+                            onRetry = { viewModel.retry() },
+                            onDismiss = { viewModel.onClearInput() }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Smart Math Keypad at Bottom
+        AnimatedVisibility(
+            visible = showKeypad,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        ) {
+            MathKeypad(
+                onKeyPress = { handleKeypadInsertion(it) },
+                onBackspace = { handleKeypadBackspace() },
+                onClear = {
+                    textFieldValue = TextFieldValue("", TextRange.Zero)
+                    viewModel.onClearInput()
+                },
+                onSolve = { viewModel.solve() },
+                isHindi = isHindi
+            )
+        }
+            }
+        }
+    }
+}

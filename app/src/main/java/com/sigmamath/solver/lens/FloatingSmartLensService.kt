@@ -1,0 +1,1086 @@
+package com.sigmamath.solver.lens
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.app.NotificationCompat
+import com.sigmamath.solver.MainActivity
+import com.sigmamath.solver.R
+import com.sigmamath.solver.core.util.Logger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * FloatingSmartLensService (Refactored Clean Architecture):
+ * Slim Foreground Service delegating to specialized components:
+ * 1. [OverlayWindowManager] - Window layout params, cutouts, Android 10+ gesture exclusion rects.
+ * 2. [LensGestureController] - Touch handling, hover lens, edge docking, idle dimming, haptics.
+ * 3. [OverlayStateCoordinator] - Overlay modes, deterministic offline math solving.
+ * 4. [OverlayAudioBridge] - TTS audio tutor lifecycle and playback synchronization.
+ */
+class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
+
+    companion object {
+        private const val TAG = "FloatingSmartLens"
+        const val ACTION_START = "com.sigmamath.solver.lens.ACTION_START"
+        const val ACTION_STOP = "com.sigmamath.solver.lens.ACTION_STOP"
+        private const val NOTIFICATION_ID = 2026
+        private const val CHANNEL_ID = "sigmamath_smart_lens_channel"
+
+        var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var isHiddenBySensitiveApp: Boolean = false
+            private set
+
+        var activeInstance: FloatingSmartLensService? = null
+            private set
+
+        fun setOverlayHiddenBySensitiveApp(hidden: Boolean) {
+            isHiddenBySensitiveApp = hidden
+            activeInstance?.updateVisibilityForSensitiveApp(hidden)
+        }
+
+        fun startService(context: Context): Boolean {
+            return try {
+                val intent = Intent(context, FloatingSmartLensService::class.java).apply {
+                    action = ACTION_START
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                isRunning = true
+                SmartLensManager.updateLensActive(true)
+                true
+            } catch (e: Exception) {
+                Logger.e("Failed to start service", e, TAG)
+                false
+            }
+        }
+
+        fun stopService(context: Context) {
+            try {
+                val intent = Intent(context, FloatingSmartLensService::class.java).apply {
+                    action = ACTION_STOP
+                }
+                context.stopService(intent)
+                isRunning = false
+                SmartLensManager.updateLensActive(false)
+            } catch (e: Exception) {
+                Logger.e("Failed to stop service", e, TAG)
+            }
+        }
+    }
+
+    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    // 4 Clean Architecture Modules
+    private lateinit var overlayWindowManager: OverlayWindowManager
+    private lateinit var lensGestureController: LensGestureController
+    private lateinit var stateCoordinator: OverlayStateCoordinator
+    private lateinit var audioBridge: OverlayAudioBridge
+    private lateinit var actionRouter: FloatingActionRouter
+
+    // Views
+    private var bubbleView: View? = null
+    private var hubView: View? = null
+    private var miniAnswerPillView: FloatingMiniAnswerPillView? = null
+    private var isHubOpen = false
+    private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
+    private var bubbleNormalContainer: FrameLayout? = null
+    private var hoverLensView: HoverLensView? = null
+    private var areaSnipView: FloatingAreaSnipView? = null
+    private var dragHudTooltipView: FloatingDragHudTooltipView? = null
+    private var lastHoverDetectedText: String? = null
+
+    // Layer 2 Input Intelligence
+    private val frameDiffEngine = InputIntelligenceManager.FrameDiffEngine()
+    private val throttlingCoordinator = InputIntelligenceManager.ThrottlingCoordinator(500L)
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+        activeInstance = this
+
+        overlayWindowManager = OverlayWindowManager(this)
+        stateCoordinator = OverlayStateCoordinator(this, serviceScope)
+        audioBridge = OverlayAudioBridge(this)
+        lensGestureController = LensGestureController(this, overlayWindowManager, serviceScope, this)
+        actionRouter = FloatingActionRouter(this, stateCoordinator, overlayWindowManager)
+
+        createNotificationChannel()
+        Logger.i("FloatingSmartLensService initialized with Clean Architecture Modules", TAG)
+    }
+
+    fun updateVisibilityForSensitiveApp(hidden: Boolean) {
+        serviceScope.launch(Dispatchers.Main) {
+            val visibility = if (hidden) View.GONE else View.VISIBLE
+            bubbleView?.visibility = visibility
+            if (hidden) {
+                hubView?.visibility = View.GONE
+            } else if (isHubOpen) {
+                hubView?.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+        } catch (e: Exception) {
+            Logger.e("Error starting foreground service", e, TAG)
+            startForeground(NOTIFICATION_ID, buildNotification())
+        }
+
+        isRunning = true
+        SmartLensManager.updateLensActive(true)
+
+        if (bubbleView == null) {
+            setupFloatingBubble()
+        }
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (isRunning) {
+            Logger.i("Task removed from recents; preserving Floating Smart Lens service in foreground", TAG)
+            try {
+                val restartIntent = Intent(applicationContext, FloatingSmartLensService::class.java).apply {
+                    action = ACTION_START
+                }
+                val restartPendingIntent = android.app.PendingIntent.getService(
+                    applicationContext,
+                    101,
+                    restartIntent,
+                    android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val alarmService = getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager
+                alarmService?.set(
+                    android.app.AlarmManager.ELAPSED_REALTIME,
+                    android.os.SystemClock.elapsedRealtime() + 1000,
+                    restartPendingIntent
+                )
+            } catch (e: Exception) {
+                Logger.w("Could not set resurrection alarm on task removal: ${e.message}", TAG)
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            frameDiffEngine.reset()
+            Logger.i("Trimmed ephemeral vision buffers for memory level $level", TAG)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlayWindowManager.updateScreenDimensions()
+        val p = overlayWindowManager.bubbleParams
+        if (p != null) {
+            overlayWindowManager.clampInsideScreen(p)
+            overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
+        }
+        if (isHubOpen) {
+            repositionHub()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        isRunning = false
+        if (activeInstance == this) {
+            activeInstance = null
+        }
+        lensGestureController.cancelIdleTimer()
+        serviceScope.cancel()
+        overlayLifecycleOwner?.destroy()
+        overlayLifecycleOwner = null
+        audioBridge.destroy()
+        removeViews()
+        SmartLensManager.updateLensActive(false)
+        Logger.i("FloatingSmartLensService destroyed", TAG)
+    }
+
+    // ==========================================
+    // BUBBLE SETUP & GESTURE CALLBACKS
+    // ==========================================
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupFloatingBubble() {
+        val sizePx = overlayWindowManager.dpToPx(56f)
+        val params = overlayWindowManager.createBubbleLayoutParams(sizePx)
+
+        val bubbleFrame = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(sizePx, sizePx)
+        }
+
+        val normalView = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            val shape = GradientDrawable().apply {
+                this.shape = GradientDrawable.OVAL
+                colors = intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#A855F7"), Color.parseColor("#EC4899"))
+                orientation = GradientDrawable.Orientation.TL_BR
+                setStroke(overlayWindowManager.dpToPx(2.5f), Color.WHITE)
+            }
+            background = shape
+            elevation = overlayWindowManager.dpToPx(12f).toFloat()
+
+            val iconView = TextView(context).apply {
+                text = "⚡"
+                textSize = 22f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            addView(
+                iconView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER
+                )
+            )
+
+            // Online indicator dot
+            val badgeView = View(context).apply {
+                val badgeShape = GradientDrawable().apply {
+                    this.shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#10B981"))
+                    setStroke(overlayWindowManager.dpToPx(1.2f), Color.WHITE)
+                }
+                background = badgeShape
+            }
+            val badgeSize = overlayWindowManager.dpToPx(11f)
+            val badgeParams = FrameLayout.LayoutParams(badgeSize, badgeSize).apply {
+                gravity = Gravity.TOP or Gravity.END
+                setMargins(0, overlayWindowManager.dpToPx(2f), overlayWindowManager.dpToPx(2f), 0)
+            }
+            addView(badgeView, badgeParams)
+        }
+        bubbleNormalContainer = normalView
+
+        val hoverLens = HoverLensView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            visibility = View.GONE
+        }
+        hoverLensView = hoverLens
+
+        bubbleFrame.addView(normalView)
+        bubbleFrame.addView(hoverLens)
+
+        lensGestureController.attachTouchListener(bubbleFrame, params)
+
+        bubbleView = bubbleFrame
+        overlayWindowManager.addViewSafe(bubbleFrame, params)
+        lensGestureController.startIdleTimer(bubbleFrame, params, isOverlayOpen = false)
+    }
+
+    override fun onBubbleClicked() {
+        hideMiniAnswerPill()
+        if (isHubOpen) {
+            closeHub()
+        } else {
+            lensGestureController.triggerHaptic(1)
+            val p = overlayWindowManager.bubbleParams
+            val scanX = p?.let { it.x + overlayWindowManager.dpToPx(28f) } ?: (overlayWindowManager.screenWidth / 2)
+            val scanY = p?.let { it.y + overlayWindowManager.dpToPx(28f) } ?: (overlayWindowManager.screenHeight / 3)
+
+            val acc = SmartLensAccessibilityService.instance
+            val textNear = acc?.extractTextAtPosition(scanX, scanY)
+                ?: SmartLensAccessibilityService.latestDetectedMath
+                ?: lastHoverDetectedText
+
+            val analysis = ContextAnalyzer.analyze(textNear)
+            stateCoordinator.screenContext.value = analysis
+            stateCoordinator.equation.value = if (analysis.isMath) analysis.rawText else ""
+            stateCoordinator.solution.value = null
+            stateCoordinator.isLoading.value = false
+
+            openHub(FloatingOverlayMode.RADIAL_QUICK_MENU)
+        }
+    }
+
+    override fun onBubbleLongPressed() {
+        lensGestureController.triggerHaptic(1)
+        val isHi = stateCoordinator.getLanguage() == "hi"
+        Toast.makeText(
+            this,
+            if (isHi) "⚡ त्वरित स्क्रीन कैप्चर..." else "⚡ Quick Screen Capture...",
+            Toast.LENGTH_SHORT
+        ).show()
+        actionRouter.execute(FloatingAction.CAPTURE)
+    }
+
+    private fun showDragHudTooltip(x: Int, y: Int) {
+        if (dragHudTooltipView == null) {
+            val hud = FloatingDragHudTooltipView(this)
+            dragHudTooltipView = hud
+            val params = overlayWindowManager.createHudLayoutParams(x, y)
+            overlayWindowManager.addViewSafe(hud, params)
+            hud.show()
+        } else {
+            overlayWindowManager.updateHudPosition(dragHudTooltipView, x, y)
+        }
+    }
+
+    private fun updateDragHudText(text: String?, x: Int, y: Int) {
+        if (dragHudTooltipView == null) {
+            showDragHudTooltip(x, y)
+        } else {
+            overlayWindowManager.updateHudPosition(dragHudTooltipView, x, y)
+        }
+        dragHudTooltipView?.updateDetectedText(text)
+    }
+
+    private fun hideDragHudTooltip() {
+        val hud = dragHudTooltipView ?: return
+        dragHudTooltipView = null
+        hud.hide {
+            overlayWindowManager.removeViewSafe(hud)
+        }
+    }
+
+    override fun onBubbleDragStarted() {
+        hideMiniAnswerPill()
+        lastHoverDetectedText = null
+        val p = overlayWindowManager.bubbleParams
+        if (p != null) {
+            showDragHudTooltip(p.x, p.y)
+        }
+    }
+
+    override fun onBubbleDragMoved(rawX: Float, rawY: Float) {
+        val acc = SmartLensAccessibilityService.instance
+        val result = acc?.scanTextNearPoint(rawX, rawY)
+        updateDragHudText(result?.detectedText, rawX.toInt(), rawY.toInt())
+
+        if (result != null && result.detectedText.isNotBlank()) {
+            if (lastHoverDetectedText != result.detectedText) {
+                lensGestureController.triggerHaptic(0)
+            }
+            lastHoverDetectedText = result.detectedText
+            hoverLensView?.setTargetLocked(true)
+        } else {
+            lastHoverDetectedText = null
+            hoverLensView?.setTargetLocked(false)
+        }
+    }
+
+    override fun onBubbleDropped(dropX: Int, dropY: Int, bubbleX: Int, bubbleY: Int) {
+        hideDragHudTooltip()
+        val detected = lastHoverDetectedText
+        if (!detected.isNullOrBlank()) {
+            lensGestureController.triggerHaptic(1)
+            val normalized = EquationNormalizer.normalize(detected)
+            lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, bubbleX, bubbleY) {
+                presentMiniAnswer(normalized)
+            }
+        } else {
+            handleDragAndAimDrop(dropX, dropY, bubbleX, bubbleY)
+        }
+    }
+
+    override fun onTransformToHoverLens(isHover: Boolean, newSizePx: Int) {
+        val p = overlayWindowManager.bubbleParams ?: return
+        val frame = bubbleView as? FrameLayout ?: return
+
+        p.width = newSizePx
+        p.height = newSizePx
+        frame.layoutParams.width = newSizePx
+        frame.layoutParams.height = newSizePx
+
+        if (isHover) {
+            bubbleNormalContainer?.visibility = View.GONE
+            hoverLensView?.visibility = View.VISIBLE
+            hoverLensView?.setTargetLocked(false)
+        } else {
+            hoverLensView?.setTargetLocked(false)
+            hoverLensView?.visibility = View.GONE
+            bubbleNormalContainer?.visibility = View.VISIBLE
+        }
+
+        overlayWindowManager.updateViewLayoutSafe(frame, p)
+    }
+
+    private fun handleDragAndAimDrop(dropX: Int, dropY: Int, currentBubbleX: Int, currentBubbleY: Int) {
+        val accessibility = SmartLensAccessibilityService.instance
+        val isHi = stateCoordinator.getLanguage() == "hi"
+
+        if (!throttlingCoordinator.canExecuteScan()) {
+            lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, currentBubbleX, currentBubbleY)
+            return
+        }
+
+        val detectedMath = accessibility?.extractTextAtPosition(dropX, dropY)
+        if (!detectedMath.isNullOrBlank() && (InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedMath) || detectedMath.length in 2..500)) {
+            lensGestureController.triggerHaptic(1)
+            val normalized = EquationNormalizer.normalize(detectedMath)
+            lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, currentBubbleX, currentBubbleY) {
+                presentMiniAnswer(normalized)
+            }
+            return
+        }
+
+        if (accessibility != null) {
+            val screenW = overlayWindowManager.screenWidth
+            val screenH = overlayWindowManager.screenHeight
+            val isLandscape = screenW > screenH
+            val boxWidth = if (isLandscape) overlayWindowManager.dpToPx(420f).coerceAtMost(screenW - 32) else overlayWindowManager.dpToPx(360f).coerceAtMost(screenW - 24)
+            val boxHeight = if (isLandscape) overlayWindowManager.dpToPx(180f).coerceAtMost(screenH - 40) else overlayWindowManager.dpToPx(240f).coerceAtMost(screenH - 80)
+            accessibility.extractMathWithOcrAtPosition(dropX, dropY, boxWidth, boxHeight) { ocrText, croppedBitmap ->
+                try {
+                    if (croppedBitmap != null && !frameDiffEngine.shouldTriggerOCR(croppedBitmap)) {
+                        return@extractMathWithOcrAtPosition
+                    }
+
+                    val targetText = ocrText?.trim()?.takeIf { it.isNotBlank() }
+                    if (!targetText.isNullOrBlank()) {
+                        lensGestureController.triggerHaptic(1)
+                        serviceScope.launch(Dispatchers.Main) {
+                            presentMiniAnswer(targetText)
+                        }
+                    } else {
+                        serviceScope.launch(Dispatchers.Main) {
+                            Toast.makeText(
+                                this@FloatingSmartLensService,
+                                if (isHi) "कोई गणितीय सवाल नहीं मिला" else "No math detected at target",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                } finally {
+                    try {
+                        if (croppedBitmap != null && !croppedBitmap.isRecycled) {
+                            croppedBitmap.recycle()
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+        } else {
+            Toast.makeText(this@FloatingSmartLensService, if (isHi) "कृपया सेटिंग्स से एक्सेसिबिलिटी सेवा चालू करें" else "Please enable Accessibility Service in Settings", Toast.LENGTH_LONG).show()
+        }
+
+        lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, currentBubbleX, currentBubbleY)
+    }
+
+    // ==========================================
+    // FLOATING MINI ANSWER PILL ("छोटी स्क्रीन में उत्तर")
+    // ==========================================
+    private fun presentMiniAnswer(detectedMath: String) {
+        val isHi = stateCoordinator.getLanguage() == "hi"
+        val normalized = EquationNormalizer.normalize(detectedMath)
+        val cleanEq = if (normalized.isNotBlank()) normalized else detectedMath
+
+        // 1. Try instantaneous local on-device solve (< 5ms)
+        val localSolution = try {
+            com.sigmamath.solver.data.engine.SmartMathEngine.solveOrNull(cleanEq, if (isHi) "hi" else "en")
+        } catch (_: Exception) { null }
+
+        if (localSolution != null && localSolution.finalAnswer.isNotBlank()) {
+            showMiniAnswerPill(cleanEq, localSolution.finalAnswer, isCalculating = false)
+            stateCoordinator.executeSolve(cleanEq)
+        } else {
+            showMiniAnswerPill(cleanEq, null, isCalculating = true)
+            stateCoordinator.executeSolve(cleanEq) { sol ->
+                if (sol != null && sol.finalAnswer.isNotBlank()) {
+                    miniAnswerPillView?.setSolution(cleanEq, sol.finalAnswer, isCalculating = false)
+                } else {
+                    miniAnswerPillView?.setSolution(cleanEq, if (isHi) "हल उपलब्ध" else "Solution Ready", isCalculating = false)
+                }
+            }
+        }
+    }
+
+    private fun showMiniAnswerPill(problem: String, answer: String?, isCalculating: Boolean = false) {
+        closeHub() // Ensure full window does not cover the screen
+        val p = overlayWindowManager.bubbleParams ?: return
+        val isLeftEdge = p.x < overlayWindowManager.screenWidth / 2
+
+        if (miniAnswerPillView == null) {
+            val pillParams = overlayWindowManager.createPillLayoutParams(p.x, p.y, isLeftEdge)
+            val isHi = stateCoordinator.getLanguage() == "hi"
+
+            miniAnswerPillView = FloatingMiniAnswerPillView(
+                context = this,
+                isHindi = isHi,
+                onOpenSteps = {
+                    hideMiniAnswerPill()
+                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                    stateCoordinator.executeSolve(problem)
+                },
+                onAutoFill = { ans ->
+                    val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(ans) ?: false
+                    if (!filled) {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SigmaMath", ans))
+                    }
+                    Toast.makeText(
+                        this@FloatingSmartLensService,
+                        if (filled) (if (isHi) "सक्रिय इनपुट में उत्तर स्वतः भरा गया! ($ans)" else "Auto-Filled: $ans")
+                        else (if (isHi) "उत्तर क्लिपबोर्ड में कॉपी किया गया: $ans" else "Answer copied: $ans"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onExplain = { prob ->
+                    hideMiniAnswerPill()
+                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                    stateCoordinator.executeSolve(prob)
+                },
+                onDismiss = {
+                    hideMiniAnswerPill()
+                }
+            )
+            overlayWindowManager.addViewSafe(miniAnswerPillView!!, pillParams)
+        } else {
+            overlayWindowManager.updatePillPosition(miniAnswerPillView, p.x, p.y, isLeftEdge)
+        }
+
+        miniAnswerPillView?.setSolution(problem, answer, isCalculating)
+    }
+
+    private fun hideMiniAnswerPill() {
+        if (miniAnswerPillView != null) {
+            val v = miniAnswerPillView
+            miniAnswerPillView = null
+            v?.animateExit {
+                overlayWindowManager.removeViewSafe(v)
+            }
+        }
+    }
+
+    // ==========================================
+    // FLOATING HUB & JETPACK COMPOSE WORKSPACE
+    // ==========================================
+    fun openHub(mode: FloatingOverlayMode = FloatingOverlayMode.QUICK_MENU) {
+        hideMiniAnswerPill()
+        stateCoordinator.overlayMode.value = mode
+        if (hubView != null) {
+            hubView?.visibility = View.VISIBLE
+            isHubOpen = true
+            updateHubDimensions(mode)
+            return
+        }
+
+        val (w, h) = overlayWindowManager.getDimensionsForMode(mode)
+        val params = overlayWindowManager.createHubLayoutParams(w, h)
+        hubView = createHubComposeView()
+        val added = overlayWindowManager.addViewSafe(hubView!!, params)
+        if (!added) {
+            closeHub()
+            return
+        }
+        isHubOpen = true
+
+        stateCoordinator.loadRecentProblems()
+        if (mode == FloatingOverlayMode.QUICK_MENU) {
+            stateCoordinator.checkClipboardForMath()
+        }
+    }
+
+    internal fun updateHubDimensions(mode: FloatingOverlayMode) {
+        val p = overlayWindowManager.hubParams ?: return
+        val v = hubView ?: return
+        val (w, h) = overlayWindowManager.getDimensionsForMode(mode)
+        p.width = w
+        p.height = h
+        overlayWindowManager.updateViewLayoutSafe(v, p)
+    }
+
+    private fun repositionHub() {
+        updateHubDimensions(stateCoordinator.overlayMode.value)
+    }
+
+    fun closeHub() {
+        if (hubView != null) {
+            overlayWindowManager.removeViewSafe(hubView)
+            hubView = null
+        }
+        overlayLifecycleOwner?.destroy()
+        overlayLifecycleOwner = null
+        isHubOpen = false
+        lensGestureController.startIdleTimer(bubbleView, overlayWindowManager.bubbleParams, isOverlayOpen = false)
+    }
+
+    private fun createHubComposeView(): View {
+        val composeView = ComposeView(this)
+        val lifecycle = OverlayLifecycleOwner()
+        lifecycle.attachToComposeView(composeView)
+        overlayLifecycleOwner = lifecycle
+
+        composeView.setContent {
+            val mode by stateCoordinator.overlayMode
+            val screenCtx by stateCoordinator.screenContext
+            val solution by stateCoordinator.solution
+            val equation by stateCoordinator.equation
+            val isLoading by stateCoordinator.isLoading
+            val errorMessage by stateCoordinator.errorMessage
+            val recentList by stateCoordinator.recentProblems
+
+            if (mode == FloatingOverlayMode.WORKSPACE_MINI_OS) {
+                FloatingWorkspaceOverlay(
+                    currentEquation = equation,
+                    currentSolution = solution,
+                    isLoading = isLoading,
+                    errorMessage = errorMessage,
+                    audioTutorEngine = audioBridge.getEngine(),
+                    recentProblems = recentList,
+                    onSolveEquation = { eq -> stateCoordinator.executeSolve(eq) },
+                    onMinimize = { closeHub() },
+                    onClose = { closeHub() },
+                    onOpacityChange = { newOpacity ->
+                        overlayWindowManager.hubParams?.alpha = newOpacity
+                        overlayWindowManager.updateViewLayoutSafe(hubView, overlayWindowManager.hubParams)
+                    },
+                    onResizeDelta = { dx, dy ->
+                        val p = overlayWindowManager.hubParams ?: return@FloatingWorkspaceOverlay
+                        p.width = (p.width + dx.toInt()).coerceIn(
+                            overlayWindowManager.dpToPx(280f),
+                            overlayWindowManager.screenWidth - overlayWindowManager.dpToPx(16f)
+                        )
+                        p.height = (p.height + dy.toInt()).coerceIn(
+                            overlayWindowManager.dpToPx(320f),
+                            overlayWindowManager.screenHeight - overlayWindowManager.dpToPx(40f)
+                        )
+                        overlayWindowManager.updateViewLayoutSafe(hubView, p)
+                    }
+                )
+            } else {
+                FloatingQuickMenuAndSolutionDialog(
+                    mode = mode,
+                    screenContext = screenCtx,
+                    currentEquation = equation,
+                    currentSolution = solution,
+                    isLoading = isLoading,
+                    audioTutorEngine = audioBridge.getEngine(),
+                    onSolveEquation = { eq ->
+                        stateCoordinator.overlayMode.value = FloatingOverlayMode.SOLUTION_DIALOG
+                        updateHubDimensions(FloatingOverlayMode.SOLUTION_DIALOG)
+                        stateCoordinator.executeSolve(eq)
+                    },
+                    onActionSelected = { actionId, targetText ->
+                        handleSigmaAction(actionId, targetText)
+                    },
+                    onScanScreen = { performScreenScan() },
+                    onAreaSnip = { startAreaSnip() },
+                    onScreenVision = { performScreenVision() },
+                    onClipboardSolve = { performClipboardSolve() },
+                    onLiveCamera = { openLiveCamera() },
+                    onOpenHistory = {
+                        stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
+                        updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
+                    },
+                    onOpenMiniOs = {
+                        stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
+                        updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
+                    },
+                    onClose = { closeHub() },
+                    onModeChange = { newMode ->
+                        stateCoordinator.overlayMode.value = newMode
+                        updateHubDimensions(newMode)
+                    },
+                    onBubbleOpacityChange = { alpha ->
+                        overlayWindowManager.bubbleParams?.alpha = alpha
+                        overlayWindowManager.updateViewLayoutSafe(bubbleView, overlayWindowManager.bubbleParams)
+                    },
+                    onBubbleSizeChange = { sizeDp ->
+                        val newPx = overlayWindowManager.dpToPx(sizeDp)
+                        overlayWindowManager.bubbleParams?.let { p ->
+                            p.width = newPx
+                            p.height = newPx
+                            bubbleView?.layoutParams?.width = newPx
+                            bubbleView?.layoutParams?.height = newPx
+                            overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
+                        }
+                    },
+                    onStopFloatingService = {
+                        closeHub()
+                        stopSelf()
+                    }
+                )
+            }
+        }
+        composeView.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_OUTSIDE) {
+                closeHub()
+                true
+            } else {
+                false
+            }
+        }
+
+        return composeView
+    }
+
+    private fun handleSigmaAction(actionId: SigmaActionId, targetText: String) {
+        val textToProcess = targetText.ifBlank { stateCoordinator.equation.value }.trim()
+        val isHi = stateCoordinator.getLanguage() == "hi"
+
+        when (actionId) {
+            SigmaActionId.SOLVE_MATH -> {
+                stateCoordinator.overlayMode.value = FloatingOverlayMode.SOLUTION_DIALOG
+                updateHubDimensions(FloatingOverlayMode.SOLUTION_DIALOG)
+                stateCoordinator.executeSolve(textToProcess)
+            }
+            SigmaActionId.GRAPH_2D -> {
+                stateCoordinator.equation.value = textToProcess.ifBlank { "y = x^2 - 4" }
+                stateCoordinator.overlayMode.value = FloatingOverlayMode.GRAPH_DIALOG
+                updateHubDimensions(FloatingOverlayMode.GRAPH_DIALOG)
+            }
+            SigmaActionId.AUTO_FILL -> {
+                val answer = stateCoordinator.solution.value?.finalAnswer ?: textToProcess
+                val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(answer) ?: false
+                Toast.makeText(
+                    this,
+                    if (filled) (if (isHi) "सक्रिय इनपुट में उत्तर स्वतः भरा गया!" else "Auto-Filled into active field!")
+                    else (if (isHi) "उत्तर क्लिपबोर्ड में कॉपी किया गया" else "Copied to clipboard"),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            SigmaActionId.AREA_SNIP -> startAreaSnip()
+            SigmaActionId.OCR_SCAN -> performScreenScan()
+            SigmaActionId.VOICE_INPUT -> {
+                stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
+                updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
+                Toast.makeText(
+                    this,
+                    if (isHi) "माइक आइकन दबाकर सवाल बोलें" else "Tap the mic icon to speak your math problem",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            SigmaActionId.COPY_TEXT -> {
+                stateCoordinator.copyToClipboard(textToProcess)
+                Toast.makeText(this, if (isHi) "टेक्स्ट कॉपी किया गया" else "Text copied!", Toast.LENGTH_SHORT).show()
+            }
+            SigmaActionId.OPEN_FULL_APP -> openFullApp()
+        }
+    }
+
+    internal fun performScreenScan() {
+        closeHub()
+        val isHi = stateCoordinator.getLanguage() == "hi"
+        val acc = SmartLensAccessibilityService.instance
+        if (acc != null) {
+            val detected = SmartLensAccessibilityService.latestDetectedMath
+            if (!detected.isNullOrBlank()) {
+                openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                stateCoordinator.executeSolve(detected)
+                return
+            }
+            acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
+                try {
+                    val firstMath = recognizedLines.firstOrNull { EquationNormalizer.isLikelyMathExpression(it) }
+                    serviceScope.launch(Dispatchers.Main) {
+                        if (!firstMath.isNullOrBlank()) {
+                            openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                            stateCoordinator.executeSolve(EquationNormalizer.normalize(firstMath))
+                        } else {
+                            Toast.makeText(
+                                this@FloatingSmartLensService,
+                                if (isHi) "स्क्रीन पर कोई गणित समीकरण नहीं मिला" else "No math detected on screen",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            openHub(FloatingOverlayMode.QUICK_MENU)
+                        }
+                    }
+                } finally {
+                    try {
+                        if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+                    } catch (_: Exception) {}
+                }
+            }
+        } else {
+            Toast.makeText(
+                this,
+                if (isHi) "स्क्रीन स्कैन के लिए सेटिंग्स में एक्सेसिबिलिटी सेवा चालू करें" else "Enable Accessibility Service in Settings to scan screen",
+                Toast.LENGTH_LONG
+            ).show()
+            openHub(FloatingOverlayMode.QUICK_MENU)
+        }
+    }
+
+    private fun performScreenVision() {
+        closeHub()
+        val isHi = stateCoordinator.getLanguage() == "hi"
+        val acc = SmartLensAccessibilityService.instance
+        if (acc != null) {
+            acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
+                try {
+                    val firstText = recognizedLines.firstOrNull { it.isNotBlank() }
+                    serviceScope.launch(Dispatchers.Main) {
+                        if (!firstText.isNullOrBlank()) {
+                            openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                            stateCoordinator.executeSolve(EquationNormalizer.normalize(firstText))
+                        } else {
+                            Toast.makeText(
+                                this@FloatingSmartLensService,
+                                if (isHi) "स्क्रीन पर कोई टेक्स्ट नहीं मिला" else "No text found on screen",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            openHub(FloatingOverlayMode.QUICK_MENU)
+                        }
+                    }
+                } finally {
+                    try {
+                        if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+                    } catch (_: Exception) {}
+                }
+            }
+        } else {
+            Toast.makeText(
+                this,
+                if (isHi) "स्क्रीन OCR के लिए सेटिंग्स में एक्सेसिबिलिटी सेवा चालू करें" else "Enable Accessibility Service in Settings to scan screen",
+                Toast.LENGTH_LONG
+            ).show()
+            openHub(FloatingOverlayMode.QUICK_MENU)
+        }
+    }
+
+    internal fun performClipboardSolve() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val clip = clipboard?.primaryClip
+        if (clip != null && clip.itemCount > 0) {
+            val text = clip.getItemAt(0).text?.toString()?.trim() ?: ""
+            if (text.isNotBlank()) {
+                if (InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(text)) {
+                    val normalized = EquationNormalizer.normalize(text)
+                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                    stateCoordinator.executeSolve(normalized)
+                    return
+                } else {
+                    Toast.makeText(this, "Clipboard contents filtered for privacy/security", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        Toast.makeText(this, "Clipboard is empty or contains no math", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openLiveCamera() {
+        closeHub()
+        val intent = Intent(this, MainActivity::class.java).apply {
+            putExtra("OPEN_SCANNER", true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(intent)
+    }
+
+    internal fun startAreaSnip() {
+        closeHub()
+        if (areaSnipView != null) return
+
+        val acc = SmartLensAccessibilityService.instance
+        val isHi = stateCoordinator.getLanguage() == "hi"
+
+        if (acc == null) {
+            Toast.makeText(
+                this,
+                if (isHi) "स्क्रीन स्निप के लिए कृपया सेटिंग्स से 'SigmaMath' एक्सेसिबिलिटी सेवा चालू करें"
+                else "Please enable 'SigmaMath' Accessibility Service in Settings to snip screen equations",
+                Toast.LENGTH_LONG
+            ).show()
+            try {
+                val intent = Intent(this, com.sigmamath.solver.MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE", true)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {}
+            openHub(FloatingOverlayMode.RADIAL_QUICK_MENU)
+            return
+        }
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val snipParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        )
+
+        areaSnipView = FloatingAreaSnipView(
+            context = this,
+            isHindi = isHi,
+            onSnipConfirmed = { cropX, cropY, cropW, cropH ->
+                removeAreaSnipView()
+                val centerX = cropX + cropW / 2
+                val centerY = cropY + cropH / 2
+                serviceScope.launch(Dispatchers.Main) {
+                    kotlinx.coroutines.delay(100L)
+                    handleAreaSnipCrop(centerX, centerY, cropW, cropH)
+                }
+            },
+            onDismiss = {
+                removeAreaSnipView()
+                openHub(FloatingOverlayMode.RADIAL_QUICK_MENU)
+            }
+        )
+
+        overlayWindowManager.addViewSafe(areaSnipView!!, snipParams)
+    }
+
+    private fun removeAreaSnipView() {
+        if (areaSnipView != null) {
+            overlayWindowManager.removeViewSafe(areaSnipView)
+            areaSnipView = null
+        }
+    }
+
+    private fun handleAreaSnipCrop(centerX: Int, centerY: Int, width: Int, height: Int) {
+        val acc = SmartLensAccessibilityService.instance
+        val isHi = stateCoordinator.getLanguage() == "hi"
+
+        // Immediately open the floating solution card in loading state so user is never staring at a blank screen
+        openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+        stateCoordinator.isLoading.value = true
+        stateCoordinator.equation.value = if (isHi) "चयनित क्षेत्र स्कैन हो रहा है..." else "Scanning selected area..."
+
+        if (acc != null) {
+            // First check if text is immediately available from accessibility node at this position
+            val nodeText = acc.extractTextAtPosition(centerX, centerY)
+
+            acc.extractMathWithOcrAtPosition(centerX, centerY, width, height) { detectedText, bitmap ->
+                try {
+                    val targetText = when {
+                        !detectedText.isNullOrBlank() -> EquationNormalizer.normalize(detectedText)
+                        !nodeText.isNullOrBlank() -> EquationNormalizer.normalize(nodeText)
+                        else -> null
+                    }
+
+                    serviceScope.launch(Dispatchers.Main) {
+                        stateCoordinator.isLoading.value = false
+                        if (!targetText.isNullOrBlank()) {
+                            stateCoordinator.executeSolve(targetText)
+                        } else {
+                            Toast.makeText(
+                                this@FloatingSmartLensService,
+                                if (isHi) "चयनित क्षेत्र में कोई सवाल नहीं मिला, कृपया पुनः प्रयास करें" else "No equation found in cropped area, please try again",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            openHub(FloatingOverlayMode.RADIAL_QUICK_MENU)
+                        }
+                    }
+                } finally {
+                    try {
+                        if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+                    } catch (_: Exception) {}
+                }
+            }
+        } else {
+            stateCoordinator.isLoading.value = false
+            Toast.makeText(
+                this,
+                if (isHi) "एक्सेसिबिलिटी सेवा सक्रिय नहीं है" else "Accessibility service is not active",
+                Toast.LENGTH_SHORT
+            ).show()
+            openHub(FloatingOverlayMode.RADIAL_QUICK_MENU)
+        }
+    }
+
+    private fun openFullApp() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        startActivity(intent)
+        closeHub()
+    }
+
+    private fun removeViews() {
+        hideMiniAnswerPill()
+        if (bubbleView != null) {
+            overlayWindowManager.removeViewSafe(bubbleView)
+            bubbleView = null
+        }
+        closeHub()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "SigmaMath Smart Lens",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows floating math lens over all apps"
+                setShowBadge(false)
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val isHi = stateCoordinator.getLanguage() == "hi"
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, FloatingSmartLensService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(if (isHi) "SigmaMath स्मार्ट लेंस सक्रिय है" else "SigmaMath Smart Lens Active")
+            .setContentText(if (isHi) "फ़्लोटिंग लेंस किसी भी ऐप पर समीकरण हल करने के लिए तैयार है" else "Floating lens is ready to solve equations on any app")
+            .setSmallIcon(R.drawable.ic_stat_sigma_lens)
+            .setContentIntent(openIntent)
+            .addAction(0, if (isHi) "बंद करें" else "Stop", stopIntent)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+}

@@ -1,27 +1,28 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Proguard rules for Sigma Math Solver
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep data models used with Gson / Room
+-keep class com.sigmamath.solver.data.model.** { *; }
+-keepclassmembers class com.sigmamath.solver.data.model.** { *; }
 
-# Keep Room database entities, DAOs, and generated implementations
+# Room SQLite Database
+-keepclassmembers class * {
+    @androidx.room.* <methods>;
+}
 -keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
 -dontwarn androidx.room.paging.**
 
-# Keep ML Kit on-device Text Recognition
--keep class com.google.mlkit.vision.text.** { *; }
--dontwarn com.google.mlkit.**
+# OkHttp & Okio
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
 
-# Keep Kotlin Coroutines
--keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
--keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
--dontwarn kotlinx.coroutines.flow.**
+# Gson
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep class com.google.gson.** { *; }
+
+# Jetpack Compose
+-keepclassmembers class * extends androidx.compose.ui.Modifier { *; }
+

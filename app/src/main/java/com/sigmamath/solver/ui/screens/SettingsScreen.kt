@@ -27,6 +27,14 @@ import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.R
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 
+private enum class SettingsDialogState {
+    NONE,
+    DATA_ROUTING,
+    PRIVACY_POLICY,
+    TERMS_OF_USE,
+    CLEAR_ALL_CONFIRM
+}
+
 @Composable
 fun SettingsScreen(
     viewModel: MathViewModel,
@@ -37,10 +45,7 @@ fun SettingsScreen(
     val isHindi = language == "hi"
     val userPrefs by viewModel.userPreferences.collectAsState()
 
-    var showClearDialog by remember { mutableStateOf(false) }
-    var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showTermsDialog by remember { mutableStateOf(false) }
-    var showDataRoutingDialog by remember { mutableStateOf(false) }
+    var activeDialog by remember { mutableStateOf(SettingsDialogState.NONE) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -512,7 +517,7 @@ fun SettingsScreen(
 
                         // Data Routing Summary Button
                         OutlinedButton(
-                            onClick = { showDataRoutingDialog = true },
+                            onClick = { activeDialog = SettingsDialogState.DATA_ROUTING },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -537,7 +542,7 @@ fun SettingsScreen(
                         ) {
                             // Privacy Policy Button
                             OutlinedButton(
-                                onClick = { showPrivacyDialog = true },
+                                onClick = { activeDialog = SettingsDialogState.PRIVACY_POLICY },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -556,7 +561,7 @@ fun SettingsScreen(
 
                             // Terms of Service Button
                             OutlinedButton(
-                                onClick = { showTermsDialog = true },
+                                onClick = { activeDialog = SettingsDialogState.TERMS_OF_USE },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -615,7 +620,7 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
-                            onClick = { showClearDialog = true },
+                            onClick = { activeDialog = SettingsDialogState.CLEAR_ALL_CONFIRM },
                             modifier = Modifier.fillMaxWidth(),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -636,10 +641,12 @@ fun SettingsScreen(
         }
     }
 
-    // 1. Offline Data Architecture Dialog
-    if (showDataRoutingDialog) {
-        AlertDialog(
-            onDismissRequest = { showDataRoutingDialog = false },
+    when (activeDialog) {
+        SettingsDialogState.NONE -> Unit
+
+        SettingsDialogState.DATA_ROUTING -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = SettingsDialogState.NONE },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Route, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -699,125 +706,124 @@ fun SettingsScreen(
                     }
                 }
             },
-            confirmButton = {
-                Button(onClick = { showDataRoutingDialog = false }) {
-                    Text(if (isHindi) "समझ गया" else "Got It")
+                confirmButton = {
+                    Button(onClick = { activeDialog = SettingsDialogState.NONE }) {
+                        Text(if (isHindi) "समझ गया" else "Got It")
+                    }
                 }
-            }
-        )
-    }
+            )
+        }
 
-    // 2. Local Offline Privacy Policy Dialog
-    if (showPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showPrivacyDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Policy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy")
+        SettingsDialogState.PRIVACY_POLICY -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = SettingsDialogState.NONE },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Policy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy")
+                    }
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi)
+                                "• शून्य इंटरनेट उपयोग: SigmaMath Offline में INTERNET या नेटवर्क अनुमति नहीं है।\n\n" +
+                                "• लोकल-फ़र्स्ट डेटाबेस: सभी इतिहास और समाधान केवल आपके डिवाइस में Room SQLite में रहते हैं जिन्हें आप कभी भी 'Clear All' कर सकते हैं।\n\n" +
+                                "• सुरक्षित स्मार्ट लेंस: बैंकिंग व वित्तीय ऐप्स में फ़्लोटिंग लेंस स्वतः छिप जाता है।\n\n" +
+                                "• कोई विज्ञापन ट्रैकिंग नहीं: हम किसी भी प्रकार का एनालिटिक्स, विज्ञापन SDK या डेटा संग्रह उपयोग नहीं करते।"
+                            else
+                                "• Zero Internet Access: SigmaMath Offline declares no INTERNET or network permissions.\n\n" +
+                                "• Local-First Storage: All solution history resides exclusively in your on-device Room SQLite database with one-click erasure.\n\n" +
+                                "• Safe Smart Lens: Floating lens automatically shields financial & banking apps.\n\n" +
+                                "• No Ad Tracking: Zero analytics, tracking SDKs, or external data sharing.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 20.sp
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { activeDialog = SettingsDialogState.NONE }) {
+                        Text(if (isHindi) "बंद करें" else "Close")
+                    }
                 }
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            )
+        }
+
+        SettingsDialogState.TERMS_OF_USE -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = SettingsDialogState.NONE },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isHindi) "उपयोग की शर्तें (Terms)" else "Terms of Service")
+                    }
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi)
+                                "• ऑफ़लाइन शैक्षणिक उपकरण: SigmaMath Offline एक स्वतंत्र 100% ऑन-डिवाइस गणित शिक्षण एवं अभ्यास सहायक है।\n\n" +
+                                "• डेटा गोपनीयता: आपके सभी समीकरण और कैमरा स्कैन केवल आपके फ़ोन पर प्रोसेस होते हैं।\n\n" +
+                                "• शैक्षणिक सत्यापन: दिए गए चरण और उत्तर सीखने व अभ्यास में सहायता के लिए हैं।"
+                            else
+                                "• Offline Educational Tool: SigmaMath Offline is an independent 100% on-device math study and practice assistant.\n\n" +
+                                "• Data Privacy: All equations and camera scans are processed strictly locally on your device.\n\n" +
+                                "• Educational Use: Step-by-step solutions are provided to assist study, practice, and verification.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 20.sp
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { activeDialog = SettingsDialogState.NONE }) {
+                        Text(if (isHindi) "बंद करें" else "Close")
+                    }
+                }
+            )
+        }
+
+        SettingsDialogState.CLEAR_ALL_CONFIRM -> {
+            AlertDialog(
+                onDismissRequest = { activeDialog = SettingsDialogState.NONE },
+                title = { Text(if (isHindi) "पूरा डेटा साफ़ करें?" else "Clear All Data?") },
+                text = {
                     Text(
-                        text = if (isHindi)
-                            "• शून्य इंटरनेट उपयोग: SigmaMath Offline में INTERNET या नेटवर्क अनुमति नहीं है।\n\n" +
-                            "• लोकल-फ़र्स्ट डेटाबेस: सभी इतिहास और समाधान केवल आपके डिवाइस में Room SQLite में रहते हैं जिन्हें आप कभी भी 'Clear All' कर सकते हैं।\n\n" +
-                            "• सुरक्षित स्मार्ट लेंस: बैंकिंग व वित्तीय ऐप्स में फ़्लोटिंग लेंस स्वतः छिप जाता है।\n\n" +
-                            "• कोई विज्ञापन ट्रैकिंग नहीं: हम किसी भी प्रकार का एनालिटिक्स, विज्ञापन SDK या डेटा संग्रह उपयोग नहीं करते।"
+                        if (isHindi)
+                            "यह स्थानीय डेटाबेस से सभी सहेजे गए समाधानों को हटा देगा। क्या आप जारी रखना चाहते हैं?"
                         else
-                            "• Zero Internet Access: SigmaMath Offline declares no INTERNET or network permissions.\n\n" +
-                            "• Local-First Storage: All solution history resides exclusively in your on-device Room SQLite database with one-click erasure.\n\n" +
-                            "• Safe Smart Lens: Floating lens automatically shields financial & banking apps.\n\n" +
-                            "• No Ad Tracking: Zero analytics, tracking SDKs, or external data sharing.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        lineHeight = 20.sp
+                            "This will delete all saved math solutions from the local database. Continue?"
                     )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.clearAllHistory()
+                            activeDialog = SettingsDialogState.NONE
+                            Toast.makeText(context, if (isHindi) "इतिहास साफ़ कर दिया गया" else "History cleared", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text(if (isHindi) "साफ़ करें" else "Clear")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeDialog = SettingsDialogState.NONE }) {
+                        Text(if (isHindi) "रद्द करें" else "Cancel")
+                    }
                 }
-            },
-            confirmButton = {
-                Button(onClick = { showPrivacyDialog = false }) {
-                    Text(if (isHindi) "बंद करें" else "Close")
-                }
-            }
-        )
-    }
-
-    // 3. Local Offline Terms of Service Dialog
-    if (showTermsDialog) {
-        AlertDialog(
-            onDismissRequest = { showTermsDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isHindi) "उपयोग की शर्तें (Terms)" else "Terms of Service")
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (isHindi)
-                            "• ऑफ़लाइन शैक्षणिक उपकरण: SigmaMath Offline एक स्वतंत्र 100% ऑन-डिवाइस गणित शिक्षण एवं अभ्यास सहायक है।\n\n" +
-                            "• डेटा गोपनीयता: आपके सभी समीकरण और कैमरा स्कैन केवल आपके फ़ोन पर प्रोसेस होते हैं।\n\n" +
-                            "• शैक्षणिक सत्यापन: दिए गए चरण और उत्तर सीखने व अभ्यास में सहायता के लिए हैं।"
-                        else
-                            "• Offline Educational Tool: SigmaMath Offline is an independent 100% on-device math study and practice assistant.\n\n" +
-                            "• Data Privacy: All equations and camera scans are processed strictly locally on your device.\n\n" +
-                            "• Educational Use: Step-by-step solutions are provided to assist study, practice, and verification.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        lineHeight = 20.sp
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showTermsDialog = false }) {
-                    Text(if (isHindi) "बंद करें" else "Close")
-                }
-            }
-        )
-    }
-
-    if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text(if (isHindi) "पूरा डेटा साफ़ करें?" else "Clear All Data?") },
-            text = {
-                Text(
-                    if (isHindi)
-                        "यह स्थानीय डेटाबेस से सभी सहेजे गए समाधानों को हटा देगा। क्या आप जारी रखना चाहते हैं?"
-                    else
-                        "This will delete all saved math solutions from the local database. Continue?"
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.clearAllHistory()
-                        showClearDialog = false
-                        Toast.makeText(context, if (isHindi) "इतिहास साफ़ कर दिया गया" else "History cleared", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(if (isHindi) "साफ़ करें" else "Clear")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text(if (isHindi) "रद्द करें" else "Cancel")
-                }
-            }
-        )
+            )
+        }
     }
 }

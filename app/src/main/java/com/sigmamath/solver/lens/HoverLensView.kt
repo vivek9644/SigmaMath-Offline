@@ -1,5 +1,6 @@
 package com.sigmamath.solver.lens
 
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -7,13 +8,14 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 
 /**
  * Modern Floating Magnifying Glass Hover Lens:
  * - Transparent optical center allowing screen text visibility
  * - 45° angled magnifying handle
- * - Continuous breathing radar pulse animation
- * - Target locked dynamic color morph (Cyan #00F2FF -> Emerald Green #22C55E)
+ * - Visibility-aware breathing radar pulse animation (zero idle overhead when GONE)
+ * - Smooth animated target-locked color morph (Cyan #00F2FF <-> Emerald Green #22C55E)
  * - Precision reticle with crosshairs
  */
 class HoverLensView @JvmOverloads constructor(
@@ -26,32 +28,45 @@ class HoverLensView @JvmOverloads constructor(
     private var isTargetLocked = false
     private var pulseOffset = 0f
     private var pulseAnimator: ValueAnimator? = null
+    private var colorAnimator: ValueAnimator? = null
+
+    private val cyanPrimary = Color.parseColor("#00F2FF")
+    private val cyanGlow = Color.parseColor("#3300F2FF")
+    private val cyanReticle = Color.parseColor("#B300F2FF")
+
+    private val greenPrimary = Color.parseColor("#22C55E")
+    private val greenGlow = Color.parseColor("#6622C55E")
+    private val greenReticle = Color.parseColor("#D922C55E")
+
+    private var currentPrimaryColor = cyanPrimary
+    private var currentGlowColor = cyanGlow
+    private var currentReticleColor = cyanReticle
 
     // 1. Outer Glow Paint
     private val lensGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 5f * density
-        color = Color.parseColor("#3300F2FF")
+        color = currentGlowColor
     }
 
     // 2. Outer Glass Rim
     private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.8f * density
-        color = Color.parseColor("#00F2FF")
+        color = currentPrimaryColor
     }
 
     // 3. Reticle and Crosshair Ticks
     private val reticlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.2f * density
-        color = Color.parseColor("#B300F2FF")
+        color = currentReticleColor
     }
 
     // 4. Center Target Dot
     private val centerPipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#00F2FF")
+        color = currentPrimaryColor
     }
 
     // 5. Magnifying Handle
@@ -59,14 +74,17 @@ class HoverLensView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 4.5f * density
-        color = Color.parseColor("#00F2FF")
+        color = currentPrimaryColor
     }
 
-    init {
-        // Breathing pulse animation
+    private fun startPulseIfActive() {
+        if (!isAttachedToWindow || visibility != VISIBLE) return
+        if (pulseAnimator?.isRunning == true) return
+        pulseAnimator?.cancel()
         pulseAnimator = ValueAnimator.ofFloat(0f, 3.5f * density, 0f).apply {
-            duration = 1500
+            duration = 1400L
             repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
                 pulseOffset = it.animatedValue as Float
                 invalidate()
@@ -75,22 +93,61 @@ class HoverLensView @JvmOverloads constructor(
         }
     }
 
+    private fun stopPulse() {
+        pulseAnimator?.cancel()
+        pulseAnimator = null
+        pulseOffset = 0f
+    }
+
     /**
-     * Color morph when lens locks on detected mathematical text.
+     * Smooth color morph when lens locks on or loses detected mathematical text.
      */
     fun setTargetLocked(locked: Boolean) {
-        if (isTargetLocked != locked) {
-            isTargetLocked = locked
-            val newColor = if (locked) Color.parseColor("#22C55E") else Color.parseColor("#00F2FF")
-            val glowColor = if (locked) Color.parseColor("#6622C55E") else Color.parseColor("#3300F2FF")
+        if (isTargetLocked == locked) return
+        isTargetLocked = locked
 
-            lensRimPaint.color = newColor
-            lensGlowPaint.color = glowColor
-            centerPipPaint.color = newColor
-            reticlePaint.color = newColor
-            handlePaint.color = newColor
-            invalidate()
+        val startPrimary = currentPrimaryColor
+        val endPrimary = if (locked) greenPrimary else cyanPrimary
+        val startGlow = currentGlowColor
+        val endGlow = if (locked) greenGlow else cyanGlow
+        val startReticle = currentReticleColor
+        val endReticle = if (locked) greenReticle else cyanReticle
+
+        colorAnimator?.cancel()
+        val evaluator = ArgbEvaluator()
+        colorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 160L
+            addUpdateListener { va ->
+                val f = va.animatedValue as Float
+                currentPrimaryColor = evaluator.evaluate(f, startPrimary, endPrimary) as Int
+                currentGlowColor = evaluator.evaluate(f, startGlow, endGlow) as Int
+                currentReticleColor = evaluator.evaluate(f, startReticle, endReticle) as Int
+
+                lensRimPaint.color = currentPrimaryColor
+                centerPipPaint.color = currentPrimaryColor
+                handlePaint.color = currentPrimaryColor
+                lensGlowPaint.color = currentGlowColor
+                reticlePaint.color = currentReticleColor
+                invalidate()
+            }
+            start()
         }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this) {
+            if (visibility == VISIBLE) {
+                startPulseIfActive()
+            } else {
+                stopPulse()
+            }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startPulseIfActive()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -115,10 +172,10 @@ class HoverLensView @JvmOverloads constructor(
         canvas.drawCircle(cx, cy, 2.2f * density, centerPipPaint)
 
         val tickLen = 3.5f * density
-        canvas.drawLine(cx, cy - reticleR - tickLen, cx, cy - reticleR + tickLen, reticlePaint) // Top
-        canvas.drawLine(cx, cy + reticleR - tickLen, cx, cy + reticleR + tickLen, reticlePaint) // Bottom
-        canvas.drawLine(cx - reticleR - tickLen, cy, cx - reticleR + tickLen, cy, reticlePaint) // Left
-        canvas.drawLine(cx + reticleR - tickLen, cy, cx + reticleR + tickLen, cy, reticlePaint) // Right
+        canvas.drawLine(cx, cy - reticleR - tickLen, cx, cy - reticleR + tickLen, reticlePaint)
+        canvas.drawLine(cx, cy + reticleR - tickLen, cx, cy + reticleR + tickLen, reticlePaint)
+        canvas.drawLine(cx - reticleR - tickLen, cy, cx - reticleR + tickLen, cy, reticlePaint)
+        canvas.drawLine(cx + reticleR - tickLen, cy, cx + reticleR + tickLen, cy, reticlePaint)
 
         // 4. Magnifying glass handle at 45 degree angle
         val cos45 = 0.7071f
@@ -133,6 +190,8 @@ class HoverLensView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        pulseAnimator?.cancel()
+        stopPulse()
+        colorAnimator?.cancel()
+        colorAnimator = null
     }
 }

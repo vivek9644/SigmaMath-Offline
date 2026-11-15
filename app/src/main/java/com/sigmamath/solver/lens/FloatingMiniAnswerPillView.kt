@@ -34,15 +34,23 @@ import android.widget.TextView
 class FloatingMiniAnswerPillView(
     context: Context,
     private val isHindi: Boolean = true,
-    private val onOpenSteps: () -> Unit,
+    private val onOpenSteps: (problem: String) -> Unit,
     private val onAutoFill: (answer: String) -> Unit,
     private val onExplain: (problem: String) -> Unit = {},
     private val onDismiss: () -> Unit
 ) : FrameLayout(context) {
 
+    enum class PillVisualState {
+        CALCULATING,
+        RESULT_SHOWN,
+        EXITING,
+        DISMISSED
+    }
+
     private val density = resources.displayMetrics.density
     private var currentAnswer: String = ""
     private var currentEquation: String = ""
+    private var visualState: PillVisualState = PillVisualState.CALCULATING
 
     private lateinit var containerLayout: LinearLayout
     private lateinit var iconContainer: FrameLayout
@@ -57,6 +65,7 @@ class FloatingMiniAnswerPillView(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var autoDismissRunnable: Runnable? = null
+    private var fillResetRunnable: Runnable? = null
 
     init {
         setupView()
@@ -65,6 +74,8 @@ class FloatingMiniAnswerPillView(
     }
 
     private fun dpToPx(dp: Float): Int = (dp * density + 0.5f).toInt()
+
+    fun getCurrentEquation(): String = currentEquation
 
     private fun setupView() {
         // Main horizontal capsule container
@@ -168,15 +179,20 @@ class FloatingMiniAnswerPillView(
                 setStroke(dpToPx(1f), Color.parseColor("#4F46E5"))
             }
             setOnClickListener {
-                if (currentAnswer.isNotBlank()) {
+                if (visualState == PillVisualState.RESULT_SHOWN && currentAnswer.isNotBlank()) {
+                    resetAutoDismissTimer()
                     triggerPulseAnimation(this)
                     onAutoFill(currentAnswer)
                     text = if (isHindi) "✓ भरा" else "✓ Done"
                     setTextColor(Color.parseColor("#4ADE80"))
-                    mainHandler.postDelayed({
-                        text = if (isHindi) "📋 भरें" else "📋 Fill"
-                        setTextColor(Color.parseColor("#E0E7FF"))
-                    }, 2000)
+                    cancelFillResetTimer()
+                    val runnable = Runnable {
+                        if (isAttachedToWindow && visualState != PillVisualState.DISMISSED) {
+                            resetFillButtonAppearance()
+                        }
+                    }
+                    fillResetRunnable = runnable
+                    mainHandler.postDelayed(runnable, 2000L)
                 }
             }
         }
@@ -212,8 +228,10 @@ class FloatingMiniAnswerPillView(
             addView(arrowLabel)
 
             setOnClickListener {
-                triggerPulseAnimation(this)
-                onOpenSteps()
+                if (visualState != PillVisualState.EXITING && visualState != PillVisualState.DISMISSED) {
+                    triggerPulseAnimation(this)
+                    onOpenSteps(currentEquation)
+                }
             }
         }
         containerLayout.addView(stepsButton)
@@ -235,8 +253,10 @@ class FloatingMiniAnswerPillView(
                 setStroke(dpToPx(1f), Color.parseColor("#EAB308"))
             }
             setOnClickListener {
-                triggerPulseAnimation(this)
-                onExplain(currentEquation)
+                if (visualState != PillVisualState.EXITING && visualState != PillVisualState.DISMISSED) {
+                    triggerPulseAnimation(this)
+                    onExplain(currentEquation)
+                }
             }
         }
         containerLayout.addView(explainButton)
@@ -262,10 +282,14 @@ class FloatingMiniAnswerPillView(
 
         // Tapping the main text area also opens full steps
         textColumn.setOnClickListener {
-            onOpenSteps()
+            if (visualState != PillVisualState.EXITING && visualState != PillVisualState.DISMISSED) {
+                onOpenSteps(currentEquation)
+            }
         }
         iconContainer.setOnClickListener {
-            onOpenSteps()
+            if (visualState != PillVisualState.EXITING && visualState != PillVisualState.DISMISSED) {
+                onOpenSteps(currentEquation)
+            }
         }
 
         addView(
@@ -277,14 +301,31 @@ class FloatingMiniAnswerPillView(
         )
     }
 
+    private fun resetFillButtonAppearance() {
+        fillButton.text = if (isHindi) "📋 भरें" else "📋 Fill"
+        fillButton.setTextColor(Color.parseColor("#E0E7FF"))
+    }
+
     /**
      * Updates the pill with the recognized problem and answer.
      */
     fun setSolution(problem: String, answer: String?, isCalculating: Boolean = false) {
+        if (visualState == PillVisualState.DISMISSED) return
+        if (visualState == PillVisualState.EXITING) {
+            animate().cancel()
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+        }
+
         val cleanProblem = problem.replace(Regex("[\r\n]+"), " ").replace(Regex("\\s+"), " ").trim()
         val cleanAnswer = answer?.replace(Regex("[\r\n]+"), " ")?.replace(Regex("\\s+"), " ")?.trim()
         currentEquation = cleanProblem
         currentAnswer = cleanAnswer.orEmpty()
+        visualState = if (isCalculating) PillVisualState.CALCULATING else PillVisualState.RESULT_SHOWN
+
+        cancelFillResetTimer()
+        resetFillButtonAppearance()
         resetAutoDismissTimer()
 
         equationView.text = cleanProblem.ifBlank { if (isHindi) "गणित सवाल" else "Math Problem" }
@@ -295,6 +336,8 @@ class FloatingMiniAnswerPillView(
             answerView.text = if (isHindi) "हल हो रहा है..." else "Solving..."
             answerView.setTextColor(Color.parseColor("#94A3B8"))
             fillButton.visibility = View.GONE
+            val bg = containerLayout.background as? GradientDrawable
+            bg?.setStroke(dpToPx(1.5f), Color.parseColor("#6366F1"))
         } else {
             spinner.visibility = View.GONE
             iconText.visibility = View.VISIBLE
@@ -305,7 +348,7 @@ class FloatingMiniAnswerPillView(
             }
             answerView.text = displayAnswer
             answerView.setTextColor(Color.parseColor("#4ADE80")) // Glowing Emerald Green
-            fillButton.visibility = if (!answer.isNullOrBlank()) View.VISIBLE else View.GONE
+            fillButton.visibility = if (!cleanAnswer.isNullOrBlank()) View.VISIBLE else View.GONE
 
             // Glow border animation to signal solution is ready!
             val bg = containerLayout.background as? GradientDrawable
@@ -335,6 +378,7 @@ class FloatingMiniAnswerPillView(
     }
 
     private fun animateEntrance() {
+        animate().cancel()
         alpha = 0f
         scaleX = 0.82f
         scaleY = 0.82f
@@ -348,25 +392,32 @@ class FloatingMiniAnswerPillView(
     }
 
     fun animateExit(onComplete: () -> Unit) {
-        cancelAutoDismissTimer()
+        if (visualState == PillVisualState.EXITING || visualState == PillVisualState.DISMISSED) return
+        visualState = PillVisualState.EXITING
+        cancelAllTimers()
+        animate().cancel()
         animate()
             .alpha(0f)
             .scaleX(0.85f)
             .scaleY(0.85f)
             .setDuration(180)
-            .withEndAction(onComplete)
+            .withEndAction {
+                visualState = PillVisualState.DISMISSED
+                onComplete()
+            }
             .start()
     }
 
     private fun resetAutoDismissTimer() {
         cancelAutoDismissTimer()
-        autoDismissRunnable = Runnable {
+        val runnable = Runnable {
             // After 14 seconds without interaction, gently fade out
             animateExit {
                 onDismiss()
             }
         }
-        mainHandler.postDelayed(autoDismissRunnable!!, 14000)
+        autoDismissRunnable = runnable
+        mainHandler.postDelayed(runnable, 14000L)
     }
 
     private fun cancelAutoDismissTimer() {
@@ -374,8 +425,20 @@ class FloatingMiniAnswerPillView(
         autoDismissRunnable = null
     }
 
+    private fun cancelFillResetTimer() {
+        fillResetRunnable?.let { mainHandler.removeCallbacks(it) }
+        fillResetRunnable = null
+    }
+
+    private fun cancelAllTimers() {
+        cancelAutoDismissTimer()
+        cancelFillResetTimer()
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        cancelAutoDismissTimer()
+        visualState = PillVisualState.DISMISSED
+        cancelAllTimers()
+        animate().cancel()
     }
 }

@@ -65,6 +65,7 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -133,21 +134,31 @@ fun FloatingWorkspaceOverlay(
     val audioState by audioTutorEngine.state.collectAsState()
     val isTtsSpeaking = audioState == AudioTutorState.SPEAKING
 
+    val isVoiceActive = voiceState is VoiceState.Listening || voiceState is VoiceState.Starting
+
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRecognizer.destroy()
+        }
+    }
+
     LaunchedEffect(currentEquation) {
         if (currentEquation.isNotBlank() && currentEquation != inputQuery) {
             inputQuery = currentEquation
         }
     }
 
-    // React to voice recognition outcome
+    // React to voice recognition outcome and consume terminal states
     LaunchedEffect(voiceState) {
         when (val state = voiceState) {
             is VoiceState.Success -> {
                 inputQuery = state.recognizedText
                 onSolveEquation(state.recognizedText)
+                voiceRecognizer.resetState()
             }
             is VoiceState.Error -> {
                 Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+                voiceRecognizer.resetState()
             }
             else -> {}
         }
@@ -207,7 +218,7 @@ fun FloatingWorkspaceOverlay(
                     // Push-to-Talk Mic
                     IconButton(
                         onClick = {
-                            if (voiceState is VoiceState.Listening) {
+                            if (isVoiceActive) {
                                 voiceRecognizer.stopListening()
                             } else {
                                 if (!voiceRecognizer.hasAudioPermission()) {
@@ -232,14 +243,14 @@ fun FloatingWorkspaceOverlay(
                         modifier = Modifier
                             .size(30.dp)
                             .background(
-                                if (voiceState is VoiceState.Listening) Color(0xFFFF4081) else Color.Transparent,
+                                if (isVoiceActive) Color(0xFFFF4081) else Color.Transparent,
                                 CircleShape
                             )
                     ) {
                         Icon(
-                            if (voiceState is VoiceState.Listening) Icons.Default.MicOff else Icons.Default.Mic,
+                            if (isVoiceActive) Icons.Default.MicOff else Icons.Default.Mic,
                             contentDescription = "Voice Assistant",
-                            tint = if (voiceState is VoiceState.Listening) Color.White else Color(0xFF8B949E),
+                            tint = if (isVoiceActive) Color.White else Color(0xFF8B949E),
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -313,7 +324,7 @@ fun FloatingWorkspaceOverlay(
             }
 
             // Voice Status indicator
-            if (voiceState is VoiceState.Listening) {
+            if (isVoiceActive) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -323,7 +334,12 @@ fun FloatingWorkspaceOverlay(
                 ) {
                     Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color.White))
                     Spacer(Modifier.width(6.dp))
-                    Text("Listening... Speak your math question in Hindi or English", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (voiceState is VoiceState.Starting) "Starting microphone..." else "Listening... Speak your math question in Hindi or English",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 

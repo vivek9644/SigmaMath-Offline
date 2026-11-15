@@ -25,12 +25,15 @@ import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.core.util.AppHaptics
 import com.sigmamath.solver.data.model.SolutionStep
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * Animated Step-by-Step Interactive Playback Tutor:
  * - Dual Mode: Interactive Playback (Slide-by-Step with Voice) vs. Full List.
  * - Controls: Play / Pause, Previous Step, Next Step, Step Progress Bar.
- * - Active step highlighted with glowing border, KaTeX math rendering, and synchronized audio explanation.
+ * - Active step highlighted with glowing border, math rendering, and TTS-synchronized audio explanation.
  */
 @Composable
 fun InteractiveStepPlaybackTutor(
@@ -38,37 +41,69 @@ fun InteractiveStepPlaybackTutor(
     modifier: Modifier = Modifier,
     isHindi: Boolean = true,
     isSpeaking: Boolean = false,
-    onSpeakStep: (String) -> Unit = {},
+    onSpeakStep: (stepSpeech: String, onFinished: () -> Unit) -> Boolean = { _, _ -> false },
     onStopAudio: () -> Unit = {}
 ) {
     val context = LocalContext.current
     if (steps.isEmpty()) return
 
     var isPlaybackMode by remember { mutableStateOf(true) }
-    var currentStepIndex by remember { mutableIntStateOf(0) }
-    var isAutoPlaying by remember { mutableStateOf(false) }
+    var currentStepIndex by remember(steps) { mutableIntStateOf(0) }
+    var isAutoPlaying by remember(steps) { mutableStateOf(false) }
 
-    val currentStep = steps.getOrNull(currentStepIndex) ?: steps.first()
+    val safeStepIndex = currentStepIndex.coerceIn(0, steps.lastIndex)
+    val currentStep = steps[safeStepIndex]
 
-    DisposableEffect(Unit) {
+    DisposableEffect(steps) {
         onDispose {
+            isAutoPlaying = false
             onStopAudio()
         }
     }
 
-    // Auto-advance loop when playing
-    LaunchedEffect(isAutoPlaying, currentStepIndex) {
+    // TTS-synchronized auto-advance loop when playing
+    LaunchedEffect(isAutoPlaying, safeStepIndex, steps) {
         if (isAutoPlaying) {
-            val stepSpeech = "${if (isHindi) "चरण" else "Step"} ${currentStep.stepNumber}: ${currentStep.explanation}. ${currentStep.expression}"
-            onSpeakStep(stepSpeech)
-            // Wait for reading duration proportional to text length
-            val durationMs = (stepSpeech.length * 75L).coerceIn(3000L, 8000L)
-            delay(durationMs)
-            if (currentStepIndex < steps.size - 1) {
-                currentStepIndex++
+            val step = steps[safeStepIndex]
+            val stepSpeech = buildString {
+                append(if (isHindi) "चरण ${step.stepNumber}" else "Step ${step.stepNumber}")
+                if (step.title.isNotBlank()) append(": ${step.title}")
+                if (step.explanation.isNotBlank()) append(". ${step.explanation}")
+                if (step.expression.isNotBlank() && step.expression != step.title) {
+                    append(". ${step.expression}")
+                }
+            }
+
+            val completedByTts = withTimeoutOrNull(25_000L) {
+                suspendCancellableCoroutine<Boolean> { cont ->
+                    val started = onSpeakStep(stepSpeech) {
+                        if (cont.isActive) cont.resume(true)
+                    }
+                    if (!started && cont.isActive) {
+                        cont.resume(false)
+                    }
+                    cont.invokeOnCancellation {
+                        onStopAudio()
+                    }
+                }
+            }
+
+            if (completedByTts == false) {
+                // Device TTS unavailable: fall back gracefully to reading-speed timer
+                val fallbackDurationMs = (stepSpeech.length * 75L).coerceIn(2800L, 7500L)
+                delay(fallbackDurationMs)
             } else {
-                isAutoPlaying = false
-                onStopAudio()
+                // Brief natural pause between spoken steps
+                delay(450L)
+            }
+
+            if (isAutoPlaying) {
+                if (safeStepIndex < steps.lastIndex) {
+                    currentStepIndex = safeStepIndex + 1
+                } else {
+                    isAutoPlaying = false
+                    onStopAudio()
+                }
             }
         }
     }
@@ -154,7 +189,7 @@ fun InteractiveStepPlaybackTutor(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "${if (isHindi) "चरण" else "Step"} ${currentStepIndex + 1} / ${steps.size}",
+                                text = "${if (isHindi) "चरण" else "Step"} ${safeStepIndex + 1} / ${steps.size}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -167,15 +202,12 @@ fun InteractiveStepPlaybackTutor(
                             IconButton(
                                 onClick = {
                                     AppHaptics.tick(context)
-                                    if (currentStepIndex > 0) {
-                                        currentStepIndex--
-                                        if (isAutoPlaying) {
-                                            val stepSpeech = "${if (isHindi) "चरण" else "Step"} ${steps[currentStepIndex].stepNumber}: ${steps[currentStepIndex].explanation}"
-                                            onSpeakStep(stepSpeech)
-                                        }
+                                    if (safeStepIndex > 0) {
+                                        onStopAudio()
+                                        currentStepIndex = safeStepIndex - 1
                                     }
                                 },
-                                enabled = currentStepIndex > 0,
+                                enabled = safeStepIndex > 0,
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(Icons.Default.SkipPrevious, contentDescription = "Previous Step", modifier = Modifier.size(20.dp))
@@ -184,8 +216,9 @@ fun InteractiveStepPlaybackTutor(
                             FilledIconButton(
                                 onClick = {
                                     AppHaptics.click(context)
-                                    isAutoPlaying = !isAutoPlaying
-                                    if (!isAutoPlaying) {
+                                    val nextPlaying = !isAutoPlaying
+                                    isAutoPlaying = nextPlaying
+                                    if (!nextPlaying) {
                                         onStopAudio()
                                     }
                                 },
@@ -204,15 +237,12 @@ fun InteractiveStepPlaybackTutor(
                             IconButton(
                                 onClick = {
                                     AppHaptics.tick(context)
-                                    if (currentStepIndex < steps.size - 1) {
-                                        currentStepIndex++
-                                        if (isAutoPlaying) {
-                                            val stepSpeech = "${if (isHindi) "चरण" else "Step"} ${steps[currentStepIndex].stepNumber}: ${steps[currentStepIndex].explanation}"
-                                            onSpeakStep(stepSpeech)
-                                        }
+                                    if (safeStepIndex < steps.lastIndex) {
+                                        onStopAudio()
+                                        currentStepIndex = safeStepIndex + 1
                                     }
                                 },
-                                enabled = currentStepIndex < steps.size - 1,
+                                enabled = safeStepIndex < steps.lastIndex,
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(Icons.Default.SkipNext, contentDescription = "Next Step", modifier = Modifier.size(20.dp))
@@ -223,7 +253,7 @@ fun InteractiveStepPlaybackTutor(
                     Spacer(Modifier.height(8.dp))
 
                     // Linear Animated Step Progress Bar
-                    val progress = (currentStepIndex + 1).toFloat() / steps.size.toFloat()
+                    val progress = (safeStepIndex + 1).toFloat() / steps.size.toFloat()
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier

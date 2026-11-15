@@ -1,6 +1,5 @@
 package com.sigmamath.solver.lens
 
-import android.animation.ObjectAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -8,18 +7,26 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
  * Hi-Translate & Circle-to-Search Style Live Drag HUD Magnifier Tooltip:
  * Floats directly above the moving hover lens during drag movements,
- * providing real-time visual feedback of the text detected under the cursor.
+ * providing real-time visual feedback of the text detected under the cursor
+ * with deterministic show/hide animation cancellation (zero ghost windows).
  */
 class FloatingDragHudTooltipView(context: Context) : FrameLayout(context) {
+
+    private enum class HudDisplayState {
+        HIDDEN,
+        SHOWING,
+        VISIBLE,
+        HIDING
+    }
 
     private val density = resources.displayMetrics.density
     private fun dpToPx(dp: Float): Int = (dp * density + 0.5f).toInt()
@@ -30,6 +37,12 @@ class FloatingDragHudTooltipView(context: Context) : FrameLayout(context) {
 
     private var currentText: String = ""
     private var isLocked: Boolean = false
+    private var isHindi: Boolean = true
+    private var displayState: HudDisplayState = HudDisplayState.HIDDEN
+    private var animationGeneration: Long = 0L
+
+    private fun searchingLabel(): String =
+        if (isHindi) "लक्ष्य खोज रहे हैं..." else "Scanning target..."
 
     init {
         container = LinearLayout(context).apply {
@@ -56,7 +69,7 @@ class FloatingDragHudTooltipView(context: Context) : FrameLayout(context) {
         container.addView(iconView)
 
         previewText = TextView(context).apply {
-            text = "लक्ष्य खोज रहे हैं..."
+            text = searchingLabel()
             textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
@@ -79,28 +92,74 @@ class FloatingDragHudTooltipView(context: Context) : FrameLayout(context) {
         scaleY = 0.8f
     }
 
+    fun setLanguage(hindi: Boolean) {
+        if (isHindi != hindi) {
+            isHindi = hindi
+            if (!isLocked) {
+                previewText.text = searchingLabel()
+            }
+        }
+    }
+
     fun show() {
+        animate().cancel()
+        val gen = ++animationGeneration
+        displayState = HudDisplayState.SHOWING
         visibility = View.VISIBLE
         animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
             .setDuration(180)
-            .setInterpolator(OvershootInterpolator(1.2f))
+            .setInterpolator(OvershootInterpolator(1.15f))
+            .withEndAction {
+                if (animationGeneration == gen) {
+                    displayState = HudDisplayState.VISIBLE
+                }
+            }
             .start()
     }
 
     fun hide(onEnd: (() -> Unit)? = null) {
+        if (displayState == HudDisplayState.HIDDEN || displayState == HudDisplayState.HIDING) return
+        animate().cancel()
+        val gen = ++animationGeneration
+        displayState = HudDisplayState.HIDING
         animate()
             .alpha(0f)
             .scaleX(0.8f)
             .scaleY(0.8f)
             .setDuration(140)
+            .setInterpolator(DecelerateInterpolator())
             .withEndAction {
-                visibility = View.GONE
-                onEnd?.invoke()
+                if (animationGeneration == gen) {
+                    displayState = HudDisplayState.HIDDEN
+                    visibility = View.GONE
+                    resetContent()
+                    onEnd?.invoke()
+                }
             }
             .start()
+    }
+
+    fun cancelImmediate() {
+        animationGeneration++
+        animate().cancel()
+        displayState = HudDisplayState.HIDDEN
+        alpha = 0f
+        scaleX = 0.8f
+        scaleY = 0.8f
+        visibility = View.GONE
+        resetContent()
+    }
+
+    private fun resetContent() {
+        currentText = ""
+        isLocked = false
+        iconView.text = "🔍"
+        previewText.text = searchingLabel()
+        previewText.setTextColor(Color.parseColor("#94A3B8"))
+        (container.background as? GradientDrawable)?.setStroke(dpToPx(1.5f), Color.parseColor("#00F2FF"))
     }
 
     fun updateDetectedText(text: String?) {
@@ -118,15 +177,14 @@ class FloatingDragHudTooltipView(context: Context) : FrameLayout(context) {
             }
         } else {
             if (isLocked || currentText.isNotBlank()) {
-                currentText = ""
-                isLocked = false
-                iconView.text = "🔍"
-                previewText.text = "लक्ष्य खोज रहे हैं..."
-                previewText.setTextColor(Color.parseColor("#94A3B8"))
-
-                val shape = container.background as? GradientDrawable
-                shape?.setStroke(dpToPx(1.5f), Color.parseColor("#00F2FF")) // Cyan
+                resetContent()
             }
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        animationGeneration++
+        animate().cancel()
     }
 }

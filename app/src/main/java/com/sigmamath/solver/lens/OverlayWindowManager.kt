@@ -23,6 +23,8 @@ class OverlayWindowManager(private val context: Context) {
         private const val PREFS_NAME = "sigma_overlay_prefs"
         private const val KEY_LAST_BUBBLE_X = "last_bubble_x"
         private const val KEY_LAST_BUBBLE_Y = "last_bubble_y"
+        private const val KEY_BUBBLE_OPACITY = "bubble_opacity"
+        private const val KEY_BUBBLE_SIZE_DP = "bubble_size_dp"
     }
 
     private val windowManager: WindowManager =
@@ -72,6 +74,34 @@ class OverlayWindowManager(private val context: Context) {
             if (x >= 0 && y >= 0) Pair(x, y) else null
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun saveBubbleOpacity(alpha: Float) {
+        try {
+            overlayPrefs.edit().putFloat(KEY_BUBBLE_OPACITY, alpha.coerceIn(0.3f, 1.0f)).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun getSavedBubbleOpacity(): Float {
+        return try {
+            overlayPrefs.getFloat(KEY_BUBBLE_OPACITY, 1.0f).coerceIn(0.3f, 1.0f)
+        } catch (_: Exception) {
+            1.0f
+        }
+    }
+
+    fun saveBubbleSizeDp(sizeDp: Float) {
+        try {
+            overlayPrefs.edit().putFloat(KEY_BUBBLE_SIZE_DP, sizeDp.coerceIn(40f, 80f)).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun getSavedBubbleSizeDp(): Float {
+        return try {
+            overlayPrefs.getFloat(KEY_BUBBLE_SIZE_DP, 56f).coerceIn(40f, 80f)
+        } catch (_: Exception) {
+            56f
         }
     }
 

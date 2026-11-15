@@ -21,13 +21,11 @@ import android.widget.ProgressBar
 import android.widget.TextView
 
 /**
- * Interactive Full-Screen Area Snip Viewfinder:
- * 1. Semi-transparent dimmed overlay with clear crop hole.
- * 2. 4 corner resize handles + box drag with clamping.
- * 3. Top Header Bar with title, instructions, and close button.
- * 4. Bottom Controls with Cancel, Full Screen, and "Solve Now" buttons.
- * 5. Back Key handling to safely dismiss without trapping the user.
- * 6. Visual scanning spinner when solve is triggered.
+ * Interactive Full-Screen Area Snip Viewfinder (Explicit State Machine):
+ * 1. UNINITIALIZED -> SELECTING_REGION -> CAPTURING_CLEAN_FRAME -> PROCESSING_OCR -> DISMISSED.
+ * 2. Semi-transparent dimmed overlay with clear crop hole & 4 corner resize handles.
+ * 3. Hides overlay cleanly during the screenshot frame (CAPTURING_CLEAN_FRAME) so capture is unobstructed.
+ * 4. Shows interactive loadingOverlay with live Cancel button while ML Kit OCR runs (PROCESSING_OCR).
  */
 @SuppressLint("ViewConstructor")
 class FloatingAreaSnipView(
@@ -37,9 +35,18 @@ class FloatingAreaSnipView(
     private val onDismiss: () -> Unit
 ) : FrameLayout(context) {
 
+    enum class SnipViewfinderState {
+        UNINITIALIZED,
+        SELECTING_REGION,
+        CAPTURING_CLEAN_FRAME,
+        PROCESSING_OCR,
+        DISMISSED
+    }
+
+    var viewfinderState: SnipViewfinderState = SnipViewfinderState.UNINITIALIZED
+        private set
+
     private val cropRect = RectF()
-    private var isInitialized = false
-    private var isProcessing = false
 
     private lateinit var canvasView: SnipCanvasView
     private lateinit var topBarView: LinearLayout
@@ -207,7 +214,7 @@ class FloatingAreaSnipView(
         }
         addView(bottomBarView, bottomParams)
 
-        // 4. Loading Overlay (shown when processing solve)
+        // 4. Loading Overlay (shown right after clean screenshot capture while OCR runs)
         loadingOverlay = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -257,38 +264,65 @@ class FloatingAreaSnipView(
         return super.dispatchKeyEvent(event)
     }
 
-    private fun snipFullScreen() {
-        if (isProcessing) return
-        isProcessing = true
-        loadingOverlay.visibility = View.VISIBLE
+    /**
+     * Phase 1 after confirmation: make viewfinder visually transparent/invisible
+     * so AccessibilityService.takeScreenshot captures the unobstructed underlying screen.
+     */
+    fun enterCapturingState() {
+        if (viewfinderState == SnipViewfinderState.DISMISSED) return
+        viewfinderState = SnipViewfinderState.CAPTURING_CLEAN_FRAME
+        canvasView.resetTouchState()
+        canvasView.visibility = View.INVISIBLE
         topBarView.visibility = View.GONE
         bottomBarView.visibility = View.GONE
+        loadingOverlay.visibility = View.GONE
+    }
 
+    /**
+     * Phase 2 after takeScreenshot completes: display loading spinner + working Cancel button
+     * while ML Kit processes the cropped bitmap.
+     */
+    fun enterProcessingState() {
+        if (viewfinderState == SnipViewfinderState.DISMISSED) return
+        viewfinderState = SnipViewfinderState.PROCESSING_OCR
+        canvasView.visibility = View.VISIBLE
+        topBarView.visibility = View.GONE
+        bottomBarView.visibility = View.GONE
+        loadingOverlay.visibility = View.VISIBLE
+    }
+
+    private fun snipFullScreen() {
+        if (viewfinderState != SnipViewfinderState.SELECTING_REGION) return
+        enterCapturingState()
+
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
         onSnipConfirmed(
-            0,
-            0,
+            loc[0].coerceAtLeast(0),
+            loc[1].coerceAtLeast(0),
             width.coerceAtLeast(1),
             height.coerceAtLeast(1)
         )
     }
 
     fun confirmSnip() {
-        if (isProcessing) return
-        isProcessing = true
-        loadingOverlay.visibility = View.VISIBLE
-        topBarView.visibility = View.GONE
-        bottomBarView.visibility = View.GONE
+        if (viewfinderState != SnipViewfinderState.SELECTING_REGION) return
+        enterCapturingState()
 
-        val cropLeft = cropRect.left.toInt().coerceAtLeast(0)
-        val cropTop = cropRect.top.toInt().coerceAtLeast(0)
-        val cropW = cropRect.width().toInt().coerceIn(1, width - cropLeft)
-        val cropH = cropRect.height().toInt().coerceIn(1, height - cropTop)
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val cropLeft = (loc[0] + cropRect.left.toInt()).coerceAtLeast(0)
+        val cropTop = (loc[1] + cropRect.top.toInt()).coerceAtLeast(0)
+        val cropW = cropRect.width().toInt().coerceIn(1, width.coerceAtLeast(1))
+        val cropH = cropRect.height().toInt().coerceIn(1, height.coerceAtLeast(1))
 
         onSnipConfirmed(cropLeft, cropTop, cropW, cropH)
     }
 
     fun cancelSnip() {
-        isProcessing = false
+        if (viewfinderState == SnipViewfinderState.DISMISSED) return
+        viewfinderState = SnipViewfinderState.DISMISSED
+        canvasView.resetTouchState()
         loadingOverlay.visibility = View.GONE
         onDismiss()
     }
@@ -338,10 +372,15 @@ class FloatingAreaSnipView(
             setLayerType(LAYER_TYPE_HARDWARE, null)
         }
 
+        fun resetTouchState() {
+            activeTouchMode = TouchMode.NONE
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+        }
+
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
-            if (!isInitialized && w > 0 && h > 0) {
-                isInitialized = true
+            if (viewfinderState == SnipViewfinderState.UNINITIALIZED && w > 0 && h > 0) {
+                viewfinderState = SnipViewfinderState.SELECTING_REGION
                 val boxW = (w * 0.85f).coerceAtMost(dpToPx(380f).toFloat())
                 val boxH = (h * 0.28f).coerceIn(dpToPx(160f).toFloat(), dpToPx(320f).toFloat())
                 val left = (w - boxW) / 2f
@@ -352,7 +391,12 @@ class FloatingAreaSnipView(
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if (!isInitialized) return
+            if (viewfinderState == SnipViewfinderState.UNINITIALIZED ||
+                viewfinderState == SnipViewfinderState.CAPTURING_CLEAN_FRAME ||
+                viewfinderState == SnipViewfinderState.DISMISSED
+            ) {
+                return
+            }
 
             // 1. Dim the whole screen
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
@@ -378,7 +422,7 @@ class FloatingAreaSnipView(
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (isProcessing) return false
+            if (viewfinderState != SnipViewfinderState.SELECTING_REGION) return false
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -474,8 +518,7 @@ class FloatingAreaSnipView(
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    activePointerId = MotionEvent.INVALID_POINTER_ID
-                    activeTouchMode = TouchMode.NONE
+                    resetTouchState()
                     return true
                 }
             }

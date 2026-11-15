@@ -131,11 +131,19 @@ class SafeCameraExecutor : java.util.concurrent.Executor {
     }
 }
 
+sealed class CameraScanState {
+    object LiveScanning : CameraScanState()
+    data class Processing(val message: String) : CameraScanState()
+}
+
 class SafeTextRecognizerHolder {
     private var client: com.google.mlkit.vision.text.TextRecognizer? = null
+    @Volatile
+    private var isClosed = false
 
-    fun getClient(): com.google.mlkit.vision.text.TextRecognizer {
+    fun getClient(): com.google.mlkit.vision.text.TextRecognizer? {
         synchronized(this) {
+            if (isClosed) return null
             var c = client
             if (c == null) {
                 c = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -147,6 +155,7 @@ class SafeTextRecognizerHolder {
 
     fun close() {
         synchronized(this) {
+            isClosed = true
             try {
                 client?.close()
             } catch (_: Exception) {}
@@ -191,27 +200,29 @@ fun CameraScanScreen(
     var selectedFilter by remember { mutableStateOf(ScanFilterOption.AUTO) }
     var isFlashEnabled by remember { mutableStateOf(false) }
     var detectedBoxes by remember { mutableStateOf<List<DetectedLiveBox>>(emptyList()) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var isProcessingImage by remember { mutableStateOf(false) }
-    var processingMessage by remember { mutableStateOf<String?>(null) }
+    var scanState by remember { mutableStateOf<CameraScanState>(CameraScanState.LiveScanning) }
+    val isProcessingImage = scanState is CameraScanState.Processing
+    val processingMessage = (scanState as? CameraScanState.Processing)?.message
 
     // Safe lifecycle-guarded Camera Executor and MLKit Recognizer
     val cameraExecutor = remember { SafeCameraExecutor() }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraControlRef by remember { mutableStateOf<CameraControl?>(null) }
     val textRecognizerHolder = remember { SafeTextRecognizerHolder() }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val isDisposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val latestIsProcessing by rememberUpdatedState(isProcessingImage)
+    val latestSelectedFilter by rememberUpdatedState(selectedFilter)
 
     // Gallery Picker Launcher (100% On-Device ML Kit OCR)
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            isProcessingImage = true
-            processingMessage = context.getString(R.string.camera_processing_vision)
+        if (uri != null && !latestIsProcessing && !isDisposed.get()) {
+            scanState = CameraScanState.Processing(context.getString(R.string.camera_processing_vision))
+            val activeFilter = latestSelectedFilter
             cameraExecutor.execute {
                 var rawBitmap: Bitmap? = null
-                var filtered: Bitmap? = null
-                var enhanced: Bitmap? = null
                 try {
                     rawBitmap = ImageOptimizationUtil.decodeSampledBitmapFromUri(
                         context = context,
@@ -221,37 +232,15 @@ fun CameraScanScreen(
                     )
 
                     if (rawBitmap != null) {
-                        val processedBitmap = applyScanFilter(rawBitmap, selectedFilter)
-                        filtered = processedBitmap
-                        val inputImg = InputImage.fromBitmap(processedBitmap, 0)
-                        val firstText = try {
-                            com.google.android.gms.tasks.Tasks.await(
-                                textRecognizerHolder.getClient().process(inputImg)
-                            ).text.trim()
-                        } catch (_: Exception) {
-                            ""
-                        }
-
-                        var finalText = firstText
-                        if (finalText.isBlank() || ImageOptimizationUtil.isLikelyGarbledOcr(finalText)) {
-                            enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(rawBitmap)
-                            val retryImg = InputImage.fromBitmap(enhanced, 0)
-                            val retryText = try {
-                                com.google.android.gms.tasks.Tasks.await(
-                                    textRecognizerHolder.getClient().process(retryImg)
-                                ).text.trim()
-                            } catch (_: Exception) {
-                                ""
-                            }
-                            if (retryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(retryText)) {
-                                finalText = retryText
-                            }
-                        }
-
-                        val cleanText = if (ImageOptimizationUtil.isLikelyGarbledOcr(finalText)) "" else finalText
-                        Handler(Looper.getMainLooper()).post {
-                            isProcessingImage = false
-                            processingMessage = null
+                        val cleanText = runFilteredOfflineOcr(
+                            bitmap = rawBitmap,
+                            filter = activeFilter,
+                            recognizerHolder = textRecognizerHolder,
+                            forceHighContrastFallback = true
+                        )
+                        mainHandler.post {
+                            if (isDisposed.get()) return@post
+                            scanState = CameraScanState.LiveScanning
                             if (cleanText.isNotBlank()) {
                                 AppHaptics.success(context)
                                 onSolveEquation(cleanText)
@@ -265,9 +254,9 @@ fun CameraScanScreen(
                             }
                         }
                     } else {
-                        Handler(Looper.getMainLooper()).post {
-                            isProcessingImage = false
-                            processingMessage = null
+                        mainHandler.post {
+                            if (isDisposed.get()) return@post
+                            scanState = CameraScanState.LiveScanning
                             AppHaptics.error(context)
                             Toast.makeText(
                                 context,
@@ -277,20 +266,14 @@ fun CameraScanScreen(
                         }
                     }
                 } catch (e: Exception) {
-                    Handler(Looper.getMainLooper()).post {
-                        isProcessingImage = false
-                        processingMessage = null
+                    mainHandler.post {
+                        if (isDisposed.get()) return@post
+                        scanState = CameraScanState.LiveScanning
                         AppHaptics.error(context)
                         Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 } finally {
                     try {
-                        if (enhanced != null && enhanced !== rawBitmap && enhanced !== filtered && !enhanced.isRecycled) {
-                            enhanced.recycle()
-                        }
-                        if (filtered != null && filtered !== rawBitmap && !filtered.isRecycled) {
-                            filtered.recycle()
-                        }
                         if (rawBitmap != null && !rawBitmap.isRecycled) {
                             rawBitmap.recycle()
                         }
@@ -300,7 +283,7 @@ fun CameraScanScreen(
         }
     }
 
-    LaunchedEffect(isFlashEnabled) {
+    LaunchedEffect(isFlashEnabled, cameraControlRef) {
         try {
             cameraControlRef?.enableTorch(isFlashEnabled)
         } catch (_: Exception) {}
@@ -308,6 +291,8 @@ fun CameraScanScreen(
 
     DisposableEffect(lifecycleOwner) {
         onDispose {
+            isDisposed.set(true)
+            mainHandler.removeCallbacksAndMessages(null)
             try {
                 cameraControlRef?.enableTorch(false)
                 cameraProviderRef?.unbindAll()
@@ -427,16 +412,17 @@ fun CameraScanScreen(
 
                             imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
                                 val currentTimestamp = System.currentTimeMillis()
-                                if (isProcessingImage || currentTimestamp - lastAnalyzedTimestamp < 300L || !isAnalyzingFrame.compareAndSet(false, true)) {
+                                if (isDisposed.get() || latestIsProcessing || currentTimestamp - lastAnalyzedTimestamp < 300L || !isAnalyzingFrame.compareAndSet(false, true)) {
                                     imageProxy.close()
                                     return@setAnalyzer
                                 }
                                 lastAnalyzedTimestamp = currentTimestamp
 
                                 try {
+                                    val recognizer = textRecognizerHolder.getClient()
                                     @Suppress("UnsafeOptInUsageError")
                                     val mediaImage = imageProxy.image
-                                    if (mediaImage != null) {
+                                    if (mediaImage != null && recognizer != null) {
                                         val inputImage = InputImage.fromMediaImage(
                                             mediaImage,
                                             imageProxy.imageInfo.rotationDegrees
@@ -444,8 +430,9 @@ fun CameraScanScreen(
                                         val imgW = inputImage.width.toFloat()
                                         val imgH = inputImage.height.toFloat()
 
-                                         textRecognizerHolder.getClient().process(inputImage)
+                                        recognizer.process(inputImage)
                                             .addOnSuccessListener { visionText ->
+                                                if (isDisposed.get()) return@addOnSuccessListener
                                                 val boxes = mutableListOf<DetectedLiveBox>()
                                                 for (block in visionText.textBlocks) {
                                                     val text = block.text.trim()
@@ -472,8 +459,10 @@ fun CameraScanScreen(
                                                         }
                                                     }
                                                 }
-                                                Handler(Looper.getMainLooper()).post {
-                                                    detectedBoxes = boxes
+                                                mainHandler.post {
+                                                    if (!isDisposed.get() && !latestIsProcessing) {
+                                                        detectedBoxes = boxes
+                                                    }
                                                 }
                                             }
                                             .addOnCompleteListener {
@@ -771,14 +760,16 @@ fun CameraScanScreen(
                             // Gallery Photo Picker Button
                             IconButton(
                                 onClick = {
+                                    if (isProcessingImage) return@IconButton
                                     AppHaptics.click(context)
                                     galleryLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
+                                enabled = !isProcessingImage,
                                 modifier = Modifier
                                     .size(52.dp)
-                                    .background(Color.White.copy(alpha = 0.2f), CircleShape)
+                                    .background(Color.White.copy(alpha = if (isProcessingImage) 0.1f else 0.2f), CircleShape)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PhotoLibrary,
@@ -791,10 +782,13 @@ fun CameraScanScreen(
                             // Capture Shutter Button
                             FloatingActionButton(
                                 onClick = {
+                                    if (isProcessingImage) return@FloatingActionButton
                                     val captureUseCase = imageCaptureUseCase ?: return@FloatingActionButton
                                     AppHaptics.heavyClick(context)
-                                    isProcessingImage = true
-                                    processingMessage = if (isHindi) "ऑफ़लाइन OCR विश्लेषण..." else "Scanning math offline..."
+                                    scanState = CameraScanState.Processing(
+                                        if (isHindi) "ऑफ़लाइन OCR विश्लेषण..." else "Scanning math offline..."
+                                    )
+                                    val activeFilter = latestSelectedFilter
 
                                     captureUseCase.takePicture(
                                         cameraExecutor,
@@ -802,39 +796,16 @@ fun CameraScanScreen(
                                             override fun onCaptureSuccess(imageProxy: ImageProxy) {
                                                 val bitmap = imageProxyToBitmap(imageProxy)
                                                 if (bitmap != null) {
-                                                    var filtered: Bitmap? = null
-                                                    var enhanced: Bitmap? = null
                                                     try {
-                                                        filtered = applyScanFilter(bitmap, selectedFilter)
-                                                        val inputImg = InputImage.fromBitmap(filtered, 0)
-                                                        val firstText = try {
-                                                            com.google.android.gms.tasks.Tasks.await(
-                                                                textRecognizerHolder.getClient().process(inputImg)
-                                                            ).text.trim()
-                                                        } catch (_: Exception) {
-                                                            ""
-                                                        }
-
-                                                        var finalText = firstText
-                                                        if (finalText.isBlank() || ImageOptimizationUtil.isLikelyGarbledOcr(finalText)) {
-                                                            enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
-                                                            val retryImg = InputImage.fromBitmap(enhanced, 0)
-                                                            val retryText = try {
-                                                                com.google.android.gms.tasks.Tasks.await(
-                                                                    textRecognizerHolder.getClient().process(retryImg)
-                                                                ).text.trim()
-                                                            } catch (_: Exception) {
-                                                                ""
-                                                            }
-                                                            if (retryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(retryText)) {
-                                                                finalText = retryText
-                                                            }
-                                                        }
-
-                                                        val cleanText = if (ImageOptimizationUtil.isLikelyGarbledOcr(finalText)) "" else finalText
-                                                        Handler(Looper.getMainLooper()).post {
-                                                            isProcessingImage = false
-                                                            processingMessage = null
+                                                        val cleanText = runFilteredOfflineOcr(
+                                                            bitmap = bitmap,
+                                                            filter = activeFilter,
+                                                            recognizerHolder = textRecognizerHolder,
+                                                            forceHighContrastFallback = true
+                                                        )
+                                                        mainHandler.post {
+                                                            if (isDisposed.get()) return@post
+                                                            scanState = CameraScanState.LiveScanning
                                                             if (cleanText.isNotBlank()) {
                                                                 AppHaptics.success(context)
                                                                 onSolveEquation(cleanText)
@@ -849,28 +820,22 @@ fun CameraScanScreen(
                                                         }
                                                     } finally {
                                                         try {
-                                                            if (enhanced != null && enhanced !== bitmap && enhanced !== filtered && !enhanced.isRecycled) {
-                                                                enhanced.recycle()
-                                                            }
-                                                            if (filtered != null && filtered !== bitmap && !filtered.isRecycled) {
-                                                                filtered.recycle()
-                                                            }
                                                             if (!bitmap.isRecycled) bitmap.recycle()
                                                         } catch (_: Exception) {}
                                                     }
                                                 } else {
-                                                    Handler(Looper.getMainLooper()).post {
-                                                        isProcessingImage = false
-                                                        processingMessage = null
+                                                    mainHandler.post {
+                                                        if (isDisposed.get()) return@post
+                                                        scanState = CameraScanState.LiveScanning
                                                         AppHaptics.error(context)
                                                     }
                                                 }
                                             }
 
                                             override fun onError(exception: ImageCaptureException) {
-                                                Handler(Looper.getMainLooper()).post {
-                                                    isProcessingImage = false
-                                                    processingMessage = null
+                                                mainHandler.post {
+                                                    if (isDisposed.get()) return@post
+                                                    scanState = CameraScanState.LiveScanning
                                                     AppHaptics.error(context)
                                                     Log.e("CameraScan", "Capture failed: ${exception.message}", exception)
                                                 }
@@ -901,10 +866,15 @@ fun CameraScanScreen(
                             // Instant On-Device High-Contrast OCR Shutter
                             IconButton(
                                 onClick = {
+                                    if (isProcessingImage) return@IconButton
                                     val captureUseCase = imageCaptureUseCase ?: return@IconButton
                                     AppHaptics.heavyClick(context)
-                                    isProcessingImage = true
-                                    processingMessage = context.getString(R.string.camera_processing_vision)
+                                    scanState = CameraScanState.Processing(context.getString(R.string.camera_processing_vision))
+                                    val highContrastFilter = if (latestSelectedFilter == ScanFilterOption.ORIGINAL) {
+                                        ScanFilterOption.BLACK_WHITE
+                                    } else {
+                                        latestSelectedFilter
+                                    }
 
                                     captureUseCase.takePicture(
                                         cameraExecutor,
@@ -912,21 +882,16 @@ fun CameraScanScreen(
                                             override fun onCaptureSuccess(imageProxy: ImageProxy) {
                                                 val bitmap = imageProxyToBitmap(imageProxy)
                                                 if (bitmap != null) {
-                                                    var enhanced: Bitmap? = null
                                                     try {
-                                                        enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
-                                                        val inputImg = InputImage.fromBitmap(enhanced, 0)
-                                                        val recognized = try {
-                                                            com.google.android.gms.tasks.Tasks.await(
-                                                                textRecognizerHolder.getClient().process(inputImg)
-                                                            ).text.trim()
-                                                        } catch (_: Exception) {
-                                                            ""
-                                                        }
-                                                        val cleanText = if (ImageOptimizationUtil.isLikelyGarbledOcr(recognized)) "" else recognized
-                                                        Handler(Looper.getMainLooper()).post {
-                                                            isProcessingImage = false
-                                                            processingMessage = null
+                                                        val cleanText = runFilteredOfflineOcr(
+                                                            bitmap = bitmap,
+                                                            filter = highContrastFilter,
+                                                            recognizerHolder = textRecognizerHolder,
+                                                            forceHighContrastFallback = true
+                                                        )
+                                                        mainHandler.post {
+                                                            if (isDisposed.get()) return@post
+                                                            scanState = CameraScanState.LiveScanning
                                                             if (cleanText.isNotBlank()) {
                                                                 AppHaptics.success(context)
                                                                 onSolveEquation(cleanText)
@@ -941,34 +906,35 @@ fun CameraScanScreen(
                                                         }
                                                     } finally {
                                                         try {
-                                                            if (enhanced != null && enhanced !== bitmap && !enhanced.isRecycled) {
-                                                                enhanced.recycle()
-                                                            }
                                                             if (!bitmap.isRecycled) bitmap.recycle()
                                                         } catch (_: Exception) {}
                                                     }
                                                 } else {
-                                                    Handler(Looper.getMainLooper()).post {
-                                                        isProcessingImage = false
-                                                        processingMessage = null
+                                                    mainHandler.post {
+                                                        if (isDisposed.get()) return@post
+                                                        scanState = CameraScanState.LiveScanning
                                                         AppHaptics.error(context)
                                                     }
                                                 }
                                             }
 
                                             override fun onError(exception: ImageCaptureException) {
-                                                Handler(Looper.getMainLooper()).post {
-                                                    isProcessingImage = false
-                                                    processingMessage = null
+                                                mainHandler.post {
+                                                    if (isDisposed.get()) return@post
+                                                    scanState = CameraScanState.LiveScanning
                                                     AppHaptics.error(context)
                                                 }
                                             }
                                         }
                                     )
                                 },
+                                enabled = !isProcessingImage,
                                 modifier = Modifier
                                     .size(52.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                    .background(
+                                        if (isProcessingImage) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.primary,
+                                        CircleShape
+                                    )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Bolt,
@@ -1058,5 +1024,54 @@ private fun applyScanFilter(bitmap: Bitmap, filter: ScanFilterOption): Bitmap {
         ScanFilterOption.AUTO -> {
             com.sigmamath.solver.core.util.ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
         }
+    }
+}
+
+private fun runFilteredOfflineOcr(
+    bitmap: Bitmap,
+    filter: ScanFilterOption,
+    recognizerHolder: SafeTextRecognizerHolder,
+    forceHighContrastFallback: Boolean
+): String {
+    val recognizer = recognizerHolder.getClient() ?: return ""
+    var filtered: Bitmap? = null
+    var enhanced: Bitmap? = null
+    return try {
+        filtered = applyScanFilter(bitmap, filter)
+        val firstText = try {
+            com.google.android.gms.tasks.Tasks.await(
+                recognizer.process(InputImage.fromBitmap(filtered, 0))
+            ).text.trim()
+        } catch (_: Exception) {
+            ""
+        }
+
+        var finalText = firstText
+        if (forceHighContrastFallback &&
+            (finalText.isBlank() || ImageOptimizationUtil.isLikelyGarbledOcr(finalText))
+        ) {
+            enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
+            val retryText = try {
+                com.google.android.gms.tasks.Tasks.await(
+                    recognizer.process(InputImage.fromBitmap(enhanced, 0))
+                ).text.trim()
+            } catch (_: Exception) {
+                ""
+            }
+            if (retryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(retryText)) {
+                finalText = retryText
+            }
+        }
+
+        if (ImageOptimizationUtil.isLikelyGarbledOcr(finalText)) "" else finalText
+    } finally {
+        try {
+            if (enhanced != null && enhanced !== bitmap && enhanced !== filtered && !enhanced.isRecycled) {
+                enhanced.recycle()
+            }
+            if (filtered != null && filtered !== bitmap && !filtered.isRecycled) {
+                filtered.recycle()
+            }
+        } catch (_: Exception) {}
     }
 }

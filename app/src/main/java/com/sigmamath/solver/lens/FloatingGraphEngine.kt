@@ -22,13 +22,22 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
+
+private data class InspectedGraphPoint(
+    val mathX: Float,
+    val mathY: Float,
+    val label: String,
+    val isRoot: Boolean
+)
 
 /**
  * Modern Interactive 2D/3D Graphing Engine:
@@ -44,13 +53,41 @@ fun FloatingGraphEngine(
     modifier: Modifier = Modifier
 ) {
     var is3DMode by remember { mutableStateOf(false) }
-    var formulaText by remember { mutableStateOf(initialFunction) }
+    var formulaText by remember(initialFunction) { mutableStateOf(initialFunction) }
     var scale by remember { mutableFloatStateOf(45f) } // Pixels per unit
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var inspectedPoint by remember { mutableStateOf<Offset?>(null) }
-    var inspectedMathCoords by remember { mutableStateOf<Pair<Float, Float>?>(null) }
-    var inspectedLabel by remember { mutableStateOf<String?>(null) }
+
+    // Clear stale tap inspection whenever mode or formula changes
+    LaunchedEffect(is3DMode, formulaText) {
+        inspectedPoint = null
+    }
+
+    val inspectedInfo by remember(is3DMode, formulaText) {
+        derivedStateOf {
+            val pt = inspectedPoint
+            if (is3DMode || pt == null || canvasSize.width <= 40 || canvasSize.height <= 40) {
+                null
+            } else {
+                val originX = canvasSize.width / 2f + offsetX
+                val mathX = (pt.x - originX) / scale
+                val evaluatedY = evaluateMathFunction(formulaText, mathX.toDouble())
+                if (!evaluatedY.isNaN() && !evaluatedY.isInfinite()) {
+                    val isRoot = abs(evaluatedY) < 0.05
+                    InspectedGraphPoint(
+                        mathX = mathX,
+                        mathY = evaluatedY.toFloat(),
+                        label = if (isRoot) "Root" else "Point",
+                        isRoot = isRoot
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+    }
 
     // Tangent Line / Derivative Controls
     var showTangentLine by remember { mutableStateOf(false) }
@@ -140,7 +177,6 @@ fun FloatingGraphEngine(
                         offsetY = 0f
                         scale = 45f
                         inspectedPoint = null
-                        inspectedMathCoords = null
                         pitch3D = 35f
                         yaw3D = 45f
                     },
@@ -275,6 +311,7 @@ fun FloatingGraphEngine(
                 .fillMaxWidth()
                 .background(Color(0xFF090D13), RoundedCornerShape(12.dp))
                 .border(1.dp, Color(0xFF21262D), RoundedCornerShape(12.dp))
+                .onSizeChanged { canvasSize = it }
         ) {
             val textMeasurer = rememberTextMeasurer()
 
@@ -283,14 +320,14 @@ fun FloatingGraphEngine(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(Unit) {
+                        .pointerInput(is3DMode) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 scale = (scale * zoom).coerceIn(10f, 300f)
                                 offsetX += pan.x
                                 offsetY += pan.y
                             }
                         }
-                        .pointerInput(Unit) {
+                        .pointerInput(is3DMode) {
                             detectTapGestures { tapOffset ->
                                 inspectedPoint = tapOffset
                             }
@@ -487,22 +524,21 @@ fun FloatingGraphEngine(
                         }
                     }
 
-                    // 5. Inspected Tap Location
+                    // 5. Inspected Tap Location (pure DrawScope read — zero state writes)
                     inspectedPoint?.let { pt ->
-                        val inspectedMathX = (pt.x - originX) / scale
-                        val evaluatedY = evaluateMathFunction(formulaText, inspectedMathX.toDouble())
-
-                        if (!evaluatedY.isNaN() && !evaluatedY.isInfinite()) {
-                            val curvePointY = originY - (evaluatedY.toFloat() * scale)
-                            drawCircle(color = Color(0xFF58A6FF), radius = 6f, center = Offset(pt.x, curvePointY))
+                        inspectedInfo?.let { info ->
+                            val curvePointY = originY - (info.mathY * scale)
+                            drawCircle(
+                                color = if (info.isRoot) Color(0xFFFF7B72) else Color(0xFF58A6FF),
+                                radius = 6f,
+                                center = Offset(pt.x, curvePointY)
+                            )
                             drawLine(
                                 color = Color(0x6658A6FF),
                                 start = Offset(pt.x, 0f),
                                 end = Offset(pt.x, canvasH),
                                 strokeWidth = 1.5f
                             )
-                            inspectedMathCoords = Pair(inspectedMathX, evaluatedY.toFloat())
-                            inspectedLabel = if (abs(evaluatedY) < 0.05) "Root" else "Point"
                         }
                     }
                 }
@@ -511,7 +547,7 @@ fun FloatingGraphEngine(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(Unit) {
+                        .pointerInput(is3DMode) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 scale = (scale * zoom).coerceIn(15f, 150f)
                                 yaw3D = (yaw3D + pan.x * 0.4f) % 360f
@@ -588,8 +624,8 @@ fun FloatingGraphEngine(
                 }
             }
 
-            // Coordinates Badge overlay
-            inspectedMathCoords?.let { (ix, iy) ->
+            // Coordinates Badge overlay (only in 2D mode)
+            inspectedInfo?.let { info ->
                 Card(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -601,12 +637,12 @@ fun FloatingGraphEngine(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (inspectedLabel == "Root") {
+                        if (info.isRoot) {
                             Box(modifier = Modifier.size(8.dp).background(Color(0xFFFF7B72), CircleShape))
                             Spacer(Modifier.width(4.dp))
                         }
                         Text(
-                            text = "${inspectedLabel ?: "Coords"}: x: %.2f  y: %.2f".format(ix, iy),
+                            text = "${info.label}: x: %.2f  y: %.2f".format(info.mathX, info.mathY),
                             color = Color(0xFF79C0FF),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold

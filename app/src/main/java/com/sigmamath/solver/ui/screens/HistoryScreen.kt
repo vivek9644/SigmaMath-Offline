@@ -39,8 +39,7 @@ fun HistoryScreen(
 
     val searchQuery by viewModel.searchQuery.collectAsState()
     val categoryFilter by viewModel.categoryFilter.collectAsState()
-    val historyItems by viewModel.filteredHistory.collectAsState()
-    val favoriteItems by viewModel.favoriteHistory.collectAsState()
+    val displayList by viewModel.filteredHistory.collectAsState()
 
     var showClearDialog by remember { mutableStateOf(false) }
 
@@ -49,8 +48,6 @@ fun HistoryScreen(
     } else {
         listOf("All" to "All", "Favorites" to "Favorites ⭐", "Algebra" to "Algebra", "Calculus" to "Calculus", "Trigonometry" to "Trigonometry", "Arithmetic" to "Arithmetic")
     }
-
-    val displayList = if (categoryFilter == "Favorites") favoriteItems else historyItems
 
     BoxWithConstraints(
         modifier = modifier

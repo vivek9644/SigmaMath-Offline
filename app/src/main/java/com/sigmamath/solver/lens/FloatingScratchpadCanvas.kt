@@ -72,6 +72,14 @@ data class DrawingStroke(
     val strokeWidth: Float
 )
 
+enum class ScratchpadState {
+    EMPTY,
+    DRAWING,
+    SOLVING,
+    SOLVED,
+    ERROR
+}
+
 /**
  * Floating Digital Scratchpad (Rough Canvas):
  * Allows students and professionals to scribble math equations directly on screen
@@ -83,13 +91,14 @@ fun FloatingScratchpadCanvas(
     modifier: Modifier = Modifier
 ) {
     val strokes = remember { mutableStateListOf<DrawingStroke>() }
-    var currentPoints = remember { mutableStateListOf<Offset>() }
+    val currentPoints = remember { mutableStateListOf<Offset>() }
     var selectedColor by remember { mutableStateOf(Color(0xFF00E5FF)) }
     var strokeWidth by remember { mutableStateOf(6f) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    var isSolving by remember { mutableStateOf(false) }
+    var scratchpadState by remember { mutableStateOf(ScratchpadState.EMPTY) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val isSolving = scratchpadState == ScratchpadState.SOLVING
 
     val availableColors = listOf(
         Color(0xFF00E5FF), // Cyan
@@ -121,21 +130,22 @@ fun FloatingScratchpadCanvas(
                         modifier = Modifier
                             .size(26.dp)
                             .clip(CircleShape)
-                            .background(color)
+                            .background(if (isSolving) color.copy(alpha = 0.45f) else color)
                             .border(
                                 width = if (isSelected) 2.dp else 0.dp,
                                 color = if (isSelected) Color.White else Color.Transparent,
                                 shape = CircleShape
                             )
-                            .clickable { selectedColor = color }
+                            .clickable(enabled = !isSolving) { selectedColor = color }
                     )
                 }
             }
 
-            // Stroke Width Toggle
+            // Stroke Width Toggle, Undo & Clear (all locked while OCR is running)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { strokeWidth = if (strokeWidth == 4f) 8f else 4f },
+                    enabled = !isSolving,
                     modifier = Modifier.size(32.dp).background(Color(0xFF1E2638), RoundedCornerShape(6.dp))
                 ) {
                     Icon(
@@ -150,11 +160,22 @@ fun FloatingScratchpadCanvas(
 
                 // Undo
                 IconButton(
-                    onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
-                    enabled = strokes.isNotEmpty(),
+                    onClick = {
+                        if (strokes.isNotEmpty() && !isSolving) {
+                            strokes.removeAt(strokes.lastIndex)
+                            statusMessage = null
+                            scratchpadState = if (strokes.isEmpty()) ScratchpadState.EMPTY else ScratchpadState.DRAWING
+                        }
+                    },
+                    enabled = strokes.isNotEmpty() && !isSolving,
                     modifier = Modifier.size(32.dp).background(Color(0xFF1E2638), RoundedCornerShape(6.dp))
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "Undo",
+                        tint = if (strokes.isNotEmpty() && !isSolving) Color.White else Color(0xFF475569),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
 
                 Spacer(Modifier.width(6.dp))
@@ -162,13 +183,22 @@ fun FloatingScratchpadCanvas(
                 // Clear
                 IconButton(
                     onClick = {
-                        strokes.clear()
-                        currentPoints.clear()
-                        statusMessage = null
+                        if (!isSolving) {
+                            strokes.clear()
+                            currentPoints.clear()
+                            statusMessage = null
+                            scratchpadState = ScratchpadState.EMPTY
+                        }
                     },
+                    enabled = (strokes.isNotEmpty() || currentPoints.isNotEmpty() || statusMessage != null) && !isSolving,
                     modifier = Modifier.size(32.dp).background(Color(0xFF1E2638), RoundedCornerShape(6.dp))
                 ) {
-                    Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color(0xFFFF5252), modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Default.Clear,
+                        contentDescription = "Clear",
+                        tint = if (!isSolving && (strokes.isNotEmpty() || statusMessage != null)) Color(0xFFFF5252) else Color(0xFF475569),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
@@ -182,10 +212,14 @@ fun FloatingScratchpadCanvas(
                 .background(Color(0xFF121826))
                 .border(1.dp, Color(0xFF232D42), RoundedCornerShape(12.dp))
                 .onSizeChanged { canvasSize = it }
-                .pointerInput(Unit) {
+                .pointerInput(isSolving) {
+                    if (isSolving) return@pointerInput
                     detectDragGestures(
                         onDragStart = { offset ->
-                            currentPoints = mutableStateListOf(offset)
+                            scratchpadState = ScratchpadState.DRAWING
+                            statusMessage = null
+                            currentPoints.clear()
+                            currentPoints.add(offset)
                         },
                         onDrag = { change, _ ->
                             change.consume()
@@ -200,7 +234,19 @@ fun FloatingScratchpadCanvas(
                                         strokeWidth = strokeWidth
                                     )
                                 )
-                                currentPoints = mutableStateListOf()
+                                currentPoints.clear()
+                            }
+                        },
+                        onDragCancel = {
+                            if (currentPoints.isNotEmpty()) {
+                                strokes.add(
+                                    DrawingStroke(
+                                        points = currentPoints.toList(),
+                                        color = selectedColor,
+                                        strokeWidth = strokeWidth
+                                    )
+                                )
+                                currentPoints.clear()
                             }
                         }
                     )
@@ -209,7 +255,13 @@ fun FloatingScratchpadCanvas(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 // Completed strokes
                 strokes.forEach { stroke ->
-                    if (stroke.points.size > 1) {
+                    if (stroke.points.size == 1) {
+                        drawCircle(
+                            color = stroke.color,
+                            radius = stroke.strokeWidth / 2f,
+                            center = stroke.points.first()
+                        )
+                    } else if (stroke.points.size > 1) {
                         val path = Path().apply {
                             moveTo(stroke.points.first().x, stroke.points.first().y)
                             for (i in 1 until stroke.points.size) {
@@ -229,7 +281,13 @@ fun FloatingScratchpadCanvas(
                 }
 
                 // Currently active stroke being drawn
-                if (currentPoints.size > 1) {
+                if (currentPoints.size == 1) {
+                    drawCircle(
+                        color = selectedColor,
+                        radius = strokeWidth / 2f,
+                        center = currentPoints.first()
+                    )
+                } else if (currentPoints.size > 1) {
                     val activePath = Path().apply {
                         moveTo(currentPoints.first().x, currentPoints.first().y)
                         for (i in 1 until currentPoints.size) {
@@ -280,7 +338,7 @@ fun FloatingScratchpadCanvas(
             statusMessage?.let {
                 Text(
                     text = it,
-                    color = Color(0xFF90CAF9),
+                    color = if (scratchpadState == ScratchpadState.ERROR) Color(0xFFFCA5A5) else Color(0xFF90CAF9),
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
@@ -289,26 +347,31 @@ fun FloatingScratchpadCanvas(
             Button(
                 onClick = {
                     if (strokes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) {
+                        scratchpadState = ScratchpadState.ERROR
                         statusMessage = "Please write an equation first!"
                         return@Button
                     }
-                    isSolving = true
+                    scratchpadState = ScratchpadState.SOLVING
                     statusMessage = "Recognizing handwriting..."
 
                     scope.launch {
                         try {
                             val recognized = recognizeCanvasWriting(strokes.toList(), canvasSize)
                             if (!recognized.isNullOrBlank()) {
+                                scratchpadState = ScratchpadState.SOLVED
                                 statusMessage = "Solved: $recognized"
                                 onSolveEquation(recognized)
                             } else {
+                                scratchpadState = ScratchpadState.ERROR
                                 statusMessage = "Could not clearly read writing. Try writing larger!"
                             }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            scratchpadState = if (strokes.isEmpty()) ScratchpadState.EMPTY else ScratchpadState.DRAWING
+                            throw e
                         } catch (e: Exception) {
                             Logger.e("Error recognizing canvas writing", e, "FloatingScratchpad")
+                            scratchpadState = ScratchpadState.ERROR
                             statusMessage = "OCR error: ${e.localizedMessage}"
-                        } finally {
-                            isSolving = false
                         }
                     }
                 },
@@ -344,7 +407,7 @@ private suspend fun recognizeCanvasWriting(
 ): String? = withContext(Dispatchers.Default) {
     if (size.width <= 0 || size.height <= 0) return@withContext null
 
-    // Create high-contrast white-on-black or black-on-white bitmap
+    // Create high-contrast black-on-white bitmap
     val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bitmap)
     canvas.drawColor(android.graphics.Color.WHITE) // High contrast white canvas
@@ -356,10 +419,18 @@ private suspend fun recognizeCanvasWriting(
         strokeCap = AndroidPaint.Cap.ROUND
         strokeJoin = AndroidPaint.Join.ROUND
     }
+    val dotPaint = AndroidPaint().apply {
+        color = android.graphics.Color.BLACK
+        isAntiAlias = true
+        style = AndroidPaint.Style.FILL
+    }
 
     strokes.forEach { stroke ->
-        paint.strokeWidth = stroke.strokeWidth.coerceAtLeast(8f)
-        if (stroke.points.size > 1) {
+        val width = stroke.strokeWidth.coerceAtLeast(8f)
+        paint.strokeWidth = width
+        if (stroke.points.size == 1) {
+            canvas.drawCircle(stroke.points.first().x, stroke.points.first().y, width / 2f, dotPaint)
+        } else if (stroke.points.size > 1) {
             val androidPath = android.graphics.Path().apply {
                 moveTo(stroke.points.first().x, stroke.points.first().y)
                 for (i in 1 until stroke.points.size) {

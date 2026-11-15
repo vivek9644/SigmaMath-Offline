@@ -65,6 +65,11 @@ fun ScientificSmartKeypad(
     var activeSubSymbols by remember { mutableStateOf<List<String>?>(null) }
     var activeSubSymbolKey by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(selectedTab) {
+        activeSubSymbols = null
+        activeSubSymbolKey = null
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -93,6 +98,8 @@ fun ScientificSmartKeypad(
                     onClick = {
                         AppHaptics.tick(context)
                         selectedTab = index
+                        activeSubSymbols = null
+                        activeSubSymbolKey = null
                     },
                     text = {
                         Text(

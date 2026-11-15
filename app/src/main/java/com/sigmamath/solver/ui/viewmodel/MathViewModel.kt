@@ -26,7 +26,9 @@ import com.sigmamath.solver.domain.exception.MathSolverException
 import com.sigmamath.solver.domain.usecase.GetHistoryUseCase
 import com.sigmamath.solver.domain.usecase.SolveMathUseCase
 import com.sigmamath.solver.domain.usecase.ToggleFavoriteUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -44,8 +46,23 @@ open class MathViewModel(
     private val _uiState = MutableStateFlow<SolverUiState>(SolverUiState.Idle)
     val uiState: StateFlow<SolverUiState> = _uiState.asStateFlow()
 
-    private val _mathUiState = MutableStateFlow<MathUiState>(MathUiState.Idle)
-    val mathUiState: StateFlow<MathUiState> = _mathUiState.asStateFlow()
+    val mathUiState: StateFlow<MathUiState> = _uiState
+        .map { state ->
+            when (state) {
+                is SolverUiState.Idle -> MathUiState.Idle
+                is SolverUiState.Solving -> MathUiState.Loading
+                is SolverUiState.Solved -> MathUiState.Success(state.solution)
+                is SolverUiState.Error -> MathUiState.Error(
+                    message = state.message,
+                    errorType = state.errorType,
+                    retryable = state.isRetryable,
+                    errorCode = state.errorCode
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, MathUiState.Idle)
+
+    private var activeSolveJob: Job? = null
 
     private val _userPreferences = MutableStateFlow(preferencesManager.getPreferences())
     val userPreferences: StateFlow<UserPreferences> = _userPreferences.asStateFlow()
@@ -77,33 +94,47 @@ open class MathViewModel(
                     item.equation.contains(query, ignoreCase = true) ||
                     item.finalAnswer.contains(query, ignoreCase = true) ||
                     item.category.contains(query, ignoreCase = true)
-            val matchesCategory = category == "All" ||
-                    item.category.contains(category, ignoreCase = true)
+            val matchesCategory = when (category) {
+                "All" -> true
+                "Favorites" -> item.isFavorite
+                else -> item.category.contains(category, ignoreCase = true)
+            }
             matchesQuery && matchesCategory
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun onEquationChange(newEquation: String) {
+        if (_inputEquation.value != newEquation) {
+            _practiceProblem.value = null
+        }
         _inputEquation.value = newEquation
     }
 
     fun onKeypadPress(symbol: String) {
+        _practiceProblem.value = null
         _inputEquation.value += symbol
     }
 
     fun onBackspace() {
         val current = _inputEquation.value
         if (current.isNotEmpty()) {
+            _practiceProblem.value = null
             _inputEquation.value = current.dropLast(1)
         }
     }
 
     fun onClearInput() {
+        activeSolveJob?.cancel()
+        activeSolveJob = null
         _inputEquation.value = ""
+        _practiceProblem.value = null
         _uiState.value = SolverUiState.Idle
     }
 
     fun setEquation(eq: String) {
+        if (_inputEquation.value != eq) {
+            _practiceProblem.value = null
+        }
         _inputEquation.value = eq
     }
 
@@ -120,6 +151,17 @@ open class MathViewModel(
         solveMath(eq)
     }
 
+    private fun emitEmptyEquationError() {
+        val emptyException = MathSolverException.ValidationException.EmptyEquationException()
+        _uiState.value = SolverUiState.Error(
+            message = ErrorHandler.getLocalizedMessage(emptyException, isHindi = false),
+            messageHi = ErrorHandler.getLocalizedMessage(emptyException, isHindi = true),
+            errorCode = emptyException.code,
+            isRetryable = false,
+            errorType = ErrorType.INVALID_INPUT
+        )
+    }
+
     fun solveMath(
         equation: String,
         forceRefresh: Boolean = false,
@@ -128,31 +170,21 @@ open class MathViewModel(
     ) {
         val eq = equation.trim()
         if (eq.isBlank()) {
-            val emptyException = MathSolverException.ValidationException.EmptyEquationException()
-            _mathUiState.value = MathUiState.Error(
-                message = "Equation cannot be empty",
-                errorType = ErrorType.INVALID_INPUT,
-                retryable = false,
-                errorCode = emptyException.code
-            )
-            _uiState.value = SolverUiState.Error(
-                message = ErrorHandler.getLocalizedMessage(emptyException, isHindi = false),
-                messageHi = ErrorHandler.getLocalizedMessage(emptyException, isHindi = true),
-                errorCode = emptyException.code,
-                isRetryable = false,
-                errorType = ErrorType.INVALID_INPUT
-            )
+            activeSolveJob?.cancel()
+            activeSolveJob = null
+            emitEmptyEquationError()
             return
         }
 
+        activeSolveJob?.cancel()
+        _practiceProblem.value = null
         _inputEquation.value = eq
         _uiState.value = SolverUiState.Solving(
             statusMessage = statusMessage,
             statusMessageHi = statusMessageHi
         )
-        _mathUiState.value = MathUiState.Loading
 
-        viewModelScope.launch {
+        activeSolveJob = viewModelScope.launch {
             try {
                 val prefLang = _userPreferences.value.solutionLanguage
                 val hasDevanagari = eq.any { it in '\u0900'..'\u097F' }
@@ -174,7 +206,6 @@ open class MathViewModel(
                             _inputEquation.value = result.data.problem
                         }
                         _uiState.value = SolverUiState.Solved(result.data)
-                        _mathUiState.value = MathUiState.Success(result.data)
                     }
                     is Result.Error -> {
                         val ex = result.exception
@@ -186,12 +217,6 @@ open class MathViewModel(
                         }
                         val isRetryable = errorType == ErrorType.TIMEOUT
 
-                        _mathUiState.value = MathUiState.Error(
-                            message = ErrorHandler.getLocalizedMessage(ex, isHindi = false),
-                            errorType = errorType,
-                            retryable = isRetryable,
-                            errorCode = ex.code
-                        )
                         _uiState.value = SolverUiState.Error(
                             message = ErrorHandler.getLocalizedMessage(ex, isHindi = false),
                             messageHi = ErrorHandler.getLocalizedMessage(ex, isHindi = true),
@@ -206,23 +231,18 @@ open class MathViewModel(
                             statusMessage = statusMessage,
                             statusMessageHi = statusMessageHi
                         )
-                        _mathUiState.value = MathUiState.Loading
                     }
                 }
-            } catch (e: TimeoutCancellationException) {
-                val errState = MathUiState.Error(
-                    message = "Calculation timeout. Please try again.",
-                    errorType = ErrorType.TIMEOUT,
-                    retryable = true,
-                    errorCode = "ERR_TIMEOUT"
-                )
-                _mathUiState.value = errState
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: TimeoutCancellationException) {
                 _uiState.value = SolverUiState.Error(
                     message = "Calculation timeout. Please try again.",
                     messageHi = "गणना में अधिक समय लगा। कृपया पुनः प्रयास करें।",
                     errorCode = "ERR_TIMEOUT",
                     isRetryable = true,
-                    errorType = ErrorType.TIMEOUT
+                    errorType = ErrorType.TIMEOUT,
+                    failedEquation = eq
                 )
             } catch (e: Exception) {
                 val solverEx = ErrorHandler.handle(e)
@@ -232,12 +252,6 @@ open class MathViewModel(
                     is MathSolverException.DataException.DatabaseException -> ErrorType.DATABASE
                     else -> ErrorType.UNKNOWN
                 }
-                _mathUiState.value = MathUiState.Error(
-                    message = ErrorHandler.getLocalizedMessage(solverEx, isHindi = false),
-                    errorType = errorType,
-                    retryable = false,
-                    errorCode = solverEx.code
-                )
                 _uiState.value = SolverUiState.Error(
                     message = ErrorHandler.getLocalizedMessage(solverEx, isHindi = false),
                     messageHi = ErrorHandler.getLocalizedMessage(solverEx, isHindi = true),
@@ -255,27 +269,46 @@ open class MathViewModel(
      */
     fun solveWithOfflineEngine(equation: String) {
         val eq = equation.trim()
-        if (eq.isBlank()) return
+        if (eq.isBlank()) {
+            activeSolveJob?.cancel()
+            activeSolveJob = null
+            emitEmptyEquationError()
+            return
+        }
 
-        viewModelScope.launch {
-            val targetLang = _userPreferences.value.solutionLanguage.ifBlank { "auto" }
-            _uiState.value = SolverUiState.Solving(
-                statusMessage = "Solving with on-device engine...",
-                statusMessageHi = "डिवाइस इंजन से हल किया जा रहा है..."
-            )
-            _mathUiState.value = MathUiState.Loading
+        activeSolveJob?.cancel()
+        _practiceProblem.value = null
+        _inputEquation.value = eq
+        _uiState.value = SolverUiState.Solving(
+            statusMessage = "Solving with on-device engine...",
+            statusMessageHi = "डिवाइस इंजन से हल किया जा रहा है..."
+        )
 
-            val localSolution = withContext(Dispatchers.Default) {
-                SmartMathEngine.solve(eq, targetLang)
-            }
-            if (!SmartMathEngine.isOfflineLimited(localSolution)) {
-                withContext(Dispatchers.IO) {
-                    repository.saveSolution(localSolution, targetLang, "LOCAL_COMPLETED")
+        activeSolveJob = viewModelScope.launch {
+            try {
+                val targetLang = _userPreferences.value.solutionLanguage.ifBlank { "auto" }
+                val localSolution = withContext(Dispatchers.Default) {
+                    SmartMathEngine.solve(eq, targetLang)
                 }
+                if (!SmartMathEngine.isOfflineLimited(localSolution)) {
+                    withContext(Dispatchers.IO) {
+                        repository.saveSolution(localSolution, targetLang, "LOCAL_COMPLETED")
+                    }
+                }
+                _uiState.value = SolverUiState.Solved(localSolution)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val solverEx = ErrorHandler.handle(e)
+                _uiState.value = SolverUiState.Error(
+                    message = ErrorHandler.getLocalizedMessage(solverEx, isHindi = false),
+                    messageHi = ErrorHandler.getLocalizedMessage(solverEx, isHindi = true),
+                    errorCode = solverEx.code,
+                    isRetryable = false,
+                    errorType = ErrorType.UNKNOWN,
+                    failedEquation = eq
+                )
             }
-            _inputEquation.value = eq
-            _uiState.value = SolverUiState.Solved(localSolution)
-            _mathUiState.value = MathUiState.Success(localSolution)
         }
     }
 
@@ -284,10 +317,12 @@ open class MathViewModel(
     }
 
     fun loadFromHistory(entity: ProblemEntity) {
+        activeSolveJob?.cancel()
+        activeSolveJob = null
+        _practiceProblem.value = null
         val decoded = repository.decodeSolution(entity)
         _inputEquation.value = entity.equation
         _uiState.value = SolverUiState.Solved(decoded)
-        _mathUiState.value = MathUiState.Success(decoded)
     }
 
     fun toggleFavorite(entity: ProblemEntity) {
@@ -352,6 +387,26 @@ open class MathViewModel(
         audioTutorEngine.speakSolution(solution)
     }
 
+    fun playAudioStep(
+        stepSpeech: String,
+        isHindi: Boolean,
+        onCompleted: () -> Unit = {}
+    ): Boolean {
+        return audioTutorEngine.speakStep(
+            rawStepText = stepSpeech,
+            language = if (isHindi) "hi" else "en",
+            onComplete = onCompleted
+        )
+    }
+
+    fun pauseAudioSolution() {
+        audioTutorEngine.pause()
+    }
+
+    fun resumeAudioSolution() {
+        audioTutorEngine.resume()
+    }
+
     fun stopAudioSolution() {
         audioTutorEngine.stop()
     }
@@ -379,6 +434,7 @@ open class MathViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        activeSolveJob?.cancel()
         try {
             audioTutorEngine.shutdown()
         } catch (_: Exception) {}

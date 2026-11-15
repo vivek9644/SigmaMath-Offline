@@ -47,12 +47,19 @@ import com.sigmamath.solver.ui.components.PrettyMathText
 import com.sigmamath.solver.ui.theme.DimensConstants
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 
+private enum class SmartLensModalState {
+    NONE,
+    ACCESSIBILITY_DISCLOSURE,
+    PRIVACY_POLICY_FROM_DISCLOSURE
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmartLensScreen(
     viewModel: MathViewModel,
     modifier: Modifier = Modifier,
     initialShowAccessibilityDisclosure: Boolean = false,
+    onAccessibilityDisclosureHandled: () -> Unit = {},
     onNavigateToSolver: () -> Unit = {},
     onNavigateToScan: () -> Unit = {},
     onNavigateToFormulas: () -> Unit = {},
@@ -65,22 +72,26 @@ fun SmartLensScreen(
 
     val permissionState by SmartLensManager.permissionState.collectAsState()
     val isLensActive by SmartLensManager.isLensActive.collectAsState()
-    var showAccessibilityDisclosureDialog by remember { mutableStateOf(initialShowAccessibilityDisclosure) }
-    var showLocalPrivacyDialog by remember { mutableStateOf(false) }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        SmartLensManager.refreshPermissionState(context)
+    var modalState by remember {
+        mutableStateOf(
+            if (initialShowAccessibilityDisclosure) SmartLensModalState.ACCESSIBILITY_DISCLOSURE
+            else SmartLensModalState.NONE
+        )
     }
+
+    LaunchedEffect(initialShowAccessibilityDisclosure) {
+        if (initialShowAccessibilityDisclosure) {
+            modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE
+            onAccessibilityDisclosureHandled()
+        }
+    }
+
+    // Lifecycle-driven permission refresh when returning from System Settings (no polling loop)
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         SmartLensManager.refreshPermissionState(context)
     }
-
-    // Periodic auto-refresh while screen is active (immediate update when user returns from system settings)
-    LaunchedEffect(Unit) {
-        while (true) {
-            SmartLensManager.refreshPermissionState(context)
-            kotlinx.coroutines.delay(1000L)
-        }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        SmartLensManager.refreshPermissionState(context)
     }
 
     val toggleLensAction: () -> Unit = {
@@ -100,7 +111,7 @@ fun SmartLensScreen(
                 ).show()
                 SmartLensManager.openOverlaySettings(context)
             } else if (!permissionState.hasAccessibility) {
-                showAccessibilityDisclosureDialog = true
+                modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE
             } else {
                 val started = SmartLensManager.startLensService(context)
                 if (started) {
@@ -114,9 +125,12 @@ fun SmartLensScreen(
         }
     }
 
-    if (showAccessibilityDisclosureDialog) {
-        AlertDialog(
-            onDismissRequest = { showAccessibilityDisclosureDialog = false },
+    when (modalState) {
+        SmartLensModalState.NONE -> Unit
+
+        SmartLensModalState.ACCESSIBILITY_DISCLOSURE -> {
+            AlertDialog(
+                onDismissRequest = { modalState = SmartLensModalState.NONE },
             icon = {
                 Surface(
                     shape = CircleShape,
@@ -182,7 +196,7 @@ fun SmartLensScreen(
                     }
 
                     OutlinedButton(
-                        onClick = { showLocalPrivacyDialog = true },
+                        onClick = { modalState = SmartLensModalState.PRIVACY_POLICY_FROM_DISCLOSURE },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(vertical = 6.dp)
@@ -199,7 +213,7 @@ fun SmartLensScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        showAccessibilityDisclosureDialog = false
+                        modalState = SmartLensModalState.NONE
                         SmartLensManager.openAccessibilitySettings(context)
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -215,34 +229,35 @@ fun SmartLensScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showAccessibilityDisclosureDialog = false }
+                    onClick = { modalState = SmartLensModalState.NONE }
                 ) {
                     Text(if (isHindi) "रद्द करें" else "Cancel")
                 }
             }
         )
-    }
+        }
 
-    if (showLocalPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showLocalPrivacyDialog = false },
-            title = { Text(if (isHindi) "ऑफ़लाइन प्राइवेसी पॉलिसी" else "Offline Privacy Policy") },
-            text = {
-                Text(
-                    text = if (isHindi)
-                        "• SigmaMath 100% ऑफ़लाइन कार्य करता है और इसमें कोई इंटरनेट अनुमति नहीं है।\n• स्मार्ट लेंस स्क्रीन से पढ़ा गया टेक्स्ट केवल डिवाइस की RAM में प्रोसेस होता है।\n• कोई भी स्क्रीनशॉट, समीकरण या डेटा किसी सर्वर पर नहीं भेजा जाता।"
-                    else
-                        "• SigmaMath operates 100% offline with zero internet permissions.\n• Text scanned by Smart Lens is processed strictly in local RAM on your device.\n• No screenshots, equations, or personal data ever leave your device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    lineHeight = 19.sp
-                )
-            },
-            confirmButton = {
-                Button(onClick = { showLocalPrivacyDialog = false }) {
-                    Text(if (isHindi) "समझ गया" else "Close")
+        SmartLensModalState.PRIVACY_POLICY_FROM_DISCLOSURE -> {
+            AlertDialog(
+                onDismissRequest = { modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE },
+                title = { Text(if (isHindi) "ऑफ़लाइन प्राइवेसी पॉलिसी" else "Offline Privacy Policy") },
+                text = {
+                    Text(
+                        text = if (isHindi)
+                            "• SigmaMath 100% ऑफ़लाइन कार्य करता है और इसमें कोई इंटरनेट अनुमति नहीं है।\n• स्मार्ट लेंस स्क्रीन से पढ़ा गया टेक्स्ट केवल डिवाइस की RAM में प्रोसेस होता है।\n• कोई भी स्क्रीनशॉट, समीकरण या डेटा किसी सर्वर पर नहीं भेजा जाता।"
+                        else
+                            "• SigmaMath operates 100% offline with zero internet permissions.\n• Text scanned by Smart Lens is processed strictly in local RAM on your device.\n• No screenshots, equations, or personal data ever leave your device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        lineHeight = 19.sp
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = { modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE }) {
+                        Text(if (isHindi) "समझ गया" else "Close")
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     BoxWithConstraints(
@@ -368,7 +383,7 @@ fun SmartLensScreen(
                         onOpenOverlay = { SmartLensManager.openOverlaySettings(context) },
                         onOpenAccessibility = {
                             if (!permissionState.hasAccessibility) {
-                                showAccessibilityDisclosureDialog = true
+                                modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE
                             } else {
                                 SmartLensManager.openAccessibilitySettings(context)
                             }

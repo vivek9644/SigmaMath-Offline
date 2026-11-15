@@ -2,6 +2,8 @@ package com.sigmamath.solver.core.audio
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -23,6 +25,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
 
     private var tts: TextToSpeech? = null
     private var isInitialized = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _state = MutableStateFlow(AudioTutorState.IDLE)
     val state: StateFlow<AudioTutorState> = _state.asStateFlow()
@@ -35,6 +38,13 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
     private var currentLangCode = "en"
     @Volatile
     private var isCancelled = false
+    @Volatile
+    private var playbackEpoch = 0L
+    private var onQueueCompleteCallback: (() -> Unit)? = null
+    private var pendingInitAction: (() -> Unit)? = null
+
+    val isReady: Boolean
+        get() = isInitialized && tts != null
 
     init {
         try {
@@ -50,9 +60,20 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
             isInitialized = true
             setupUtteranceListener()
             setTtsLanguage(currentLangCode)
+            val pending = pendingInitAction
+            pendingInitAction = null
+            if (pending != null && !isCancelled) {
+                mainHandler.post(pending)
+            } else if (_state.value == AudioTutorState.ERROR || _state.value == AudioTutorState.PREPARING) {
+                _state.value = AudioTutorState.IDLE
+            }
         } else {
             isInitialized = false
+            pendingInitAction = null
+            val cb = onQueueCompleteCallback
+            onQueueCompleteCallback = null
             _state.value = AudioTutorState.ERROR
+            cb?.let { mainHandler.post(it) }
             Log.e("AudioTutorEngine", "TTS Init failed with status: $status")
         }
     }
@@ -60,27 +81,52 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
     private fun setupUtteranceListener() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                if (!isCancelled) {
+                val epoch = parseEpoch(utteranceId)
+                if (!isCancelled && epoch == playbackEpoch) {
                     _state.value = AudioTutorState.SPEAKING
                 }
             }
 
             override fun onDone(utteranceId: String?) {
-                if (isCancelled) return
+                val epoch = parseEpoch(utteranceId)
+                if (isCancelled || epoch != playbackEpoch) return
                 currentQueueIndex++
                 if (currentQueueIndex < speechQueue.size) {
-                    speakNextInQueue()
+                    speakNextInQueue(epoch)
                 } else {
+                    val cb = onQueueCompleteCallback
+                    onQueueCompleteCallback = null
                     _state.value = AudioTutorState.IDLE
                     _currentSentence.value = ""
+                    cb?.let { mainHandler.post(it) }
                 }
             }
 
+            @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                if (isCancelled) return
-                _state.value = AudioTutorState.IDLE
+                handleUtteranceError(utteranceId)
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                handleUtteranceError(utteranceId)
             }
         })
+    }
+
+    private fun parseEpoch(utteranceId: String?): Long? {
+        if (utteranceId == null || !utteranceId.startsWith("utt_")) return null
+        val parts = utteranceId.split("_")
+        return parts.getOrNull(1)?.toLongOrNull()
+    }
+
+    private fun handleUtteranceError(utteranceId: String?) {
+        val epoch = parseEpoch(utteranceId)
+        if (isCancelled || (epoch != null && epoch != playbackEpoch)) return
+        val cb = onQueueCompleteCallback
+        onQueueCompleteCallback = null
+        _state.value = AudioTutorState.ERROR
+        _currentSentence.value = ""
+        cb?.let { mainHandler.post(it) }
     }
 
     private fun setTtsLanguage(langCode: String) {
@@ -95,10 +141,9 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
 
         val result = tts?.setLanguage(locale)
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // Fallback to English if Hindi voice data is not present on device
             tts?.setLanguage(Locale.US)
         }
-        tts?.setSpeechRate(0.92f) // Slightly relaxed pace for math teaching
+        tts?.setSpeechRate(0.92f)
         tts?.setPitch(1.02f)
     }
 
@@ -107,24 +152,14 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
      * Automatically speaks in the exact same language (Hindi or English) in which the solution was generated!
      */
     fun speakSolution(solution: MathSolution, language: String? = null) {
-        if (!isInitialized || tts == null) {
-            Log.w("AudioTutorEngine", "TTS engine unavailable on this device; falling back silently")
-            _state.value = AudioTutorState.IDLE
-            return
-        }
-
-        stop()
-        // Automatically match the speech language to the solution's actual language
         val targetLang = when {
             language == "hi" -> "hi"
             language == "en" -> "en"
             else -> solution.detectLanguage()
         }
-        setTtsLanguage(targetLang)
         val isHi = targetLang == "hi"
 
         val sentences = mutableListOf<String>()
-
         if (isHi) {
             sentences.add("नमस्ते! आइए इस प्रश्न को चरण-दर-चरण हल करते हैं।")
             sentences.add("प्रश्न है: ${cleanMathForSpeech(solution.problem, true)}।")
@@ -175,44 +210,135 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
             }
         }
 
-        speechQueue = sentences
-        currentQueueIndex = 0
-        isCancelled = false
-        speakNextInQueue()
+        startQueuePlayback(sentences, targetLang, onComplete = null)
     }
 
-    private fun speakNextInQueue() {
-        if (isCancelled) return
+    /**
+     * Speaks a single step or sentence with completion callback for synchronized UI step playback.
+     * Returns true if TTS playback was started or queued, false if TTS is unavailable on this device.
+     */
+    fun speakStep(
+        rawStepText: String,
+        language: String? = null,
+        onComplete: (() -> Unit)? = null
+    ): Boolean {
+        if (tts == null || _state.value == AudioTutorState.ERROR) {
+            return false
+        }
+        val targetLang = language ?: if (rawStepText.any { it in '\u0900'..'\u097F' }) "hi" else "en"
+        val cleaned = cleanMathForSpeech(rawStepText, targetLang == "hi")
+        if (cleaned.isBlank()) {
+            return false
+        }
+        return startQueuePlayback(listOf(cleaned), targetLang, onComplete)
+    }
+
+    private fun startQueuePlayback(
+        sentences: List<String>,
+        targetLang: String,
+        onComplete: (() -> Unit)?
+    ): Boolean {
+        if (tts == null || _state.value == AudioTutorState.ERROR) {
+            return false
+        }
+
+        stopInternal()
+        val epoch = ++playbackEpoch
+        isCancelled = false
+        speechQueue = sentences
+        currentQueueIndex = 0
+        onQueueCompleteCallback = onComplete
+        _state.value = AudioTutorState.PREPARING
+
+        if (!isInitialized) {
+            pendingInitAction = {
+                if (!isCancelled && epoch == playbackEpoch && isInitialized) {
+                    setTtsLanguage(targetLang)
+                    speakNextInQueue(epoch)
+                }
+            }
+            return true
+        }
+
+        setTtsLanguage(targetLang)
+        speakNextInQueue(epoch)
+        return true
+    }
+
+    private fun speakNextInQueue(epoch: Long) {
+        if (isCancelled || epoch != playbackEpoch) return
         if (currentQueueIndex < speechQueue.size) {
             val text = speechQueue[currentQueueIndex]
             _currentSentence.value = text
             _state.value = AudioTutorState.SPEAKING
 
             try {
-                val params = Bundle()
-                params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "utterance_$currentQueueIndex")
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "utterance_$currentQueueIndex")
+                val utteranceId = "utt_${epoch}_$currentQueueIndex"
+                val params = Bundle().apply {
+                    putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+                }
+                val speakResult = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                if (speakResult == TextToSpeech.ERROR) {
+                    handleUtteranceError(utteranceId)
+                }
             } catch (e: Exception) {
                 Log.w("AudioTutorEngine", "TTS speak failed safely: ${e.message}")
-                _state.value = AudioTutorState.IDLE
+                val cb = onQueueCompleteCallback
+                onQueueCompleteCallback = null
+                _state.value = AudioTutorState.ERROR
+                _currentSentence.value = ""
+                cb?.let { mainHandler.post(it) }
             }
         } else {
+            val cb = onQueueCompleteCallback
+            onQueueCompleteCallback = null
             _state.value = AudioTutorState.IDLE
             _currentSentence.value = ""
+            cb?.let { mainHandler.post(it) }
         }
     }
 
-    fun stop() {
+    fun pause() {
+        if (_state.value != AudioTutorState.SPEAKING) return
         isCancelled = true
+        playbackEpoch++
         try {
             tts?.stop()
+        } catch (e: Exception) {
+            Log.e("AudioTutorEngine", "Error pausing TTS", e)
+        }
+        _state.value = AudioTutorState.PAUSED
+    }
+
+    fun resume() {
+        if (_state.value != AudioTutorState.PAUSED || !isInitialized || tts == null) return
+        if (currentQueueIndex < speechQueue.size) {
+            val epoch = ++playbackEpoch
+            isCancelled = false
+            speakNextInQueue(epoch)
+        } else {
             _state.value = AudioTutorState.IDLE
-            _currentSentence.value = ""
-            speechQueue = emptyList()
-            currentQueueIndex = 0
+        }
+    }
+
+    private fun stopInternal() {
+        isCancelled = true
+        playbackEpoch++
+        pendingInitAction = null
+        onQueueCompleteCallback = null
+        try {
+            tts?.stop()
         } catch (e: Exception) {
             Log.e("AudioTutorEngine", "Error stopping TTS", e)
         }
+        _currentSentence.value = ""
+        speechQueue = emptyList()
+        currentQueueIndex = 0
+    }
+
+    fun stop() {
+        stopInternal()
+        _state.value = AudioTutorState.IDLE
     }
 
     fun shutdown() {

@@ -1,6 +1,7 @@
 package com.sigmamath.solver
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -65,26 +66,87 @@ enum class ScreenTab(
     SETTINGS("सेटिंग्स", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
+private enum class MainLegalDialog {
+    NONE,
+    TERMS,
+    PRIVACY
+}
+
+private enum class SolverLaunchTarget {
+    NONE,
+    CAMERA_SCAN,
+    LIBRARY
+}
+
+data class PendingLaunchAction(
+    val seq: Long = 0L,
+    val openScanner: Boolean = false,
+    val requestAudioPermission: Boolean = false,
+    val showAccessibilityDisclosure: Boolean = false
+)
+
 class MainActivity : ComponentActivity() {
+    private var pendingLaunchAction by mutableStateOf(PendingLaunchAction())
+    private var actionSeq = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        consumeIntent(intent)
         setContent {
             val app = this.application
             val viewModel: MathViewModel = viewModel(factory = MathViewModel.Factory(app))
             val userPrefs by viewModel.userPreferences.collectAsState()
 
             MyApplicationTheme(themeMode = userPrefs.themeMode) {
-                SigmaMathApp(viewModel = viewModel)
+                SigmaMathApp(
+                    viewModel = viewModel,
+                    pendingLaunchAction = pendingLaunchAction,
+                    onLaunchActionConsumed = {
+                        pendingLaunchAction = PendingLaunchAction(seq = pendingLaunchAction.seq)
+                    }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(targetIntent: Intent?) {
+        if (targetIntent == null) return
+        val openScanner = targetIntent.getBooleanExtra("OPEN_SCANNER", false)
+        val requestAudio = targetIntent.getBooleanExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION", false)
+        val showAccDisclosure = targetIntent.getBooleanExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE", false)
+
+        if (openScanner) targetIntent.removeExtra("OPEN_SCANNER")
+        if (requestAudio) targetIntent.removeExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION")
+        if (showAccDisclosure) targetIntent.removeExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE")
+
+        if (openScanner || requestAudio || showAccDisclosure) {
+            pendingLaunchAction = PendingLaunchAction(
+                seq = ++actionSeq,
+                openScanner = openScanner,
+                requestAudioPermission = requestAudio,
+                showAccessibilityDisclosure = showAccDisclosure
+            )
         }
     }
 }
 
 @Composable
-fun SigmaMathApp(viewModel: MathViewModel) {
+fun SigmaMathApp(
+    viewModel: MathViewModel,
+    pendingLaunchAction: PendingLaunchAction = PendingLaunchAction(),
+    onLaunchActionConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     var currentTab by remember { mutableStateOf(ScreenTab.SMART_LENS) }
+    var solverLaunchTarget by remember { mutableStateOf(SolverLaunchTarget.NONE) }
+    var triggerAccessibilityDisclosure by remember { mutableStateOf(false) }
     val language by viewModel.language.collectAsState()
     val isHindi = language == "hi"
     val userPrefs by viewModel.userPreferences.collectAsState()
@@ -107,67 +169,86 @@ fun SigmaMathApp(viewModel: MathViewModel) {
         com.sigmamath.solver.core.util.Logger.i("POST_NOTIFICATIONS granted: $isGranted", "MainActivity")
     }
 
-    // Check runtime permissions on startup / background intent trigger
+    // Check runtime notification permission on startup
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        val requestAudio = (context as? ComponentActivity)?.intent?.getBooleanExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION", false) == true
-        if (requestAudio) {
-            (context as? ComponentActivity)?.intent?.removeExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION")
+    }
+
+    // Consume deep-link / overlay actions reliably across cold launch and onNewIntent
+    LaunchedEffect(pendingLaunchAction.seq) {
+        val hasAction = pendingLaunchAction.openScanner ||
+            pendingLaunchAction.requestAudioPermission ||
+            pendingLaunchAction.showAccessibilityDisclosure
+        if (!hasAction) return@LaunchedEffect
+
+        if (pendingLaunchAction.openScanner) {
+            solverLaunchTarget = SolverLaunchTarget.CAMERA_SCAN
+            currentTab = ScreenTab.SOLVER
+        }
+        if (pendingLaunchAction.showAccessibilityDisclosure) {
+            triggerAccessibilityDisclosure = true
+            currentTab = ScreenTab.SMART_LENS
+        }
+        if (pendingLaunchAction.requestAudioPermission) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
+        onLaunchActionConsumed()
     }
 
-    var showLocalTermsDialog by remember { mutableStateOf(false) }
-    var showLocalPrivacyDialog by remember { mutableStateOf(false) }
+    var activeLegalDialog by remember { mutableStateOf(MainLegalDialog.NONE) }
 
-    if (showLocalTermsDialog) {
-        AlertDialog(
-            onDismissRequest = { showLocalTermsDialog = false },
-            title = { Text(if (isHindi) "उपयोग की शर्तें (Terms)" else "Terms of Service") },
-            text = {
-                Text(
-                    text = if (isHindi)
-                        "• SigmaMath Offline 100% ऑन-डिवाइस गणित सॉल्वर है।\n• सभी गणनाएँ और OCR आपके डिवाइस पर ही होते हैं।\n• यह ऐप शैक्षणिक अभ्यास और चरणबद्ध सीखने के लिए डिज़ाइन किया गया है।"
-                    else
-                        "• SigmaMath Offline is a 100% on-device symbolic math solver.\n• All math computation and ML Kit OCR run locally on your device.\n• Provided for educational study, step-by-step practice, and verification.",
-                    style = MaterialTheme.typography.bodySmall,
-                    lineHeight = 19.sp
-                )
-            },
-            confirmButton = {
-                Button(onClick = { showLocalTermsDialog = false }) {
-                    Text(if (isHindi) "बंद करें" else "Close")
-                }
-            }
-        )
-    }
+    when (activeLegalDialog) {
+        MainLegalDialog.NONE -> Unit
 
-    if (showLocalPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showLocalPrivacyDialog = false },
-            title = { Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy") },
-            text = {
-                Text(
-                    text = if (isHindi)
-                        "• शून्य इंटरनेट उपयोग: ऐप में इंटरनेट अनुमति नहीं है और कोई डेटा बाहर नहीं भेजा जाता।\n• स्थानीय इतिहास: आपके हल केवल आपके फ़ोन में Room SQLite में रहते हैं।\n• सुरक्षित स्मार्ट लेंस: बैंकिंग व पेमेंट ऐप्स में लेंस स्वतः छिप जाता है।"
-                    else
-                        "• Zero Network Dependency: This app has no internet permission and transmits zero data.\n• Local-First Storage: Your solved history stays strictly in your on-device Room SQLite database.\n• Safe Smart Lens: Floating lens automatically shields financial & banking apps.",
-                    style = MaterialTheme.typography.bodySmall,
-                    lineHeight = 19.sp
-                )
-            },
-            confirmButton = {
-                Button(onClick = { showLocalPrivacyDialog = false }) {
-                    Text(if (isHindi) "बंद करें" else "Close")
+        MainLegalDialog.TERMS -> {
+            AlertDialog(
+                onDismissRequest = { activeLegalDialog = MainLegalDialog.NONE },
+                title = { Text(if (isHindi) "उपयोग की शर्तें (Terms)" else "Terms of Service") },
+                text = {
+                    Text(
+                        text = if (isHindi)
+                            "• SigmaMath Offline 100% ऑन-डिवाइस गणित सॉल्वर है।\n• सभी गणनाएँ और OCR आपके डिवाइस पर ही होते हैं।\n• यह ऐप शैक्षणिक अभ्यास और चरणबद्ध सीखने के लिए डिज़ाइन किया गया है।"
+                        else
+                            "• SigmaMath Offline is a 100% on-device symbolic math solver.\n• All math computation and ML Kit OCR run locally on your device.\n• Provided for educational study, step-by-step practice, and verification.",
+                        style = MaterialTheme.typography.bodySmall,
+                        lineHeight = 19.sp
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = { activeLegalDialog = MainLegalDialog.NONE }) {
+                        Text(if (isHindi) "बंद करें" else "Close")
+                    }
                 }
-            }
-        )
+            )
+        }
+
+        MainLegalDialog.PRIVACY -> {
+            AlertDialog(
+                onDismissRequest = { activeLegalDialog = MainLegalDialog.NONE },
+                title = { Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy") },
+                text = {
+                    Text(
+                        text = if (isHindi)
+                            "• शून्य इंटरनेट उपयोग: ऐप में इंटरनेट अनुमति नहीं है और कोई डेटा बाहर नहीं भेजा जाता।\n• स्थानीय इतिहास: आपके हल केवल आपके फ़ोन में Room SQLite में रहते हैं।\n• सुरक्षित स्मार्ट लेंस: बैंकिंग व पेमेंट ऐप्स में लेंस स्वतः छिप जाता है।"
+                        else
+                            "• Zero Network Dependency: This app has no internet permission and transmits zero data.\n• Local-First Storage: Your solved history stays strictly in your on-device Room SQLite database.\n• Safe Smart Lens: Floating lens automatically shields financial & banking apps.",
+                        style = MaterialTheme.typography.bodySmall,
+                        lineHeight = 19.sp
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = { activeLegalDialog = MainLegalDialog.NONE }) {
+                        Text(if (isHindi) "बंद करें" else "Close")
+                    }
+                }
+            )
+        }
     }
 
     // Google Play Policy: First-Time Terms & Conditions / Privacy Policy Consent Dialog
@@ -245,7 +326,7 @@ fun SigmaMathApp(viewModel: MathViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { showLocalTermsDialog = true },
+                            onClick = { activeLegalDialog = MainLegalDialog.TERMS },
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
@@ -257,7 +338,7 @@ fun SigmaMathApp(viewModel: MathViewModel) {
                         }
 
                         OutlinedButton(
-                            onClick = { showLocalPrivacyDialog = true },
+                            onClick = { activeLegalDialog = MainLegalDialog.PRIVACY },
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
@@ -291,9 +372,6 @@ fun SigmaMathApp(viewModel: MathViewModel) {
     BackHandler(enabled = currentTab != ScreenTab.SMART_LENS) {
         currentTab = ScreenTab.SMART_LENS
     }
-
-    var directOpenScan by remember { mutableStateOf(false) }
-    var directOpenHistory by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -394,30 +472,36 @@ fun SigmaMathApp(viewModel: MathViewModel) {
                 when (targetScreen) {
                     ScreenTab.SOLVER -> SolverScreen(
                         viewModel = viewModel,
-                        initialScanOpen = directOpenScan,
-                        onScanOpened = { directOpenScan = false },
-                        initialLibraryOpen = directOpenHistory,
-                        onLibraryOpened = { directOpenHistory = false },
+                        initialScanOpen = solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN,
+                        onScanOpened = {
+                            if (solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN) {
+                                solverLaunchTarget = SolverLaunchTarget.NONE
+                            }
+                        },
+                        initialLibraryOpen = solverLaunchTarget == SolverLaunchTarget.LIBRARY,
+                        onLibraryOpened = {
+                            if (solverLaunchTarget == SolverLaunchTarget.LIBRARY) {
+                                solverLaunchTarget = SolverLaunchTarget.NONE
+                            }
+                        },
                         onNavigateToHistory = { /* Handled directly in SolverScreen */ },
                         onNavigateToFormulas = { currentTab = ScreenTab.FORMULAS },
                         onNavigateToSettings = { currentTab = ScreenTab.SETTINGS }
                     )
                     ScreenTab.SMART_LENS -> {
-                        val requestedDisclosure = remember {
-                            (context as? ComponentActivity)?.intent?.getBooleanExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE", false) == true
-                        }
                         SmartLensScreen(
                             viewModel = viewModel,
-                            initialShowAccessibilityDisclosure = requestedDisclosure,
+                            initialShowAccessibilityDisclosure = triggerAccessibilityDisclosure,
+                            onAccessibilityDisclosureHandled = { triggerAccessibilityDisclosure = false },
                             onNavigateToSolver = { currentTab = ScreenTab.SOLVER },
                             onNavigateToScan = {
-                                directOpenScan = true
+                                solverLaunchTarget = SolverLaunchTarget.CAMERA_SCAN
                                 currentTab = ScreenTab.SOLVER
                             },
                             onNavigateToFormulas = { currentTab = ScreenTab.FORMULAS },
                             onNavigateToSettings = { currentTab = ScreenTab.SETTINGS },
                             onNavigateToHistory = {
-                                directOpenHistory = true
+                                solverLaunchTarget = SolverLaunchTarget.LIBRARY
                                 currentTab = ScreenTab.SOLVER
                             }
                         )

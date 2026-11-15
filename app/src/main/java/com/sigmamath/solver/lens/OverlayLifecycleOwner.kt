@@ -42,19 +42,39 @@ class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateReg
         composeView.setViewTreeSavedStateRegistryOwner(this)
     }
 
-    fun destroy() {
+    fun onShow() {
         try {
+            if (lifecycleRegistry.currentState == Lifecycle.State.DESTROYED) return
+            if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            }
+            if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun onHide() {
+        try {
+            if (lifecycleRegistry.currentState == Lifecycle.State.DESTROYED) return
             if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             }
             if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
             }
+        } catch (_: Exception) {}
+    }
+
+    fun destroy() {
+        try {
+            if (lifecycleRegistry.currentState == Lifecycle.State.DESTROYED) return
+            onHide()
             if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             }
             store.clear()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // Safe cleanup
         }
     }

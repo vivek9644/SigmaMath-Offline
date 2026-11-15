@@ -44,27 +44,38 @@ fun SolutionCard(
     isHindi: Boolean = true,
     isSpeaking: Boolean = false,
     onToggleAudio: () -> Unit = {},
+    onSpeakStep: (stepSpeech: String, onFinished: () -> Unit) -> Boolean = { _, _ -> false },
+    onStopAudio: () -> Unit = {},
     onPracticeSimilar: () -> Unit = {},
     practiceProblem: PracticeProblem? = null,
     onLoadPracticeProblem: (String) -> Unit = {},
     onSolveAnother: () -> Unit
 ) {
     val context = LocalContext.current
-    var selectedViewMode by remember { mutableStateOf(0) } // 0 = Smart Tutor Fluid Style, 1 = Step Cards View
-    var selectedMethodIndex by remember { mutableIntStateOf(0) } // 0 = Main Method, 1..N = Alternative Methods
+    var selectedViewMode by remember { mutableIntStateOf(0) } // 0 = Smart Tutor Fluid Style, 1 = Step Cards View
+    var selectedMethodIndex by remember(solution.problem, solution.finalAnswer, solution.alternativeMethods.size) {
+        mutableIntStateOf(0)
+    } // 0 = Main Method, 1..N = Alternative Methods
 
-    val activeSteps = if (selectedMethodIndex == 0) {
+    val clampedMethodIndex = selectedMethodIndex.coerceIn(0, solution.alternativeMethods.size)
+
+    val activeSteps = if (clampedMethodIndex == 0) {
         solution.steps
     } else {
-        solution.alternativeMethods.getOrNull(selectedMethodIndex - 1)?.steps ?: solution.steps
+        solution.alternativeMethods.getOrNull(clampedMethodIndex - 1)?.steps ?: solution.steps
     }
 
-    val activeMethodName = if (selectedMethodIndex == 0) {
+    val activeMethodName = if (clampedMethodIndex == 0) {
         solution.approach
     } else {
-        solution.alternativeMethods.getOrNull(selectedMethodIndex - 1)?.let {
+        solution.alternativeMethods.getOrNull(clampedMethodIndex - 1)?.let {
             if (isHindi) it.methodName else it.methodNameEn.ifBlank { it.methodName }
         } ?: solution.approach
+    }
+
+    val displaySolution = remember(solution, clampedMethodIndex, activeSteps, activeMethodName) {
+        if (clampedMethodIndex == 0) solution
+        else solution.copy(steps = activeSteps, approach = activeMethodName)
     }
 
     Column(
@@ -177,7 +188,7 @@ fun SolutionCard(
         if (selectedViewMode == 0) {
             // Modern Fluid Continuous Tutor Style View
             GptStyleSolutionView(
-                solution = solution,
+                solution = displaySolution,
                 isHindi = isHindi,
                 isSpeaking = isSpeaking,
                 onToggleAudio = onToggleAudio,
@@ -279,7 +290,7 @@ fun SolutionCard(
                         // Copy Entire Solution Button
                         IconButton(
                             onClick = {
-                                val textToCopy = buildFullSolutionCopyText(solution, isHindi)
+                                val textToCopy = buildFullSolutionCopyText(displaySolution, isHindi)
                                 copyToClipboard(context, textToCopy)
                                 Toast.makeText(
                                     context,
@@ -445,7 +456,7 @@ fun SolutionCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${if (isHindi) "विधि" else "Method"}: ${solution.approach}",
+                        text = "${if (isHindi) "विधि" else "Method"}: $activeMethodName",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -477,12 +488,8 @@ fun SolutionCard(
             steps = activeSteps,
             isHindi = isHindi,
             isSpeaking = isSpeaking,
-            onSpeakStep = { _ ->
-                if (!isSpeaking) onToggleAudio()
-            },
-            onStopAudio = {
-                if (isSpeaking) onToggleAudio()
-            }
+            onSpeakStep = onSpeakStep,
+            onStopAudio = onStopAudio
         )
         }
 
@@ -683,7 +690,7 @@ fun SolutionCard(
         // 6. Actions Footer: Prominent Copy Button, PDF Share, Text Card Share, Solve Another
         OutlinedButton(
             onClick = {
-                val textToCopy = buildFullSolutionCopyText(solution, isHindi)
+                val textToCopy = buildFullSolutionCopyText(displaySolution, isHindi)
                 copyToClipboard(context, textToCopy)
                 Toast.makeText(
                     context,

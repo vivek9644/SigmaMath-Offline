@@ -11,12 +11,14 @@ import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.model.MathSolution
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * OverlayStateCoordinator: Centralizes state and asynchronous offline math operations
- * for the floating mini-OS overlay surfaces (solving, history, 100% offline).
+ * OverlayStateCoordinator: Centralizes state, single-collector history syncing,
+ * persisted language preferences, and cancellable offline math operations
+ * for the floating mini-OS overlay surfaces.
  */
 class OverlayStateCoordinator(
     private val context: Context,
@@ -34,14 +36,30 @@ class OverlayStateCoordinator(
     val isLoading = mutableStateOf(false)
     val errorMessage = mutableStateOf<String?>(null)
     val recentProblems = mutableStateOf<List<ProblemEntity>>(emptyList())
+    val isHindiState = mutableStateOf(getLanguage() == "hi")
+
+    private var recentProblemsJob: Job? = null
+    private var activeSolveJob: Job? = null
 
     fun getLanguage(): String {
         val app = context.applicationContext as? SigmaMathApplication
         return app?.container?.preferencesManager?.language?.value ?: "en"
     }
 
+    fun setLanguage(lang: String) {
+        val normalized = if (lang.equals("hi", ignoreCase = true)) "hi" else "en"
+        val app = context.applicationContext as? SigmaMathApplication
+        app?.container?.preferencesManager?.setLanguage(normalized)
+        isHindiState.value = (normalized == "hi")
+    }
+
+    fun refreshLanguageFromPreferences() {
+        isHindiState.value = (getLanguage() == "hi")
+    }
+
     fun loadRecentProblems() {
-        serviceScope.launch(Dispatchers.IO) {
+        if (recentProblemsJob?.isActive == true) return
+        recentProblemsJob = serviceScope.launch(Dispatchers.IO) {
             try {
                 val app = context.applicationContext as? SigmaMathApplication
                 app?.container?.mathRepository?.allProblems?.collect { list ->
@@ -53,6 +71,18 @@ class OverlayStateCoordinator(
                 Logger.e("Failed to load history for workspace", e, TAG)
             }
         }
+    }
+
+    fun cancelActiveSolve() {
+        activeSolveJob?.cancel()
+        activeSolveJob = null
+        isLoading.value = false
+    }
+
+    fun destroy() {
+        recentProblemsJob?.cancel()
+        recentProblemsJob = null
+        cancelActiveSolve()
     }
 
     fun checkClipboardForMath() {
@@ -79,10 +109,12 @@ class OverlayStateCoordinator(
     ) {
         val cleaned = rawEquation.trim()
         if (cleaned.isBlank()) {
+            cancelActiveSolve()
             onResult?.invoke(null)
             return
         }
 
+        cancelActiveSolve()
         equation.value = cleaned
         errorMessage.value = null
 
@@ -116,7 +148,7 @@ class OverlayStateCoordinator(
 
         // 2. Repository Offline Evaluation & Fallback
         isLoading.value = true
-        serviceScope.launch(Dispatchers.IO) {
+        activeSolveJob = serviceScope.launch(Dispatchers.IO) {
             try {
                 val app = context.applicationContext as? SigmaMathApplication
                 val container = app?.container
@@ -141,6 +173,8 @@ class OverlayStateCoordinator(
                     isLoading.value = false
                     onResult?.invoke(finalSol)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e("Error solving in overlay coordinator", e, TAG)
                 val fallback = SmartMathEngine.solve(cleaned, targetLang)

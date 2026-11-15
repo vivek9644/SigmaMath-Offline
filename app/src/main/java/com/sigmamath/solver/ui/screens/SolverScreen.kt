@@ -61,6 +61,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class SolverSubScreen {
+    MAIN,
+    CAMERA_SCAN,
+    LIBRARY
+}
+
 @Composable
 fun SolverScreen(
     viewModel: MathViewModel,
@@ -84,7 +90,8 @@ fun SolverScreen(
     val isHindi = language == "hi"
     val audioTutorState by viewModel.audioTutorState.collectAsState()
     val practiceProblem by viewModel.practiceProblem.collectAsState()
-    val isSpeaking = audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.SPEAKING
+    val isSpeaking = audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.SPEAKING ||
+        audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.PREPARING
 
     var textFieldValue by remember {
         mutableStateOf(
@@ -133,9 +140,11 @@ fun SolverScreen(
                 textFieldValue = TextFieldValue(state.recognizedText, TextRange(state.recognizedText.length))
                 viewModel.onEquationChange(state.recognizedText)
                 viewModel.solve()
+                voiceRecognizer.resetState()
             }
             is com.sigmamath.solver.lens.VoiceState.Error -> {
                 Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+                voiceRecognizer.resetState()
             }
             else -> {}
         }
@@ -202,29 +211,23 @@ fun SolverScreen(
     }
 
     var showKeypad by remember { mutableStateOf(true) }
-    var isCameraScanActive by remember { mutableStateOf(false) }
-    var isLibraryOpen by remember { mutableStateOf(false) }
+    var activeSubScreen by remember { mutableStateOf(SolverSubScreen.MAIN) }
 
-    LaunchedEffect(initialScanOpen) {
-        if (initialScanOpen) {
-            isCameraScanActive = true
-            onScanOpened?.invoke()
+    LaunchedEffect(initialScanOpen, initialLibraryOpen) {
+        when {
+            initialScanOpen -> {
+                activeSubScreen = SolverSubScreen.CAMERA_SCAN
+                onScanOpened?.invoke()
+            }
+            initialLibraryOpen -> {
+                activeSubScreen = SolverSubScreen.LIBRARY
+                onLibraryOpened?.invoke()
+            }
         }
     }
 
-    LaunchedEffect(initialLibraryOpen) {
-        if (initialLibraryOpen) {
-            isLibraryOpen = true
-            onLibraryOpened?.invoke()
-        }
-    }
-
-    BackHandler(enabled = isCameraScanActive || isLibraryOpen) {
-        if (isCameraScanActive) {
-            isCameraScanActive = false
-        } else if (isLibraryOpen) {
-            isLibraryOpen = false
-        }
+    BackHandler(enabled = activeSubScreen != SolverSubScreen.MAIN) {
+        activeSubScreen = SolverSubScreen.MAIN
     }
 
     // Gallery Photo Picker (100% On-Device ML Kit OCR)
@@ -237,6 +240,7 @@ fun SolverScreen(
                     val (loaded, detectedText) = withContext(Dispatchers.IO) {
                         var bitmap: Bitmap? = null
                         var enhanced: Bitmap? = null
+                        var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
                         try {
                             bitmap = ImageOptimizationUtil.decodeSampledBitmapFromUri(
                                 context = context,
@@ -247,11 +251,12 @@ fun SolverScreen(
                             if (bitmap == null) {
                                 Pair(false, "")
                             } else {
-                                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                recognizer = textRecognizer
                                 var ocrText = ""
                                 try {
                                     val result = com.google.android.gms.tasks.Tasks.await(
-                                        recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                                        textRecognizer.process(InputImage.fromBitmap(bitmap, 0))
                                     )
                                     ocrText = result.text.trim()
                                 } catch (_: Exception) {}
@@ -260,7 +265,7 @@ fun SolverScreen(
                                     enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
                                     try {
                                         val retryResult = com.google.android.gms.tasks.Tasks.await(
-                                            recognizer.process(InputImage.fromBitmap(enhanced, 0))
+                                            textRecognizer.process(InputImage.fromBitmap(enhanced, 0))
                                         )
                                         val retryText = retryResult.text.trim()
                                         if (retryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(retryText)) {
@@ -273,6 +278,9 @@ fun SolverScreen(
                                 Pair(true, cleanOcr)
                             }
                         } finally {
+                            try {
+                                recognizer?.close()
+                            } catch (_: Exception) {}
                             try {
                                 if (enhanced != null && enhanced !== bitmap && !enhanced.isRecycled) {
                                     enhanced.recycle()
@@ -326,30 +334,33 @@ fun SolverScreen(
         }
     }
 
-    if (isCameraScanActive) {
-        CameraScanScreen(
-            viewModel = viewModel,
-            onNavigateBack = { isCameraScanActive = false },
-            onSolveEquation = { scannedText ->
-                if (scannedText.isNotBlank()) {
-                    viewModel.setEquation(scannedText)
-                    viewModel.solveMath(scannedText)
+    when (activeSubScreen) {
+        SolverSubScreen.CAMERA_SCAN -> {
+            CameraScanScreen(
+                viewModel = viewModel,
+                onNavigateBack = { activeSubScreen = SolverSubScreen.MAIN },
+                onSolveEquation = { scannedText ->
+                    if (scannedText.isNotBlank()) {
+                        viewModel.setEquation(scannedText)
+                        viewModel.solveMath(scannedText)
+                    }
+                    activeSubScreen = SolverSubScreen.MAIN
+                },
+                showTopBar = true
+            )
+        }
+        SolverSubScreen.LIBRARY -> {
+            HistoryScreen(
+                viewModel = viewModel,
+                onSelectProblem = {
+                    activeSubScreen = SolverSubScreen.MAIN
+                },
+                onBack = {
+                    activeSubScreen = SolverSubScreen.MAIN
                 }
-                isCameraScanActive = false
-            },
-            showTopBar = true
-        )
-    } else if (isLibraryOpen) {
-        HistoryScreen(
-            viewModel = viewModel,
-            onSelectProblem = {
-                isLibraryOpen = false
-            },
-            onBack = {
-                isLibraryOpen = false
-            }
-        )
-    } else {
+            )
+        }
+        SolverSubScreen.MAIN -> {
         val quickPills = listOf(
             "x² − 5x + 6 = 0",
             "2x + 7 = 21",
@@ -424,7 +435,7 @@ fun SolverScreen(
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
                                 .clickable {
                                     AppHaptics.click(context)
-                                    isLibraryOpen = true
+                                    activeSubScreen = SolverSubScreen.LIBRARY
                                 }
                                 .testTag("top_library_button")
                         ) {
@@ -500,7 +511,7 @@ fun SolverScreen(
                         AssistChip(
                             onClick = {
                                 AppHaptics.click(context)
-                                isLibraryOpen = true
+                                activeSubScreen = SolverSubScreen.LIBRARY
                             },
                             leadingIcon = {
                                 Icon(
@@ -606,11 +617,12 @@ fun SolverScreen(
                                 },
                                 trailingIcon = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        val isListening = voiceState is com.sigmamath.solver.lens.VoiceState.Listening
+                                        val isVoiceActive = voiceState is com.sigmamath.solver.lens.VoiceState.Listening ||
+                                            voiceState is com.sigmamath.solver.lens.VoiceState.Starting
                                         IconButton(
                                             onClick = {
                                                 AppHaptics.tick(context)
-                                                if (isListening) {
+                                                if (isVoiceActive) {
                                                     voiceRecognizer.stopListening()
                                                 } else {
                                                     if (FloatingVoiceRecognizer.hasAudioPermission(context)) {
@@ -623,9 +635,9 @@ fun SolverScreen(
                                             modifier = Modifier.testTag("voice_input_btn")
                                         ) {
                                             Icon(
-                                                imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
+                                                imageVector = if (isVoiceActive) Icons.Default.MicOff else Icons.Default.Mic,
                                                 contentDescription = if (isHindi) "बोलकर इनपुट करें" else "Voice Input",
-                                                tint = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                                tint = if (isVoiceActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                             )
                                         }
 
@@ -682,7 +694,7 @@ fun SolverScreen(
                                 FilledTonalButton(
                                     onClick = {
                                         AppHaptics.click(context)
-                                        isCameraScanActive = true
+                                        activeSubScreen = SolverSubScreen.CAMERA_SCAN
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -791,6 +803,12 @@ fun SolverScreen(
                                     viewModel.playAudioSolution(state.solution)
                                 }
                             },
+                            onSpeakStep = { stepSpeech, onDone ->
+                                viewModel.playAudioStep(stepSpeech, isHindi, onDone)
+                            },
+                            onStopAudio = {
+                                viewModel.stopAudioSolution()
+                            },
                             onPracticeSimilar = {
                                 viewModel.generateSimilarPracticeProblem(state.solution.problem, state.solution.category)
                             },
@@ -840,4 +858,5 @@ fun SolverScreen(
             }
         }
     }
+  }
 }

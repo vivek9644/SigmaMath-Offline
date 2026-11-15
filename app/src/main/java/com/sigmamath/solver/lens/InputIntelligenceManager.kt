@@ -176,10 +176,10 @@ object InputIntelligenceManager {
     }
 
     // ==========================================
-    // 4. SENSITIVE APP MANAGER (Banking & DRM Blacklist)
+    // 4. SENSITIVE APP MANAGER (Unified Banking, Password & DRM Shield)
     // ==========================================
     object SensitiveAppManager {
-        private val bankingBlacklist = setOf(
+        private val sensitiveExactPackages = setOf(
             "com.google.android.apps.nbu.paisa.user", // Google Pay (Tez)
             "com.phonepe.app",                       // PhonePe
             "net.one97.paytm",                       // Paytm
@@ -194,9 +194,27 @@ object InputIntelligenceManager {
             "com.amazon.mShop.android.shopping"      // Amazon
         )
 
+        private val sensitivePackageTokens = listOf(
+            "authenticator",
+            "keepass",
+            "bitwarden",
+            "1password",
+            "lastpass",
+            ".bank",
+            "banking",
+            "paytm",
+            "gpay",
+            "phonepe",
+            "bhim",
+            "yono",
+            "netbanking"
+        )
+
         fun isSensitivePackage(packageName: String?): Boolean {
             if (packageName.isNullOrBlank()) return false
-            return bankingBlacklist.contains(packageName)
+            val lower = packageName.lowercase(Locale.ROOT)
+            if (sensitiveExactPackages.contains(lower)) return true
+            return sensitivePackageTokens.any { token -> lower.contains(token) }
         }
     }
 

@@ -17,6 +17,7 @@ import java.util.Locale
 
 sealed class VoiceState {
     object Idle : VoiceState()
+    object Starting : VoiceState()
     object Listening : VoiceState()
     data class Success(val recognizedText: String) : VoiceState()
     data class Error(val message: String) : VoiceState()
@@ -30,6 +31,9 @@ class FloatingVoiceRecognizer(private val context: Context) {
     private var speechRecognizer: SpeechRecognizer? = null
     private val _voiceState = MutableStateFlow<VoiceState>(VoiceState.Idle)
     val voiceState: StateFlow<VoiceState> = _voiceState.asStateFlow()
+
+    @Volatile
+    private var currentSessionId = 0L
 
     fun hasAudioPermission(): Boolean {
         return hasAudioPermission(context)
@@ -87,6 +91,11 @@ class FloatingVoiceRecognizer(private val context: Context) {
     }
 
     fun startListening() {
+        // Prevent rapid double-tap races while starting or already listening
+        if (_voiceState.value is VoiceState.Starting || _voiceState.value is VoiceState.Listening) {
+            return
+        }
+
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _voiceState.value = VoiceState.Error("Speech recognition not available on device")
             return
@@ -98,10 +107,14 @@ class FloatingVoiceRecognizer(private val context: Context) {
         }
 
         try {
-            stopListening()
+            destroy()
+            val sessionId = ++currentSessionId
+            _voiceState.value = VoiceState.Starting
+
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
+                        if (sessionId != currentSessionId) return
                         _voiceState.value = VoiceState.Listening
                     }
 
@@ -116,6 +129,7 @@ class FloatingVoiceRecognizer(private val context: Context) {
                     }
 
                     override fun onError(error: Int) {
+                        if (sessionId != currentSessionId) return
                         val message = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected. Try again!"
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Speech timed out."
@@ -128,6 +142,7 @@ class FloatingVoiceRecognizer(private val context: Context) {
                     }
 
                     override fun onResults(results: Bundle?) {
+                        if (sessionId != currentSessionId) return
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = matches?.firstOrNull()?.trim()
                         if (!text.isNullOrBlank()) {
@@ -156,24 +171,46 @@ class FloatingVoiceRecognizer(private val context: Context) {
             speechRecognizer?.startListening(intent)
         } catch (e: Exception) {
             Logger.e("Failed to start speech recognizer", e, "FloatingVoiceRecognizer")
+            destroy()
             _voiceState.value = VoiceState.Error(e.localizedMessage ?: "Failed to start microphone")
         }
     }
 
     fun stopListening() {
         try {
-            speechRecognizer?.stopListening()
+            if (_voiceState.value is VoiceState.Starting) {
+                // Cancel before recognition began
+                destroy()
+            } else {
+                speechRecognizer?.stopListening()
+            }
         } catch (e: Exception) {
             Logger.w("Error stopping listening: ${e.message}", "FloatingVoiceRecognizer")
+            destroy()
+        }
+    }
+
+    /**
+     * Resets terminal states (Success / Error) back to Idle after UI consumption
+     * so recomposition never replays stale recognition outcomes.
+     */
+    fun resetState() {
+        if (_voiceState.value is VoiceState.Success || _voiceState.value is VoiceState.Error) {
+            _voiceState.value = VoiceState.Idle
         }
     }
 
     fun destroy() {
+        currentSessionId++
         try {
             speechRecognizer?.destroy()
-            speechRecognizer = null
         } catch (e: Exception) {
             Logger.w("Error destroying speech recognizer: ${e.message}", "FloatingVoiceRecognizer")
+        } finally {
+            speechRecognizer = null
+            if (_voiceState.value is VoiceState.Starting || _voiceState.value is VoiceState.Listening) {
+                _voiceState.value = VoiceState.Idle
+            }
         }
     }
 

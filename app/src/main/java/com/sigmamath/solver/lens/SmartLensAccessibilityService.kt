@@ -1,6 +1,7 @@
 package com.sigmamath.solver.lens
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
@@ -53,6 +54,9 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         }
     }
 
+    @Volatile
+    private var currentForegroundPackage: String? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -60,7 +64,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        event?.let { 
+        event?.let {
             handleAccessibilityEvent(it)
         }
     }
@@ -68,7 +72,11 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     private fun handleAccessibilityEvent(event: AccessibilityEvent) {
         try {
             val pkg = event.packageName?.toString()
-            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(pkg)) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isNullOrBlank()) {
+                currentForegroundPackage = pkg
+            }
+            val effectivePkg = pkg ?: currentForegroundPackage
+            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(effectivePkg)) {
                 FloatingSmartLensService.setOverlayHiddenBySensitiveApp(true)
                 return
             } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isNullOrBlank()) {
@@ -95,6 +103,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
      * and sets the final computed answer via ACTION_SET_TEXT.
      */
     fun autoFillAnswer(answer: String): Boolean {
+        if (isActiveWindowSensitive()) return false
         val roots = getActiveRoots()
         if (roots.isEmpty()) return false
         try {
@@ -107,7 +116,9 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 val focusedNode = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 if (focusedNode != null) {
                     try {
-                        if (focusedNode.isEditable) {
+                        if (focusedNode.isEditable && !focusedNode.isPassword &&
+                            !InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(focusedNode.packageName?.toString())
+                        ) {
                             val performed = focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                             if (performed) {
                                 Logger.i("AutoFill successful on focused node", TAG)
@@ -147,6 +158,9 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     private fun findFirstEditableNode(node: AccessibilityNodeInfo?, depth: Int, maxDepth: Int): AccessibilityNodeInfo? {
         if (node == null || depth > maxDepth) return null
+        if (node.isPassword || InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(node.packageName?.toString())) {
+            return null
+        }
         try {
             if (node.isEditable && node.isVisibleToUser) {
                 return node
@@ -186,6 +200,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
      * Score = Containment + AreaTightness + MathDensity + LeafDepth + ClassBonus
      */
     fun scanTextNearPoint(x: Float, y: Float): ScanResult? {
+        if (isActiveWindowSensitive()) return null
         val roots = getActiveRoots()
         if (roots.isEmpty()) return null
         val px = x.toInt()
@@ -195,8 +210,14 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
         fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || depth > 30) return
+            if (node.isPassword) return
+            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(node.packageName?.toString())) return
             try {
-                val rawText = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
+                val rawText = if (node.isVisibleToUser) {
+                    (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
+                } else {
+                    null
+                }
                 if (!rawText.isNullOrBlank()) {
                     val bounds = Rect()
                     node.getBoundsInScreen(bounds)
@@ -277,8 +298,14 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         Logger.w("SmartLensAccessibilityService interrupted", TAG)
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        resetSensitiveOverlayLock()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        resetSensitiveOverlayLock()
         synchronized(textCache) {
             textCache.clear()
         }
@@ -287,6 +314,18 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             instance = null
         }
         Logger.i("SmartLensAccessibilityService destroyed", TAG)
+    }
+
+    private fun resetSensitiveOverlayLock() {
+        currentForegroundPackage = null
+        if (FloatingSmartLensService.isHiddenBySensitiveApp) {
+            FloatingSmartLensService.setOverlayHiddenBySensitiveApp(false)
+        }
+    }
+
+    private fun isActiveWindowSensitive(): Boolean {
+        val activePkg = currentForegroundPackage ?: rootInActiveWindow?.packageName?.toString()
+        return InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(activePkg)
     }
 
     private fun getActiveRoots(): List<AccessibilityNodeInfo> {
@@ -341,6 +380,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
      * Used by the Drag-and-Aim Target Lens.
      */
     fun extractTextAtPosition(screenX: Int, screenY: Int): String? {
+        if (isActiveWindowSensitive()) return null
         val roots = getActiveRoots()
         if (roots.isEmpty()) return null
         val candidates = mutableListOf<CandidateScoredNode>()
@@ -349,8 +389,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             if (node == null || depth > 25) return
             // CRITICAL PRIVACY & PLAY STORE POLICY: Never inspect or extract password fields or sensitive apps (H7)
             if (node.isPassword) return
-            val packageName = node.packageName?.toString() ?: ""
-            if (isSensitivePackage(packageName)) return
+            val packageName = node.packageName?.toString()
+            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(packageName)) return
             try {
                 val nodeText = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
                 if (!nodeText.isNullOrBlank()) {
@@ -417,6 +457,10 @@ open class SmartLensAccessibilityService : AccessibilityService() {
      * Level 2: Captures a zero-permission screenshot using Accessibility API (Android 11+ / API 30+)
      */
     fun captureScreenBitmap(onResult: (Bitmap?) -> Unit) {
+        if (isActiveWindowSensitive()) {
+            onResult(null)
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 val executor = ContextCompat.getMainExecutor(applicationContext)
@@ -464,10 +508,12 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         screenY: Int,
         boxWidthPx: Int,
         boxHeightPx: Int,
+        onBitmapCaptured: (() -> Unit)? = null,
         onResult: (detectedMath: String?, croppedBitmap: Bitmap?) -> Unit
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             captureScreenBitmap { fullBitmap ->
+                onBitmapCaptured?.invoke()
                 if (fullBitmap == null) {
                     val fallbackText = extractTextAtPosition(screenX, screenY)
                     onResult(fallbackText, null)
@@ -640,8 +686,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         if (node == null || currentDepth > maxDepth || list.size > 200) return
         // CRITICAL PRIVACY & PLAY STORE POLICY: Never inspect or extract password fields or sensitive apps (H7)
         if (node.isPassword) return
-        val packageName = node.packageName?.toString() ?: ""
-        if (isSensitivePackage(packageName)) return
+        val packageName = node.packageName?.toString()
+        if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(packageName)) return
 
         try {
             val text = node.text?.toString()?.trim()
@@ -678,26 +724,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     fun cleanMathString(raw: String): String {
         return EquationNormalizer.normalize(raw)
-    }
-
-    /**
-     * Determines whether an application package is sensitive (banking, password managers, authenticators, UPI)
-     * and must be strictly excluded from Accessibility inspection (H7 / Google Play Policy).
-     */
-    private fun isSensitivePackage(pkg: String): Boolean {
-        if (pkg.isBlank()) return false
-        val lower = pkg.lowercase()
-        return lower.contains("authenticator") ||
-               lower.contains("keepass") ||
-               lower.contains("bitwarden") ||
-               lower.contains("1password") ||
-               lower.contains("lastpass") ||
-               lower.contains(".bank") ||
-               lower.contains("banking") ||
-               lower.contains("paytm") ||
-               lower.contains("gpay") ||
-               lower.contains("phonepe") ||
-               lower.contains("bhim")
     }
 }
 

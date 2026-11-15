@@ -129,38 +129,19 @@ object SmartLensManager {
             return false
         }
 
-        try {
-            val intent = Intent(context, FloatingSmartLensService::class.java).apply {
-                action = FloatingSmartLensService.ACTION_START
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-            _isLensActive.value = true
-            Logger.i("Floating Smart Lens service started", TAG)
-            return true
-        } catch (e: Exception) {
-            Logger.e("Failed to start FloatingSmartLensService", e, TAG)
-            return false
+        val started = FloatingSmartLensService.startService(context)
+        if (started) {
+            Logger.i("Floating Smart Lens service start requested", TAG)
         }
+        return started
     }
 
     /**
-     * Stops the Floating Smart Math Lens Foreground Service.
+     * Stops the Floating Smart Math Lens Foreground Service via stopService (safe on Android 8+).
      */
     fun stopLensService(context: Context) {
-        try {
-            val intent = Intent(context, FloatingSmartLensService::class.java).apply {
-                action = FloatingSmartLensService.ACTION_STOP
-            }
-            context.startService(intent)
-            _isLensActive.value = false
-            Logger.i("Floating Smart Lens service stopped", TAG)
-        } catch (e: Exception) {
-            Logger.e("Failed to stop FloatingSmartLensService", e, TAG)
-        }
+        FloatingSmartLensService.stopService(context)
+        Logger.i("Floating Smart Lens service stop requested", TAG)
     }
 
     // ==========================================

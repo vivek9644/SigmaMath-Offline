@@ -145,15 +145,29 @@ fun FloatingQuickMenuAndSolutionDialog(
     onBubbleOpacityChange: (Float) -> Unit = {},
     onBubbleSizeChange: (Float) -> Unit = {},
     onStopFloatingService: () -> Unit = {},
+    isHindiOverride: Boolean? = null,
+    onLanguageToggle: (() -> Unit)? = null,
+    initialBubbleOpacity: Float = 1.0f,
+    initialBubbleSizeDp: Float = 56f,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as? SigmaMathApplication
     val initialIsHindi = (app?.container?.preferencesManager?.language?.value ?: "en") == "hi"
-    var isHindi by remember { mutableStateOf(initialIsHindi) }
+    var localIsHindi by remember { mutableStateOf(initialIsHindi) }
+    val isHindi = isHindiOverride ?: localIsHindi
+    val toggleLanguage: () -> Unit = {
+        if (onLanguageToggle != null) {
+            onLanguageToggle()
+        } else {
+            val next = !localIsHindi
+            localIsHindi = next
+            app?.container?.preferencesManager?.setLanguage(if (next) "hi" else "en")
+        }
+    }
     var editedEquation by remember(currentEquation) { mutableStateOf(currentEquation) }
-    var areStepsExpanded by remember { mutableStateOf(true) }
-    var autoFillSuccess by remember { mutableStateOf(false) }
+    var areStepsExpanded by remember(currentSolution, currentEquation) { mutableStateOf(true) }
+    var autoFillSuccess by remember(currentSolution, currentEquation) { mutableStateOf(false) }
 
     val audioState by audioTutorEngine.state.collectAsState()
     val isTtsSpeaking = audioState == AudioTutorState.SPEAKING
@@ -225,13 +239,19 @@ fun FloatingQuickMenuAndSolutionDialog(
                         Spacer(Modifier.width(6.dp))
                     }
                     Column {
+                        val headerTitle = when (mode) {
+                            FloatingOverlayMode.RADIAL_QUICK_MENU -> if (isHindi) "Sigma त्वरित नियंत्रण" else "Sigma Quick Control"
+                            FloatingOverlayMode.QUICK_MENU -> if (isHindi) "🧮 त्वरित सॉल्वर" else "🧮 Quick Solver"
+                            FloatingOverlayMode.HANDWRITING_CANVAS -> if (isHindi) "✏️ हस्तलेखन" else "✏️ Handwriting"
+                            FloatingOverlayMode.FORMULAS_SHEET -> if (isHindi) "📐 सूत्र निर्देशिका" else "📐 Formulas"
+                            FloatingOverlayMode.FLOATING_SETTINGS -> if (isHindi) "⚙️ बबल सेटिंग्स" else "⚙️ Bubble Settings"
+                            FloatingOverlayMode.MORE_TOOLS -> if (isHindi) "⋮ अधिक टूल्स" else "⋮ More Tools"
+                            FloatingOverlayMode.SOLUTION_DIALOG -> if (isHindi) "⚡ ऑफ़लाइन समाधान" else "⚡ Offline Solution"
+                            FloatingOverlayMode.GRAPH_DIALOG -> if (isHindi) "📊 2D/3D ग्राफ़" else "📊 2D/3D Graph"
+                            FloatingOverlayMode.WORKSPACE_MINI_OS -> "Sigma Mini-OS"
+                        }
                         Text(
-                            text = if (mode == FloatingOverlayMode.RADIAL_QUICK_MENU) (if (isHindi) "Sigma त्वरित नियंत्रण" else "Sigma Quick Control")
-                            else if (mode == FloatingOverlayMode.HANDWRITING_CANVAS) (if (isHindi) "✏️ हस्तलेखन" else "✏️ Handwriting")
-                            else if (mode == FloatingOverlayMode.FORMULAS_SHEET) (if (isHindi) "📐 सूत्र निर्देशिका" else "📐 Formulas")
-                            else if (mode == FloatingOverlayMode.FLOATING_SETTINGS) (if (isHindi) "⚙️ बबल सेटिंग्स" else "⚙️ Bubble Settings")
-                            else if (mode == FloatingOverlayMode.MORE_TOOLS) (if (isHindi) "⋮ अधिक टूल्स" else "⋮ More Tools")
-                            else "Sigma Offline Lens",
+                            text = headerTitle,
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
@@ -259,7 +279,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFF334155),
                         modifier = Modifier
-                            .clickable { isHindi = !isHindi }
+                            .clickable { toggleLanguage() }
                             .padding(end = 4.dp)
                     ) {
                         Row(
@@ -356,7 +376,9 @@ fun FloatingQuickMenuAndSolutionDialog(
                 mode == FloatingOverlayMode.FLOATING_SETTINGS -> {
                     FloatingSettingsSurface(
                         isHindi = isHindi,
-                        onLanguageToggle = { isHindi = !isHindi },
+                        initialOpacity = initialBubbleOpacity,
+                        initialSizeDp = initialBubbleSizeDp,
+                        onLanguageToggle = toggleLanguage,
                         onBubbleOpacityChange = onBubbleOpacityChange,
                         onBubbleSizeChange = onBubbleSizeChange,
                         onStopFloatingService = onStopFloatingService,
@@ -365,52 +387,67 @@ fun FloatingQuickMenuAndSolutionDialog(
                     )
                 }
 
-                mode == FloatingOverlayMode.SOLUTION_DIALOG && currentSolution != null -> {
-                    MathSolutionSurface(
-                        solution = currentSolution,
-                        currentEquation = currentEquation,
-                        isHindi = isHindi,
-                        areStepsExpanded = areStepsExpanded,
-                        autoFillSuccess = autoFillSuccess,
-                        isTtsSpeaking = isTtsSpeaking,
-                        onToggleSteps = { areStepsExpanded = !areStepsExpanded },
-                        onAutoFill = {
-                            val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(currentSolution.finalAnswer) ?: false
-                            autoFillSuccess = filled
-                            Toast.makeText(
-                                context,
-                                if (filled) (if (isHindi) "सक्रिय इनपुट में उत्तर स्वतः भरा गया!" else "Auto-Filled into active field!")
-                                else (if (isHindi) "उत्तर क्लिपबोर्ड में कॉपी किया गया" else "Answer copied to clipboard"),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        onTtsToggle = {
-                            if (isTtsSpeaking) {
-                                audioTutorEngine.stop()
-                            } else {
-                                audioTutorEngine.speakSolution(currentSolution)
+                mode == FloatingOverlayMode.SOLUTION_DIALOG -> {
+                    if (currentSolution != null) {
+                        MathSolutionSurface(
+                            solution = currentSolution,
+                            currentEquation = currentEquation,
+                            isHindi = isHindi,
+                            areStepsExpanded = areStepsExpanded,
+                            autoFillSuccess = autoFillSuccess,
+                            isTtsSpeaking = isTtsSpeaking,
+                            onToggleSteps = { areStepsExpanded = !areStepsExpanded },
+                            onAutoFill = {
+                                val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(currentSolution.finalAnswer) ?: false
+                                autoFillSuccess = filled
+                                Toast.makeText(
+                                    context,
+                                    if (filled) (if (isHindi) "सक्रिय इनपुट में उत्तर स्वतः भरा गया!" else "Auto-Filled into active field!")
+                                    else (if (isHindi) "उत्तर क्लिपबोर्ड में कॉपी किया गया" else "Answer copied to clipboard"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onTtsToggle = {
+                                if (isTtsSpeaking) {
+                                    audioTutorEngine.stop()
+                                } else {
+                                    audioTutorEngine.speakSolution(currentSolution)
+                                }
+                            },
+                            onCopy = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val fullText = com.sigmamath.solver.ui.components.buildFullSolutionCopyText(currentSolution, isHindi)
+                                clipboard.setPrimaryClip(ClipData.newPlainText("SigmaMath", fullText))
+                                Toast.makeText(context, if (isHindi) "📋 संपूर्ण समाधान कॉपी किया गया" else "📋 Complete solution copied!", Toast.LENGTH_SHORT).show()
+                            },
+                            onRefresh = {
+                                onSolveEquation(editedEquation.ifBlank { currentEquation })
+                            },
+                            onOpenGraph = {
+                                onActionSelected(SigmaActionId.GRAPH_2D, currentEquation)
                             }
-                        },
-                        onCopy = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val fullText = com.sigmamath.solver.ui.components.buildFullSolutionCopyText(currentSolution, isHindi)
-                            clipboard.setPrimaryClip(ClipData.newPlainText("SigmaMath", fullText))
-                            Toast.makeText(context, if (isHindi) "📋 संपूर्ण समाधान कॉपी किया गया" else "📋 Complete solution copied!", Toast.LENGTH_SHORT).show()
-                        },
-                        onRefresh = {
-                            onSolveEquation(currentEquation)
-                        },
-                        onOpenGraph = {
-                            onActionSelected(SigmaActionId.GRAPH_2D, currentEquation)
-                        }
-                    )
+                        )
+                    } else {
+                        QuickSolverInputSurface(
+                            currentEquation = currentEquation,
+                            isHindi = isHindi,
+                            onSolveEquation = onSolveEquation,
+                            onBack = { onModeChange(FloatingOverlayMode.RADIAL_QUICK_MENU) },
+                            onClose = onClose
+                        )
+                    }
                 }
 
                 mode == FloatingOverlayMode.GRAPH_DIALOG -> {
                     GraphSurface(
                         equation = currentEquation.ifBlank { "y = x^2 - 4" },
                         isHindi = isHindi,
-                        onClose = onScanScreen
+                        onClose = {
+                            onModeChange(
+                                if (currentSolution != null) FloatingOverlayMode.SOLUTION_DIALOG
+                                else FloatingOverlayMode.RADIAL_QUICK_MENU
+                            )
+                        }
                     )
                 }
 
@@ -439,10 +476,64 @@ fun FloatingQuickMenuAndSolutionDialog(
                 }
             }
 
-            if (mode == FloatingOverlayMode.SOLUTION_DIALOG) {
+            if (mode == FloatingOverlayMode.SOLUTION_DIALOG && currentSolution != null && !isLoading) {
                 Spacer(Modifier.height(4.dp))
                 HorizontalDivider(color = Color(0xFF334155).copy(alpha = 0.4f))
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
+
+                // Quick inline equation composer bar: edit symbols first, then tap Solve.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = editedEquation.ifBlank { currentEquation },
+                        color = Color(0xFF94A3B8),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (editedEquation.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF1E293B),
+                            modifier = Modifier.clickable {
+                                editedEquation = editedEquation.dropLast(1)
+                            }
+                        ) {
+                            Text(
+                                text = "⌫",
+                                color = Color(0xFFF87171),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF00E5FF),
+                        modifier = Modifier.clickable {
+                            val target = editedEquation.trim()
+                            if (target.isNotBlank()) {
+                                onSolveEquation(target)
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = if (isHindi) "हल करें ✓" else "Solve ✓",
+                            color = Color.Black,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
 
                 val mathSymbols = listOf("+", "-", "×", "÷", "^", "√", "π", "x", "y", "(", ")", "=", "d/dx", "∫", "lim", "log", "sin", "cos", "tan", "²")
 
@@ -461,7 +552,6 @@ fun FloatingQuickMenuAndSolutionDialog(
                                 .clickable {
                                     val cleanSym = sym.replace("×", "*").replace("÷", "/")
                                     editedEquation += cleanSym
-                                    onSolveEquation(editedEquation)
                                 }
                         ) {
                             Text(
@@ -1682,6 +1772,8 @@ private fun FloatingFormulaSheetSurface(
 @Composable
 private fun FloatingSettingsSurface(
     isHindi: Boolean,
+    initialOpacity: Float = 1.0f,
+    initialSizeDp: Float = 56f,
     onLanguageToggle: () -> Unit,
     onBubbleOpacityChange: (Float) -> Unit,
     onBubbleSizeChange: (Float) -> Unit,
@@ -1689,8 +1781,8 @@ private fun FloatingSettingsSurface(
     onBack: () -> Unit,
     onClose: () -> Unit
 ) {
-    var opacity by remember { mutableStateOf(1.0f) }
-    var selectedSize by remember { mutableStateOf(56f) }
+    var opacity by remember(initialOpacity) { mutableStateOf(initialOpacity.coerceIn(0.3f, 1.0f)) }
+    var selectedSize by remember(initialSizeDp) { mutableStateOf(initialSizeDp) }
 
     Column(
         modifier = Modifier

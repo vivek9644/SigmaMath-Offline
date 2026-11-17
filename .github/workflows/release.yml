@@ -113,14 +113,49 @@ jobs:
           fi
           echo "Release keystore verified at ./release.keystore"
 
-      - name: Verify Pure Offline Policy Constraints
+      - name: Verify Policy-Compliant Android Manifest
         run: |
-          echo "=== Verifying 100% Pure Offline Manifest ==="
-          if grep -q "android.permission.INTERNET" app/src/main/AndroidManifest.xml; then
-            echo "::error::Pure offline app must not declare android.permission.INTERNET in AndroidManifest.xml."
+          echo "=== Verifying Policy-Compliant Android Manifest ==="
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          if [ ! -f "$MANIFEST" ]; then
+            echo "::error::AndroidManifest.xml not found at $MANIFEST."
             exit 1
           fi
-          echo "Verified: Zero INTERNET permission declared in AndroidManifest.xml."
+
+          # Ensure vibration/haptic permission remains removed for battery optimization
+          if grep -q "android.permission.VIBRATE" "$MANIFEST"; then
+            echo "::error::android.permission.VIBRATE must not be declared in AndroidManifest.xml."
+            exit 1
+          fi
+
+          # Enforce Google Play minimum-privilege / restricted permissions policy
+          FORBIDDEN_PERMS=(
+            "android.permission.READ_EXTERNAL_STORAGE"
+            "android.permission.WRITE_EXTERNAL_STORAGE"
+            "android.permission.READ_MEDIA_IMAGES"
+            "android.permission.READ_MEDIA_VIDEO"
+            "android.permission.REQUEST_INSTALL_PACKAGES"
+            "android.permission.QUERY_ALL_PACKAGES"
+            "android.permission.ACCESS_FINE_LOCATION"
+            "android.permission.ACCESS_COARSE_LOCATION"
+            "android.permission.READ_CONTACTS"
+          )
+          for perm in "${FORBIDDEN_PERMS[@]}"; do
+            if grep -q "$perm" "$MANIFEST"; then
+              echo "::error::Restricted or unnecessary permission $perm found in AndroidManifest.xml."
+              exit 1
+            fi
+          done
+
+          # Verify required Play-compliant service & backup declarations
+          for req in "FOREGROUND_SERVICE_SPECIAL_USE" "BIND_ACCESSIBILITY_SERVICE" 'android:allowBackup="false"'; do
+            if ! grep -q "$req" "$MANIFEST"; then
+              echo "::error::Required declaration '$req' missing from AndroidManifest.xml."
+              exit 1
+            fi
+          done
+
+          echo "Verified: Policy-compliant manifest (no VIBRATE, no restricted storage/location permissions, valid FGS & Accessibility declarations; INTERNET/ACCESS_NETWORK_STATE allowed for module updates & legal links)."
 
       - name: Run Unit Tests Prior to Artifact Creation
         run: |
@@ -278,15 +313,15 @@ jobs:
           RELEASE_TITLE="SigmaMath Offline v${APP_VERSION} (Build #${{ github.run_number }})"
 
           cat << 'EOF' > "${{ runner.temp }}/release_notes.md"
-          ### 📱 SigmaMath (100% Offline Math Solver) - Verified Release (APK & AAB)
+          ### 📱 SigmaMath (Offline-First Math Solver) - Verified Release (APK & AAB)
 
           Automatically tested, built, and signed by GitHub Actions CI:
 
           - **Version:** `v${{ steps.prep_asset.outputs.app_version }}` (Build #${{ github.run_number }}, Attempt #${{ github.run_attempt }})
           - **Commit:** `${{ github.sha }}`
           - **🚀 Release APK (Recommended for Android Devices):** `${{ steps.prep_asset.outputs.release_apk_name }}`
-            - Signed production binary (`com.sigmamath.xyexme`), minified and shrunk with R8/ProGuard.
-            - **100% Pure Offline:** Zero `INTERNET` permission, zero cloud/AI APIs, zero ad SDKs or trackers.
+            - Signed production binary, minified and shrunk with R8/ProGuard.
+            - **Offline-First & Private:** 100% on-device math solving, zero cloud/AI APIs, zero ad SDKs or trackers (`INTERNET` used only for OS/service module updates and optional legal links).
             - **Core Features:** On-device `SmartMathEngine`, 2D Graphing, Floating Smart Lens & Area Snip, CameraX + ML Kit On-Device OCR, Bilingual Hindi/English Step-by-Step Solutions, Offline TTS Audio Tutor, and Room Local Database.
           - **📦 Release AAB (For Google Play Store):** `${{ steps.prep_asset.outputs.release_aab_name }}`
             - Signed Android App Bundle ready to upload to Google Play Console (`targetSdk 36`, `minSdk 26`).
@@ -324,8 +359,8 @@ jobs:
         run: |
           echo "### 🚀 SigmaMath Offline Android Release Build Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **App Version:** \`v${{ steps.prep_asset.outputs.app_version }}\` (\`com.sigmamath.xyexme\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **App Version:** \`v${{ steps.prep_asset.outputs.app_version }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release APK:** \`${{ steps.prep_asset.outputs.release_apk_name }}\` (Signed, R8-optimized, ready to install)" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release AAB:** \`${{ steps.prep_asset.outputs.release_aab_name }}\` (Signed App Bundle for Google Play Store)" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Debug APK:** \`${{ steps.prep_asset.outputs.debug_apk_name }}\` (Developer debug binary)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Architecture & Policy Status:** 100% Pure Offline (zero \`INTERNET\` permission, zero AI/cloud calls, zero AdMob/analytics), Google Play Accessibility Prominent Disclosure & Photo Picker compliant." >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Architecture & Policy Status:** Offline-First On-Device Processing (zero AI/cloud solver calls, zero AdMob/analytics, no VIBRATE), Google Play Accessibility Prominent Disclosure & Photo Picker compliant." >> "$GITHUB_STEP_SUMMARY"

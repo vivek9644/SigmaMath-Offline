@@ -45,6 +45,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val termsOfServiceUrl = stringResource(R.string.terms_of_service_url)
     val language by viewModel.language.collectAsState()
     val isHindi = language == "hi"
     val userPrefs by viewModel.userPreferences.collectAsState()
@@ -544,66 +545,85 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Privacy Policy Button
+                            // Privacy Policy Button (opens Online Privacy Policy directly; falls back to local dialog if unavailable)
                             OutlinedButton(
-                                onClick = { activeDialog = SettingsDialogState.PRIVACY_POLICY },
-                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    runCatching { uriHandler.openUri(privacyPolicyUrl) }
+                                        .onFailure { activeDialog = SettingsDialogState.PRIVACY_POLICY }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_online_privacy_link"),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                                     contentColor = MaterialTheme.colorScheme.onSurface
-                                )
+                                ),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    Icons.Default.Policy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy",
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    Icons.Default.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
 
-                            // Terms of Service Button
+                            // Terms of Use Button (opens Online Terms directly; falls back to local dialog if unavailable)
                             OutlinedButton(
-                                onClick = { activeDialog = SettingsDialogState.TERMS_OF_USE },
-                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    runCatching { uriHandler.openUri(termsOfServiceUrl) }
+                                        .onFailure { activeDialog = SettingsDialogState.TERMS_OF_USE }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_online_terms_link"),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                                     contentColor = MaterialTheme.colorScheme.onSurface
-                                )
+                                ),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    Icons.Default.Gavel,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = if (isHindi) "उपयोग की शर्तें" else "Terms of Use",
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    Icons.Default.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        OutlinedButton(
-                            onClick = {
-                                runCatching { uriHandler.openUri(privacyPolicyUrl) }
-                            },
-                            modifier = Modifier.fillMaxWidth().testTag("settings_online_privacy_link"),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                                contentColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isHindi) "ऑनलाइन प्राइवेसी पॉलिसी पोर्टल खोलें" else "Open Online Privacy Policy Portal",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
                         }
                     }
                 }
@@ -816,16 +836,31 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = if (isHindi)
-                                "• ऑफ़लाइन शैक्षणिक उपकरण: SigmaMath Offline एक स्वतंत्र 100% ऑन-डिवाइस गणित शिक्षण एवं अभ्यास सहायक है।\n\n" +
+                                "• ऑफ़लाइन शैक्षणिक उपकरण: SigmaMath एक स्वतंत्र ऑन-डिवाइस गणित शिक्षण एवं अभ्यास सहायक है।\n\n" +
                                 "• डेटा गोपनीयता: आपके सभी समीकरण और कैमरा स्कैन केवल आपके फ़ोन पर प्रोसेस होते हैं।\n\n" +
                                 "• शैक्षणिक सत्यापन: दिए गए चरण और उत्तर सीखने व अभ्यास में सहायता के लिए हैं।"
                             else
-                                "• Offline Educational Tool: SigmaMath Offline is an independent 100% on-device math study and practice assistant.\n\n" +
+                                "• Educational Tool: SigmaMath is an independent on-device math study and practice assistant.\n\n" +
                                 "• Data Privacy: All equations and camera scans are processed strictly locally on your device.\n\n" +
                                 "• Educational Use: Step-by-step solutions are provided to assist study, practice, and verification.",
                             style = MaterialTheme.typography.bodyMedium,
                             lineHeight = 20.sp
                         )
+
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { uriHandler.openUri(termsOfServiceUrl) }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("dialog_online_terms_link")
+                        ) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = termsOfServiceUrl,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
                 },
                 confirmButton = {

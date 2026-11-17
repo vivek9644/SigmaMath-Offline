@@ -204,6 +204,9 @@ fun SigmaMathApp(
     }
 
     var activeLegalDialog by remember { mutableStateOf(MainLegalDialog.NONE) }
+    val uriHandler = LocalUriHandler.current
+    val termsUrl = stringResource(R.string.terms_of_service_url)
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
 
     when (activeLegalDialog) {
         MainLegalDialog.NONE -> Unit
@@ -213,14 +216,28 @@ fun SigmaMathApp(
                 onDismissRequest = { activeLegalDialog = MainLegalDialog.NONE },
                 title = { Text(if (isHindi) "उपयोग की शर्तें (Terms)" else "Terms of Service") },
                 text = {
-                    Text(
-                        text = if (isHindi)
-                            "• SigmaMath Offline 100% ऑन-डिवाइस गणित सॉल्वर है।\n• सभी गणनाएँ और OCR आपके डिवाइस पर ही होते हैं।\n• यह ऐप शैक्षणिक अभ्यास और चरणबद्ध सीखने के लिए डिज़ाइन किया गया है।"
-                        else
-                            "• SigmaMath Offline is a 100% on-device symbolic math solver.\n• All math computation and ML Kit OCR run locally on your device.\n• Provided for educational study, step-by-step practice, and verification.",
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 19.sp
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (isHindi)
+                                "• SigmaMath ऑन-डिवाइस गणित सॉल्वर है।\n• सभी गणनाएँ और OCR आपके डिवाइस पर ही होते हैं।\n• यह ऐप शैक्षणिक अभ्यास और चरणबद्ध सीखने के लिए डिज़ाइन किया गया है।"
+                            else
+                                "• SigmaMath is an on-device symbolic math solver.\n• All math computation and ML Kit OCR run locally on your device.\n• Provided for educational study, step-by-step practice, and verification.",
+                            style = MaterialTheme.typography.bodySmall,
+                            lineHeight = 19.sp
+                        )
+                        OutlinedButton(
+                            onClick = { runCatching { uriHandler.openUri(termsUrl) } },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("main_terms_link_btn")
+                        ) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isHindi) "ऑनलाइन शर्तें (Terms) खोलें" else "Open Online Terms of Service",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
                 },
                 confirmButton = {
                     Button(onClick = { activeLegalDialog = MainLegalDialog.NONE }) {
@@ -231,8 +248,6 @@ fun SigmaMathApp(
         }
 
         MainLegalDialog.PRIVACY -> {
-            val uriHandler = LocalUriHandler.current
-            val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
             AlertDialog(
                 onDismissRequest = { activeLegalDialog = MainLegalDialog.NONE },
                 title = { Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy") },
@@ -250,8 +265,8 @@ fun SigmaMathApp(
                             onClick = {
                                 runCatching { uriHandler.openUri(privacyPolicyUrl) }
                             },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("main_privacy_link_btn")
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("main_privacy_link_btn")
                         ) {
                             Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -341,31 +356,78 @@ fun SigmaMathApp(
                         }
                     }
 
+                    Text(
+                        text = if (isHindi) "पूरा दस्तावेज़ ऑनलाइन पढ़ें:" else "Read full documents online:",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { activeLegalDialog = MainLegalDialog.TERMS },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        FilledTonalButton(
+                            onClick = {
+                                runCatching { uriHandler.openUri(termsUrl) }
+                                    .onFailure { activeLegalDialog = MainLegalDialog.TERMS }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("consent_terms_link_btn"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.Gavel,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = if (isHindi) "शर्तें (Terms)" else "Terms",
-                                fontSize = 11.sp
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
 
-                        OutlinedButton(
-                            onClick = { activeLegalDialog = MainLegalDialog.PRIVACY },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        FilledTonalButton(
+                            onClick = {
+                                runCatching { uriHandler.openUri(privacyPolicyUrl) }
+                                    .onFailure { activeLegalDialog = MainLegalDialog.PRIVACY }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("consent_privacy_link_btn"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.Policy,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = if (isHindi) "प्राइवेसी (Privacy)" else "Privacy",
-                                fontSize = 11.sp
+                                text = if (isHindi) "प्राइवेसी" else "Privacy",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }

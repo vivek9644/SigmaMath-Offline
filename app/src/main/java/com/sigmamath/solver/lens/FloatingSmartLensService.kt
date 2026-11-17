@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
  * FloatingSmartLensService (Refactored Clean Architecture):
  * Slim Foreground Service delegating to specialized components:
  * 1. [OverlayWindowManager] - Window layout params, cutouts, Android 10+ gesture exclusion rects.
- * 2. [LensGestureController] - Touch handling, hover lens, edge docking, idle dimming, haptics.
+ * 2. [LensGestureController] - Touch handling, hover lens, edge docking, idle dimming.
  * 3. [OverlayStateCoordinator] - Overlay modes, deterministic offline math solving.
  * 4. [OverlayAudioBridge] - TTS audio tutor lifecycle and playback synchronization.
  */
@@ -114,6 +114,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     private var hubView: View? = null
     private var miniAnswerPillView: FloatingMiniAnswerPillView? = null
     private var isHubOpen = false
+    private var isHubPinned = false
     private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
     private var bubbleNormalContainer: FrameLayout? = null
     private var hoverLensView: HoverLensView? = null
@@ -330,7 +331,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 )
             )
 
-            // Online indicator dot
+            // Active offline lens indicator dot
             val badgeView = View(context).apply {
                 val badgeShape = GradientDrawable().apply {
                     this.shape = GradientDrawable.OVAL
@@ -369,7 +370,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         if (isHubOpen) {
             closeHub()
         } else {
-            lensGestureController.triggerHaptic(1)
             val p = overlayWindowManager.bubbleParams
             val scanX = p?.let { it.x + overlayWindowManager.dpToPx(28f) } ?: (overlayWindowManager.screenWidth / 2)
             val scanY = p?.let { it.y + overlayWindowManager.dpToPx(28f) } ?: (overlayWindowManager.screenHeight / 3)
@@ -392,7 +392,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     override fun onBubbleLongPressed() {
         hideMiniAnswerPill()
         forceRemoveDragHudTooltip()
-        lensGestureController.triggerHaptic(1)
         val isHi = stateCoordinator.getLanguage() == "hi"
         Toast.makeText(
             this,
@@ -469,9 +468,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         updateDragHudText(result?.detectedText, rawX.toInt(), rawY.toInt())
 
         if (result != null && result.detectedText.isNotBlank()) {
-            if (lastHoverDetectedText != result.detectedText) {
-                lensGestureController.triggerHaptic(0)
-            }
             lastHoverDetectedText = result.detectedText
             hoverLensView?.setTargetLocked(true)
         } else {
@@ -484,7 +480,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         hideDragHudTooltip()
         val detected = lastHoverDetectedText
         if (!detected.isNullOrBlank()) {
-            lensGestureController.triggerHaptic(1)
             val normalized = EquationNormalizer.normalize(detected)
             lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, bubbleX, bubbleY) {
                 presentMiniAnswer(normalized)
@@ -528,7 +523,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
         val detectedMath = accessibility?.extractTextAtPosition(dropX, dropY)
         if (!detectedMath.isNullOrBlank() && (InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedMath) || detectedMath.length in 2..500)) {
-            lensGestureController.triggerHaptic(1)
             val normalized = EquationNormalizer.normalize(detectedMath)
             lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, currentBubbleX, currentBubbleY) {
                 presentMiniAnswer(normalized)
@@ -550,7 +544,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
                     val targetText = ocrText?.trim()?.takeIf { it.isNotBlank() }
                     if (!targetText.isNullOrBlank()) {
-                        lensGestureController.triggerHaptic(1)
                         serviceScope.launch(Dispatchers.Main) {
                             presentMiniAnswer(targetText)
                         }
@@ -736,6 +729,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     }
 
     fun closeHub() {
+        isHubPinned = false
         invalidatePendingOcr()
         stateCoordinator.cancelActiveSolve()
         if (hubView != null) {
@@ -774,8 +768,30 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     errorMessage = errorMessage,
                     audioTutorEngine = audioBridge.getEngine(),
                     recentProblems = recentList,
+                    isHindi = isHindi,
+                    onPinChange = { pinned ->
+                        isHubPinned = pinned
+                        overlayWindowManager.hubParams?.let { p ->
+                            if (pinned) {
+                                p.flags = p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+                                p.dimAmount = 0f
+                            } else {
+                                p.flags = p.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                                p.dimAmount = 0.25f
+                            }
+                            overlayWindowManager.updateViewLayoutSafe(hubView, p)
+                        }
+                    },
                     onSolveEquation = { eq -> stateCoordinator.executeSolve(eq) },
-                    onMinimize = { closeHub() },
+                    onMinimize = {
+                        isHubPinned = false
+                        overlayWindowManager.hubParams?.let { p ->
+                            p.flags = p.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                            p.dimAmount = 0.25f
+                        }
+                        stateCoordinator.overlayMode.value = FloatingOverlayMode.RADIAL_QUICK_MENU
+                        updateHubDimensions(FloatingOverlayMode.RADIAL_QUICK_MENU)
+                    },
                     onClose = { closeHub() },
                     onOpacityChange = { newOpacity ->
                         overlayWindowManager.hubParams?.alpha = newOpacity
@@ -813,7 +829,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     },
                     onScanScreen = { performScreenScan() },
                     onAreaSnip = { startAreaSnip() },
-                    onScreenVision = { performScreenVision() },
                     onClipboardSolve = { performClipboardSolve() },
                     onLiveCamera = { openLiveCamera() },
                     onOpenHistory = {
@@ -866,7 +881,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             }
         }
         composeView.setOnTouchListener { _, event ->
-            if (event.action == android.view.MotionEvent.ACTION_OUTSIDE) {
+            if (event.action == android.view.MotionEvent.ACTION_OUTSIDE && !isHubPinned) {
                 closeHub()
                 true
             } else {
@@ -967,47 +982,8 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
     }
 
-    private fun performScreenVision() {
-        closeHub()
-        if (isHiddenBySensitiveApp) return
-        val myEpoch = ++ocrRequestEpoch
-        val isHi = stateCoordinator.getLanguage() == "hi"
-        val acc = SmartLensAccessibilityService.instance
-        if (acc != null) {
-            acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
-                try {
-                    val firstText = recognizedLines.firstOrNull { it.isNotBlank() }
-                    serviceScope.launch(Dispatchers.Main) {
-                        if (ocrRequestEpoch != myEpoch || isHiddenBySensitiveApp || !isRunning) return@launch
-                        if (!firstText.isNullOrBlank()) {
-                            openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                            stateCoordinator.executeSolve(EquationNormalizer.normalize(firstText))
-                        } else {
-                            Toast.makeText(
-                                this@FloatingSmartLensService,
-                                if (isHi) "स्क्रीन पर कोई टेक्स्ट नहीं मिला" else "No text found on screen",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            openHub(FloatingOverlayMode.QUICK_MENU)
-                        }
-                    }
-                } finally {
-                    try {
-                        if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
-                    } catch (_: Exception) {}
-                }
-            }
-        } else {
-            Toast.makeText(
-                this,
-                if (isHi) "स्क्रीन OCR के लिए सेटिंग्स में एक्सेसिबिलिटी सेवा चालू करें" else "Enable Accessibility Service in Settings to scan screen",
-                Toast.LENGTH_LONG
-            ).show()
-            openHub(FloatingOverlayMode.QUICK_MENU)
-        }
-    }
-
     internal fun performClipboardSolve() {
+        val isHi = stateCoordinator.getLanguage() == "hi"
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         val clip = clipboard?.primaryClip
         if (clip != null && clip.itemCount > 0) {
@@ -1019,11 +995,20 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     stateCoordinator.executeSolve(normalized)
                     return
                 } else {
-                    Toast.makeText(this, "Clipboard contents filtered for privacy/security", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this,
+                        if (isHi) "गोपनीयता सुरक्षा हेतु क्लिपबोर्ड सामग्री फ़िल्टर की गई" else "Clipboard contents filtered for privacy/security",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return
                 }
             }
         }
-        Toast.makeText(this, "Clipboard is empty or contains no math", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (isHi) "क्लिपबोर्ड खाली है या इसमें कोई गणित नहीं मिला" else "Clipboard is empty or contains no math",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun openLiveCamera() {

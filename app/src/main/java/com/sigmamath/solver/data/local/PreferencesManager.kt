@@ -27,12 +27,8 @@ class PreferencesManager(
             isNotificationBarEnabled = prefs.getBoolean("is_notif_bar", true),
             appTheme = prefs.getString("app_theme", "cyber_neon") ?: "cyber_neon",
             themeMode = prefs.getString("theme_mode", "system") ?: "system",
-            isHapticEnabled = prefs.getBoolean("haptics_enabled", true),
-            hapticStrength = prefs.getString("haptic_strength", "medium") ?: "medium",
             hasAcceptedTermsAndPrivacy = prefs.getBoolean("terms_privacy_accepted", false)
         )
-        com.sigmamath.solver.core.util.AppHaptics.isEnabled = prefsObj.isHapticEnabled
-        com.sigmamath.solver.core.util.AppHaptics.strength = prefsObj.hapticStrength
         return prefsObj
     }
 
@@ -51,14 +47,10 @@ class PreferencesManager(
             putBoolean("is_notif_bar", offlinePrefs.isNotificationBarEnabled)
             putString("app_theme", offlinePrefs.appTheme)
             putString("theme_mode", offlinePrefs.themeMode)
-            putBoolean("haptics_enabled", offlinePrefs.isHapticEnabled)
-            putString("haptic_strength", offlinePrefs.hapticStrength)
             putBoolean("terms_privacy_accepted", offlinePrefs.hasAcceptedTermsAndPrivacy)
         }.apply()
         _userPreferences.value = offlinePrefs
         _language.value = offlinePrefs.appLanguage
-        com.sigmamath.solver.core.util.AppHaptics.isEnabled = offlinePrefs.isHapticEnabled
-        com.sigmamath.solver.core.util.AppHaptics.strength = offlinePrefs.hapticStrength
     }
 
     @Synchronized

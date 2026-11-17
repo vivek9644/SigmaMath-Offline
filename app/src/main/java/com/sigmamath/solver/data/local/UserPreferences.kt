@@ -10,7 +10,5 @@ data class UserPreferences(
     val isNotificationBarEnabled: Boolean = true,
     val appTheme: String = "cyber_neon",
     val themeMode: String = "system", // "system", "light", "dark"
-    val isHapticEnabled: Boolean = true,
-    val hapticStrength: String = "medium",
     val hasAcceptedTermsAndPrivacy: Boolean = false
 )

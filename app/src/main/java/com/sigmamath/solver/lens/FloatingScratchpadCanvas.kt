@@ -88,6 +88,7 @@ enum class ScratchpadState {
 @Composable
 fun FloatingScratchpadCanvas(
     onSolveEquation: (String) -> Unit,
+    isHindi: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val strokes = remember { mutableStateListOf<DrawingStroke>() }
@@ -313,13 +314,13 @@ fun FloatingScratchpadCanvas(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "✍️ Scribble equations here",
+                        text = if (isHindi) "✍️ यहाँ समीकरण लिखें" else "✍️ Scribble equations here",
                         color = Color(0xFF5E6E8C),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "e.g. 3x + 15 = 45 or ∫x² dx",
+                        text = if (isHindi) "उदा. 3x + 15 = 45 या ∫x² dx" else "e.g. 3x + 15 = 45 or ∫x² dx",
                         color = Color(0xFF3F4B63),
                         fontSize = 11.sp
                     )
@@ -348,22 +349,22 @@ fun FloatingScratchpadCanvas(
                 onClick = {
                     if (strokes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) {
                         scratchpadState = ScratchpadState.ERROR
-                        statusMessage = "Please write an equation first!"
+                        statusMessage = if (isHindi) "कृपया पहले समीकरण लिखें!" else "Please write an equation first!"
                         return@Button
                     }
                     scratchpadState = ScratchpadState.SOLVING
-                    statusMessage = "Recognizing handwriting..."
+                    statusMessage = if (isHindi) "हस्तलेखन पहचाना जा रहा है..." else "Recognizing handwriting..."
 
                     scope.launch {
                         try {
                             val recognized = recognizeCanvasWriting(strokes.toList(), canvasSize)
                             if (!recognized.isNullOrBlank()) {
                                 scratchpadState = ScratchpadState.SOLVED
-                                statusMessage = "Solved: $recognized"
+                                statusMessage = if (isHindi) "पहचाना गया: $recognized" else "Solved: $recognized"
                                 onSolveEquation(recognized)
                             } else {
                                 scratchpadState = ScratchpadState.ERROR
-                                statusMessage = "Could not clearly read writing. Try writing larger!"
+                                statusMessage = if (isHindi) "लिखावट स्पष्ट नहीं पढ़ी जा सकी। थोड़ा बड़ा लिखकर देखें!" else "Could not clearly read writing. Try writing larger!"
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             scratchpadState = if (strokes.isEmpty()) ScratchpadState.EMPTY else ScratchpadState.DRAWING
@@ -371,7 +372,7 @@ fun FloatingScratchpadCanvas(
                         } catch (e: Exception) {
                             Logger.e("Error recognizing canvas writing", e, "FloatingScratchpad")
                             scratchpadState = ScratchpadState.ERROR
-                            statusMessage = "OCR error: ${e.localizedMessage}"
+                            statusMessage = if (isHindi) "OCR त्रुटि: ${e.localizedMessage}" else "OCR error: ${e.localizedMessage}"
                         }
                     }
                 },
@@ -386,11 +387,11 @@ fun FloatingScratchpadCanvas(
                 if (isSolving) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Solving...", fontSize = 12.sp)
+                    Text(if (isHindi) "हल हो रहा है..." else "Solving...", fontSize = 12.sp)
                 } else {
                     Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Instant Solve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (isHindi) "तुरंत हल करें" else "Instant Solve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

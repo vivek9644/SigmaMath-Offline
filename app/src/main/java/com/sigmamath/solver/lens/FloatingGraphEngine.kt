@@ -50,6 +50,7 @@ private data class InspectedGraphPoint(
 @Composable
 fun FloatingGraphEngine(
     initialFunction: String = "x^2 - 4",
+    isHindi: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var is3DMode by remember { mutableStateOf(false) }
@@ -65,7 +66,7 @@ fun FloatingGraphEngine(
         inspectedPoint = null
     }
 
-    val inspectedInfo by remember(is3DMode, formulaText) {
+    val inspectedInfo by remember(is3DMode, formulaText, isHindi) {
         derivedStateOf {
             val pt = inspectedPoint
             if (is3DMode || pt == null || canvasSize.width <= 40 || canvasSize.height <= 40) {
@@ -79,7 +80,7 @@ fun FloatingGraphEngine(
                     InspectedGraphPoint(
                         mathX = mathX,
                         mathY = evaluatedY.toFloat(),
-                        label = if (isRoot) "Root" else "Point",
+                        label = if (isRoot) (if (isHindi) "शून्यक" else "Root") else (if (isHindi) "बिंदु" else "Point"),
                         isRoot = isRoot
                     )
                 } else {
@@ -130,7 +131,7 @@ fun FloatingGraphEngine(
                 FilterChip(
                     selected = !is3DMode,
                     onClick = { is3DMode = false },
-                    label = { Text("2D Graph", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    label = { Text(if (isHindi) "2D ग्राफ़" else "2D Graph", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF1F6FEB),
                         selectedLabelColor = Color.White,
@@ -143,7 +144,7 @@ fun FloatingGraphEngine(
                 FilterChip(
                     selected = is3DMode,
                     onClick = { is3DMode = true },
-                    label = { Text("3D Surface", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    label = { Text(if (isHindi) "3D सतह" else "3D Surface", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF8957E5),
                         selectedLabelColor = Color.White,
@@ -660,7 +661,8 @@ fun FloatingGraphEngine(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = "3D Drag to Rotate • Pitch: ${pitch3D.toInt()}° Yaw: ${yaw3D.toInt()}°",
+                        text = if (isHindi) "3D घुमाने के लिए ड्रैग करें • पिच: ${pitch3D.toInt()}° यॉ: ${yaw3D.toInt()}°"
+                        else "3D Drag to Rotate • Pitch: ${pitch3D.toInt()}° Yaw: ${yaw3D.toInt()}°",
                         color = Color(0xFFC9D1D9),
                         fontSize = 10.sp,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
@@ -730,26 +732,5 @@ private fun evaluateMathFunction(expr: String, x: Double): Double {
         }
     } catch (_: Throwable) {
         Double.NaN
-    }
-}
-
-private fun parsePolynomialOrArithmetic(expr: String, x: Double): Double {
-    var transformed = expr.replace("x", "($x)")
-    transformed = transformed.replace("^2", ".pow(2.0)")
-    return if (transformed.contains("+")) {
-        val parts = transformed.split("+")
-        parts.sumOf { evaluateSimpleTerm(it, x) }
-    } else {
-        evaluateSimpleTerm(transformed, x)
-    }
-}
-
-private fun evaluateSimpleTerm(term: String, x: Double): Double {
-    val t = term.trim()
-    return when {
-        t == "($x)" || t == "x" -> x
-        t.endsWith("*($x)") -> t.removeSuffix("*($x)").toDoubleOrNull()?.times(x) ?: Double.NaN
-        t.toDoubleOrNull() != null -> t.toDouble()
-        else -> Double.NaN
     }
 }

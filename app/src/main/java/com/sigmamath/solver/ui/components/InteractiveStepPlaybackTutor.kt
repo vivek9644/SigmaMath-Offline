@@ -17,12 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sigmamath.solver.core.util.AppHaptics
 import com.sigmamath.solver.data.model.SolutionStep
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -44,7 +42,6 @@ fun InteractiveStepPlaybackTutor(
     onSpeakStep: (stepSpeech: String, onFinished: () -> Unit) -> Boolean = { _, _ -> false },
     onStopAudio: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     if (steps.isEmpty()) return
 
     var isPlaybackMode by remember { mutableStateOf(true) }
@@ -138,7 +135,6 @@ fun InteractiveStepPlaybackTutor(
             FilledTonalIconToggleButton(
                 checked = isPlaybackMode,
                 onCheckedChange = {
-                    AppHaptics.tick(context)
                     isPlaybackMode = it
                     if (!it) {
                         isAutoPlaying = false
@@ -201,7 +197,6 @@ fun InteractiveStepPlaybackTutor(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
-                                    AppHaptics.tick(context)
                                     if (safeStepIndex > 0) {
                                         onStopAudio()
                                         currentStepIndex = safeStepIndex - 1
@@ -215,7 +210,6 @@ fun InteractiveStepPlaybackTutor(
 
                             FilledIconButton(
                                 onClick = {
-                                    AppHaptics.click(context)
                                     val nextPlaying = !isAutoPlaying
                                     isAutoPlaying = nextPlaying
                                     if (!nextPlaying) {
@@ -236,7 +230,6 @@ fun InteractiveStepPlaybackTutor(
 
                             IconButton(
                                 onClick = {
-                                    AppHaptics.tick(context)
                                     if (safeStepIndex < steps.lastIndex) {
                                         onStopAudio()
                                         currentStepIndex = safeStepIndex + 1

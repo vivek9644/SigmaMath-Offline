@@ -140,7 +140,7 @@ fun SettingsScreen(
                     .padding(horizontal = horizontalPadding, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 1. AI Language Card (AI भाषा)
+                // 1. Solution Language Card (समाधान भाषा)
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -174,7 +174,7 @@ fun SettingsScreen(
                         )
 
                         Spacer(modifier = Modifier.height(6.dp))
-                        val currentAiLang = userPrefs.solutionLanguage.ifBlank { "auto" }
+                        val currentSolutionLang = userPrefs.solutionLanguage.ifBlank { "auto" }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -186,8 +186,8 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                                border = if (currentAiLang == "auto") BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                colors = if (currentAiLang == "auto") ButtonDefaults.outlinedButtonColors(
+                                border = if (currentSolutionLang == "auto") BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                colors = if (currentSolutionLang == "auto") ButtonDefaults.outlinedButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                                     contentColor = MaterialTheme.colorScheme.primary
                                 ) else ButtonDefaults.outlinedButtonColors(
@@ -201,7 +201,7 @@ fun SettingsScreen(
                                     Text(
                                         text = if (isHindi) "ऑटो" else "Auto",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (currentAiLang == "auto") FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (currentSolutionLang == "auto") FontWeight.Bold else FontWeight.Normal
                                     )
                                 }
                             }
@@ -212,8 +212,8 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                                border = if (currentAiLang == "hi") BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                colors = if (currentAiLang == "hi") ButtonDefaults.outlinedButtonColors(
+                                border = if (currentSolutionLang == "hi") BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                colors = if (currentSolutionLang == "hi") ButtonDefaults.outlinedButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                                     contentColor = MaterialTheme.colorScheme.primary
                                 ) else ButtonDefaults.outlinedButtonColors(
@@ -227,7 +227,7 @@ fun SettingsScreen(
                                     Text(
                                         text = "हिंदी",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (currentAiLang == "hi") FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (currentSolutionLang == "hi") FontWeight.Bold else FontWeight.Normal
                                     )
                                 }
                             }
@@ -238,8 +238,8 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                                border = if (currentAiLang == "en") BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                colors = if (currentAiLang == "en") ButtonDefaults.outlinedButtonColors(
+                                border = if (currentSolutionLang == "en") BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                colors = if (currentSolutionLang == "en") ButtonDefaults.outlinedButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                                     contentColor = MaterialTheme.colorScheme.primary
                                 ) else ButtonDefaults.outlinedButtonColors(
@@ -253,7 +253,7 @@ fun SettingsScreen(
                                     Text(
                                         text = "English",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (currentAiLang == "en") FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (currentSolutionLang == "en") FontWeight.Bold else FontWeight.Normal
                                     )
                                 }
                             }
@@ -445,9 +445,9 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (isHindi)
-                                        "एयरप्लेन मोड संगत • ऑन-डिवाइस ML Kit OCR • शून्य नेटवर्क अनुमति (Zero Network Permissions)"
+                                        "ऑफ़लाइन सिंबॉलिक इंजन • ऑन-डिवाइस ML Kit OCR • शून्य विज्ञापन/ट्रैकिंग"
                                     else
-                                        "Airplane Mode Compatible • On-Device ML Kit OCR • Zero Network Permissions",
+                                        "Offline-First Symbolic Engine • On-Device ML Kit OCR • Zero Ads or Tracking",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -502,9 +502,9 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = if (isHindi)
-                                            "गोपनीयता घोषणा: SigmaMath 100% ऑफ़लाइन शैक्षणिक ऐप है। इस ऐप में इंटरनेट की कोई अनुमति नहीं है और आपका कोई भी डेटा डिवाइस से बाहर नहीं जाता।"
+                                            "गोपनीयता घोषणा: SigmaMath ऑफ़लाइन-फ़र्स्ट शैक्षणिक ऐप है। सभी प्रश्न व स्कैन डिवाइस पर ही हल होते हैं; नेटवर्क अनुमति का उपयोग केवल आवश्यक सर्विस/मॉड्यूल अपडेट के लिए होता है और कोई व्यक्तिगत डेटा बाहर नहीं भेजा जाता।"
                                         else
-                                            "Privacy Guarantee: SigmaMath is a 100% offline educational math tool with no internet permissions. Zero queries or images ever leave your device.",
+                                            "Privacy Guarantee: SigmaMath is an offline-first educational math tool. All solving and scans run locally; network access is permitted solely for service/module updates with zero personal data collection.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         lineHeight = 18.sp
@@ -733,12 +733,12 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = if (isHindi)
-                                "• शून्य इंटरनेट उपयोग: SigmaMath Offline में INTERNET या नेटवर्क अनुमति नहीं है।\n\n" +
+                                "• ऑफ़लाइन समाधान व अपडेट अनुमति: सभी गणितीय हल और OCR डिवाइस पर ही चलते हैं। इंटरनेट अनुमति केवल आवश्यक सिस्टम/मॉड्यूल अपडेट या नेटवर्क-लिंक्ड सेवाओं के लिए दी गई है — आपका कोई डेटा बाहर नहीं भेजा जाता।\n\n" +
                                 "• लोकल-फ़र्स्ट डेटाबेस: सभी इतिहास और समाधान केवल आपके डिवाइस में Room SQLite में रहते हैं जिन्हें आप कभी भी 'Clear All' कर सकते हैं।\n\n" +
                                 "• सुरक्षित स्मार्ट लेंस: बैंकिंग व वित्तीय ऐप्स में फ़्लोटिंग लेंस स्वतः छिप जाता है।\n\n" +
                                 "• कोई विज्ञापन ट्रैकिंग नहीं: हम किसी भी प्रकार का एनालिटिक्स, विज्ञापन SDK या डेटा संग्रह उपयोग नहीं करते।"
                             else
-                                "• Zero Internet Access: SigmaMath Offline declares no INTERNET or network permissions.\n\n" +
+                                "• Offline-First & Service Updates: All math solving and OCR run locally on your device. Internet access is permitted solely for system/module updates or network-linked service components—never to upload your equations or scans.\n\n" +
                                 "• Local-First Storage: All solution history resides exclusively in your on-device Room SQLite database with one-click erasure.\n\n" +
                                 "• Safe Smart Lens: Floating lens automatically shields financial & banking apps.\n\n" +
                                 "• No Ad Tracking: Zero analytics, tracking SDKs, or external data sharing.",

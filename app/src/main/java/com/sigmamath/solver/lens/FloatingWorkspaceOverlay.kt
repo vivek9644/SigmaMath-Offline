@@ -94,11 +94,11 @@ import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.model.MathSolution
 import com.sigmamath.solver.data.repository.FormulaRepository
 
-enum class MiniOsTab(val title: String) {
-    SOLVER("Solver"),
-    GRAPH("2D Graph"),
-    SCRATCHPAD("Rough Pad"),
-    CHEATSHEET("Formulas & History")
+enum class MiniOsTab(val titleEn: String, val titleHi: String) {
+    SOLVER("Solver", "सॉल्वर"),
+    GRAPH("2D Graph", "2D ग्राफ़"),
+    SCRATCHPAD("Rough Pad", "रफ़ पैड"),
+    CHEATSHEET("Formulas", "सूत्र/इतिहास")
 }
 
 /**
@@ -119,6 +119,8 @@ fun FloatingWorkspaceOverlay(
     onClose: () -> Unit,
     onOpacityChange: (Float) -> Unit,
     onResizeDelta: (Float, Float) -> Unit,
+    isHindi: Boolean = false,
+    onPinChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -183,7 +185,7 @@ fun FloatingWorkspaceOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Brand & 0ms status
+                // Brand & offline active status
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -193,7 +195,7 @@ fun FloatingWorkspaceOverlay(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "SigmaMath Mini-OS",
+                        text = if (isHindi) "SigmaMath मिनी-OS" else "SigmaMath Mini-OS",
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -209,7 +211,7 @@ fun FloatingWorkspaceOverlay(
                     ) {
                         Icon(
                             Icons.Default.Opacity,
-                            contentDescription = "Transparency",
+                            contentDescription = if (isHindi) "पारदर्शिता" else "Transparency",
                             tint = if (showOpacitySlider) Color(0xFF58A6FF) else Color(0xFF8B949E),
                             modifier = Modifier.size(17.dp)
                         )
@@ -222,10 +224,9 @@ fun FloatingWorkspaceOverlay(
                                 voiceRecognizer.stopListening()
                             } else {
                                 if (!voiceRecognizer.hasAudioPermission()) {
-                                    val isHi = runCatching { com.sigmamath.solver.data.local.PreferencesManager(context).language.value == "hi" }.getOrDefault(false)
                                     Toast.makeText(
                                         context,
-                                        if (isHi) "वॉइस इनपुट के लिए माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission required for voice input",
+                                        if (isHindi) "वॉइस इनपुट के लिए माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission required for voice input",
                                         Toast.LENGTH_LONG
                                     ).show()
                                     try {
@@ -236,7 +237,7 @@ fun FloatingWorkspaceOverlay(
                                         context.startActivity(intent)
                                     } catch (_: Exception) {}
                                 } else {
-                                    voiceRecognizer.startListening()
+                                    voiceRecognizer.startListening(isHindi = isHindi)
                                 }
                             }
                         },
@@ -249,29 +250,40 @@ fun FloatingWorkspaceOverlay(
                     ) {
                         Icon(
                             if (isVoiceActive) Icons.Default.MicOff else Icons.Default.Mic,
-                            contentDescription = "Voice Assistant",
+                            contentDescription = if (isHindi) "वॉइस इनपुट" else "Voice Assistant",
                             tint = if (isVoiceActive) Color.White else Color(0xFF8B949E),
                             modifier = Modifier.size(17.dp)
                         )
                     }
 
-                    // Pin toggle
+                    // Pin toggle (keeps floating workspace open on outside taps)
                     IconButton(
                         onClick = {
                             isPinned = !isPinned
-                            Toast.makeText(context, if (isPinned) "Window Pinned" else "Unpinned", Toast.LENGTH_SHORT).show()
+                            onPinChange(isPinned)
+                            Toast.makeText(
+                                context,
+                                if (isPinned) {
+                                    if (isHindi) "विंडो पिन की गई (बाहर टैप करने पर बंद नहीं होगी)"
+                                    else "Window pinned (stays open on outside tap)"
+                                } else {
+                                    if (isHindi) "पिन हटाया गया"
+                                    else "Window unpinned"
+                                },
+                                Toast.LENGTH_SHORT
+                            ).show()
                         },
                         modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             Icons.Default.PushPin,
-                            contentDescription = "Pin",
+                            contentDescription = if (isHindi) "पिन करें" else "Pin",
                             tint = if (isPinned) Color(0xFFF0883E) else Color(0xFF8B949E),
                             modifier = Modifier.size(17.dp)
                         )
                     }
 
-                    // Minimize
+                    // Minimize back to compact quick menu
                     IconButton(
                         onClick = onMinimize,
                         modifier = Modifier.size(30.dp)
@@ -288,7 +300,12 @@ fun FloatingWorkspaceOverlay(
                         onClick = onClose,
                         modifier = Modifier.size(30.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFFFF7B72), modifier = Modifier.size(17.dp))
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isHindi) "बंद करें" else "Close",
+                            tint = Color(0xFFFF7B72),
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
                 }
             }
@@ -302,7 +319,7 @@ fun FloatingWorkspaceOverlay(
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Opacity:", color = Color(0xFFC9D1D9), fontSize = 11.sp)
+                    Text(if (isHindi) "पारदर्शिता:" else "Opacity:", color = Color(0xFFC9D1D9), fontSize = 11.sp)
                     Spacer(Modifier.width(8.dp))
                     Slider(
                         value = opacity,
@@ -335,7 +352,11 @@ fun FloatingWorkspaceOverlay(
                     Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color.White))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (voiceState is VoiceState.Starting) "Starting microphone..." else "Listening... Speak your math question in Hindi or English",
+                        text = if (voiceState is VoiceState.Starting) {
+                            if (isHindi) "माइक्रोफ़ोन चालू हो रहा है..." else "Starting microphone..."
+                        } else {
+                            if (isHindi) "सुन रहा हूँ... हिंदी या अंग्रेज़ी में गणित का सवाल बोलें" else "Listening... Speak your math question in Hindi or English"
+                        },
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -364,8 +385,10 @@ fun FloatingWorkspaceOverlay(
                         onClick = { selectedTabIndex = index },
                         text = {
                             Text(
-                                text = tab.title,
+                                text = if (isHindi) tab.titleHi else tab.titleEn,
                                 fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (selectedTabIndex == index) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selectedTabIndex == index) Color(0xFF58A6FF) else Color(0xFF8B949E)
                             )
@@ -393,14 +416,13 @@ fun FloatingWorkspaceOverlay(
                             errorMessage = errorMessage,
                             audioTutorEngine = audioTutorEngine,
                             isTtsSpeaking = isTtsSpeaking,
-                            onSwitchToGraph = {
-                                selectedTabIndex = MiniOsTab.GRAPH.ordinal
-                            }
+                            isHindi = isHindi
                         )
                     }
                     MiniOsTab.GRAPH -> {
                         FloatingGraphEngine(
                             initialFunction = currentSolution?.problem ?: inputQuery.ifBlank { "x^2 - 4" },
+                            isHindi = isHindi,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -411,12 +433,14 @@ fun FloatingWorkspaceOverlay(
                                 onSolveEquation(drawnEq)
                                 selectedTabIndex = MiniOsTab.SOLVER.ordinal
                             },
+                            isHindi = isHindi,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                     MiniOsTab.CHEATSHEET -> {
                         CheatSheetAndHistoryTab(
                             recentProblems = recentProblems,
+                            isHindi = isHindi,
                             onSelectEquation = { eq ->
                                 inputQuery = eq
                                 onSolveEquation(eq)
@@ -456,7 +480,7 @@ fun FloatingWorkspaceOverlay(
 }
 
 /**
- * Tab 1: Solver Workspace with equation bar, Step-by-Step cards, TTS Audio Tutor, LaTeX copy and Quick Share.
+ * Tab 1: Solver Workspace with equation bar, Step-by-Step cards, TTS Audio Tutor, copy and Quick Share.
  */
 @Composable
 private fun SolverTabContent(
@@ -468,7 +492,7 @@ private fun SolverTabContent(
     errorMessage: String?,
     audioTutorEngine: AudioTutorEngine,
     isTtsSpeaking: Boolean,
-    onSwitchToGraph: () -> Unit
+    isHindi: Boolean
 ) {
     val context = LocalContext.current
 
@@ -485,7 +509,13 @@ private fun SolverTabContent(
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Enter or paste equation...", color = Color(0xFF8B949E), fontSize = 12.sp) },
+                placeholder = {
+                    Text(
+                        if (isHindi) "समीकरण लिखें या पेस्ट करें..." else "Enter or paste equation...",
+                        color = Color(0xFF8B949E),
+                        fontSize = 12.sp
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 textStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold),
@@ -507,7 +537,7 @@ private fun SolverTabContent(
                 if (isLoading) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Default.Calculate, contentDescription = "Solve", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Calculate, contentDescription = if (isHindi) "हल करें" else "Solve", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -555,7 +585,7 @@ private fun SolverTabContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = solution.category.ifBlank { "Solution" }.uppercase(),
+                                    text = solution.category.ifBlank { if (isHindi) "समाधान" else "Solution" }.uppercase(),
                                     color = Color(0xFF58A6FF),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
@@ -575,7 +605,7 @@ private fun SolverTabContent(
                                     ) {
                                         Icon(
                                             if (isTtsSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
-                                            contentDescription = "Audio Tutor",
+                                            contentDescription = if (isHindi) "ऑडियो ट्यूटर" else "Audio Tutor",
                                             tint = if (isTtsSpeaking) Color(0xFFFF4081) else Color(0xFF2EA043),
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -587,11 +617,11 @@ private fun SolverTabContent(
                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             val clip = ClipData.newPlainText("Math Solution", "${solution.problem} = ${solution.finalAnswer}\n\nFormula: ${solution.formulaUsed ?: solution.finalAnswer}")
                                             clipboard.setPrimaryClip(clip)
-                                            Toast.makeText(context, "Copied to clipboard!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, if (isHindi) "क्लिपबोर्ड में कॉपी किया गया!" else "Copied to clipboard!", Toast.LENGTH_SHORT).show()
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF8B949E), modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.ContentCopy, contentDescription = if (isHindi) "कॉपी" else "Copy", tint = Color(0xFF8B949E), modifier = Modifier.size(16.dp))
                                     }
 
                                     // Quick Share
@@ -600,14 +630,14 @@ private fun SolverTabContent(
                                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
                                                 putExtra(Intent.EXTRA_SUBJECT, "SigmaMath Solution")
-                                                putExtra(Intent.EXTRA_TEXT, "Problem: ${solution.problem}\nAnswer: ${solution.finalAnswer}\nSolved via SigmaMath Floating Mini-OS")
+                                                putExtra(Intent.EXTRA_TEXT, "${if (isHindi) "सवाल" else "Problem"}: ${solution.problem}\n${if (isHindi) "उत्तर" else "Answer"}: ${solution.finalAnswer}\nSolved via SigmaMath Offline")
                                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             }
-                                            context.startActivity(Intent.createChooser(shareIntent, "Share Math Solution").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                                            context.startActivity(Intent.createChooser(shareIntent, if (isHindi) "समाधान साझा करें" else "Share Math Solution").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.Share, contentDescription = "Share", tint = Color(0xFF8B949E), modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Share, contentDescription = if (isHindi) "साझा करें" else "Share", tint = Color(0xFF8B949E), modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -624,7 +654,7 @@ private fun SolverTabContent(
                             Spacer(Modifier.height(4.dp))
 
                             Text(
-                                text = "Answer: ${solution.finalAnswer}",
+                                text = "${if (isHindi) "उत्तर" else "Answer"}: ${solution.finalAnswer}",
                                 color = Color(0xFF7EE787),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
@@ -643,7 +673,7 @@ private fun SolverTabContent(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = "Step ${step.stepNumber}: ${step.title}",
+                                text = "${if (isHindi) "चरण" else "Step"} ${step.stepNumber}: ${step.title}",
                                 color = Color(0xFF79C0FF),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -676,9 +706,19 @@ private fun SolverTabContent(
                     ) {
                         Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFF388BFD), modifier = Modifier.size(36.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text("SigmaMath Offline Solver", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (isHindi) "SigmaMath ऑफ़लाइन सॉल्वर" else "SigmaMath Offline Solver",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         Spacer(Modifier.height(4.dp))
-                        Text("Scan screen, write in rough pad, speak or enter equation above.", color = Color(0xFF8B949E), fontSize = 11.sp)
+                        Text(
+                            if (isHindi) "स्क्रीन स्कैन करें, रफ़ पैड पर लिखें, बोलें या ऊपर समीकरण दर्ज करें।"
+                            else "Scan screen, write in rough pad, speak or enter equation above.",
+                            color = Color(0xFF8B949E),
+                            fontSize = 11.sp
+                        )
                     }
                 }
             }
@@ -687,11 +727,12 @@ private fun SolverTabContent(
 }
 
 /**
- * Tab 4: Formula Cheat-Sheet (1000+ categorized formulas) & Quick 50-Item History Recall.
+ * Tab 4: Formula Cheat-Sheet & Quick History Recall.
  */
 @Composable
 private fun CheatSheetAndHistoryTab(
     recentProblems: List<ProblemEntity>,
+    isHindi: Boolean,
     onSelectEquation: (String) -> Unit
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0: History, 1: Formulas
@@ -716,7 +757,12 @@ private fun CheatSheetAndHistoryTab(
                     .clickable { subTab = 0 }
                     .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
-                Text("Recent History (${recentProblems.size})", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (isHindi) "हाल का इतिहास (${recentProblems.size})" else "Recent History (${recentProblems.size})",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
 
             Spacer(Modifier.width(8.dp))
@@ -728,7 +774,12 @@ private fun CheatSheetAndHistoryTab(
                     .clickable { subTab = 1 }
                     .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
-                Text("Formula Cheat-Sheet", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (isHindi) "सूत्र निर्देशिका" else "Formula Cheat-Sheet",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
 
@@ -736,7 +787,11 @@ private fun CheatSheetAndHistoryTab(
             // History list
             if (recentProblems.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No recent calculations yet", color = Color(0xFF8B949E), fontSize = 12.sp)
+                    Text(
+                        if (isHindi) "अभी कोई हालिया गणना नहीं है" else "No recent calculations yet",
+                        color = Color(0xFF8B949E),
+                        fontSize = 12.sp
+                    )
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -760,7 +815,7 @@ private fun CheatSheetAndHistoryTab(
                                     Text(item.equation, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Text("= ${item.finalAnswer}", color = Color(0xFF7EE787), fontSize = 11.sp)
                                 }
-                                Text("Insert ➔", color = Color(0xFF58A6FF), fontSize = 11.sp)
+                                Text(if (isHindi) "डालें ➔" else "Insert ➔", color = Color(0xFF58A6FF), fontSize = 11.sp)
                             }
                         }
                     }
@@ -771,7 +826,13 @@ private fun CheatSheetAndHistoryTab(
             OutlinedTextField(
                 value = formulaSearch,
                 onValueChange = { formulaSearch = it },
-                placeholder = { Text("Search algebra, calculus, trig formulas...", color = Color(0xFF8B949E), fontSize = 11.sp) },
+                placeholder = {
+                    Text(
+                        if (isHindi) "बीजगणित, कलन, त्रिकोणमिति सूत्र खोजें..." else "Search algebra, calculus, trig formulas...",
+                        color = Color(0xFF8B949E),
+                        fontSize = 11.sp
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = TextStyle(color = Color.White, fontSize = 12.sp),

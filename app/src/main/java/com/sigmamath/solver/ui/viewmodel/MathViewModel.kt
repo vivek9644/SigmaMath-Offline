@@ -372,11 +372,6 @@ open class MathViewModel(
         }
     }
 
-    fun setHapticsEnabled(enabled: Boolean) {
-        val updated = _userPreferences.value.copy(isHapticEnabled = enabled)
-        updatePreferences(updated)
-    }
-
     val audioTutorEngine by lazy { AudioTutorEngine(getApplication()) }
     val audioTutorState: StateFlow<AudioTutorState> by lazy { audioTutorEngine.state }
 
@@ -438,11 +433,6 @@ open class MathViewModel(
         try {
             audioTutorEngine.shutdown()
         } catch (_: Exception) {}
-    }
-
-    fun setHapticStrength(strength: String) {
-        val updated = _userPreferences.value.copy(hapticStrength = strength)
-        updatePreferences(updated)
     }
 
     fun setLanguage(lang: String) {

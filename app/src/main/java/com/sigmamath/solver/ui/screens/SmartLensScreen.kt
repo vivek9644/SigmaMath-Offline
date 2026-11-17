@@ -244,9 +244,9 @@ fun SmartLensScreen(
                 text = {
                     Text(
                         text = if (isHindi)
-                            "• SigmaMath 100% ऑफ़लाइन कार्य करता है और इसमें कोई इंटरनेट अनुमति नहीं है।\n• स्मार्ट लेंस स्क्रीन से पढ़ा गया टेक्स्ट केवल डिवाइस की RAM में प्रोसेस होता है।\n• कोई भी स्क्रीनशॉट, समीकरण या डेटा किसी सर्वर पर नहीं भेजा जाता।"
+                            "• SigmaMath के सभी गणितीय समाधान और स्मार्ट लेंस OCR आपके डिवाइस की RAM में ऑफ़लाइन प्रोसेस होते हैं।\n• नेटवर्क अनुमति केवल आवश्यक सिस्टम/मॉड्यूल अपडेट के लिए है — कोई भी स्क्रीनशॉट, समीकरण या व्यक्तिगत डेटा बाहर नहीं भेजा जाता।\n• बैंकिंग व पेमेंट ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
                         else
-                            "• SigmaMath operates 100% offline with zero internet permissions.\n• Text scanned by Smart Lens is processed strictly in local RAM on your device.\n• No screenshots, equations, or personal data ever leave your device.",
+                            "• SigmaMath processes all math solving and Smart Lens OCR locally in your device RAM.\n• Network permission is allowed solely for system/module updates — no screenshots, equations, or personal data ever leave your device.\n• Smart Lens automatically shields banking and payment apps.",
                         style = MaterialTheme.typography.bodySmall,
                         lineHeight = 19.sp
                     )

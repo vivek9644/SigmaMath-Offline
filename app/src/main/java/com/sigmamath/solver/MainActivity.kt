@@ -235,9 +235,9 @@ fun SigmaMathApp(
                 text = {
                     Text(
                         text = if (isHindi)
-                            "• शून्य इंटरनेट उपयोग: ऐप में इंटरनेट अनुमति नहीं है और कोई डेटा बाहर नहीं भेजा जाता।\n• स्थानीय इतिहास: आपके हल केवल आपके फ़ोन में Room SQLite में रहते हैं।\n• सुरक्षित स्मार्ट लेंस: बैंकिंग व पेमेंट ऐप्स में लेंस स्वतः छिप जाता है।"
+                            "• ऑन-डिवाइस समाधान: सभी गणितीय गणनाएँ और OCR आपके फ़ोन पर ही होते हैं; कोई व्यक्तिगत डेटा सर्वर पर नहीं भेजा जाता।\n• नेटवर्क व अपडेट अनुमति: इंटरनेट अनुमति का उपयोग केवल आवश्यक सर्विस/मॉड्यूल अपडेट या नेटवर्क-लिंक्ड सिस्टम सेवाओं के लिए होता है।\n• स्थानीय इतिहास व सुरक्षा: आपके हल केवल Room SQLite में रहते हैं और बैंकिंग ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
                         else
-                            "• Zero Network Dependency: This app has no internet permission and transmits zero data.\n• Local-First Storage: Your solved history stays strictly in your on-device Room SQLite database.\n• Safe Smart Lens: Floating lens automatically shields financial & banking apps.",
+                            "• On-Device Solving: All math computation and OCR run locally on your device with zero personal data collection.\n• Network & Update Access: Internet permission is permitted solely for system/module updates or network-linked service components—never for tracking or ads.\n• Local History & Safety: Solved history stays in Room SQLite, and Smart Lens automatically shields banking & payment apps.",
                         style = MaterialTheme.typography.bodySmall,
                         lineHeight = 19.sp
                     )
@@ -307,11 +307,11 @@ fun SigmaMathApp(
                             )
                             Text(
                                 text = if (isHindi)
-                                    "• शून्य इंटरनेट डेटा: कोई भी समीकरण या फोटो किसी सर्वर पर नहीं भेजा जाता।\n" +
+                                    "• ऑन-डिवाइस गोपनीयता: कोई भी समीकरण, फ़ोटो या व्यक्तिगत डेटा हमारे सर्वर पर नहीं भेजा जाता (नेटवर्क अनुमति केवल सर्विस अपडेट हेतु)।\n" +
                                     "• स्थानीय भंडारण: समाधान का इतिहास केवल आपके फ़ोन में रहता है।\n" +
                                     "• सुरक्षित लेंस: बैंकिंग व वित्तीय ऐप्स में कैमरा/लेंस स्वतः छिप जाता है।"
                                 else
-                                    "• Zero Network Traffic: No equations, photos, or text ever leave your device.\n" +
+                                    "• On-Device Privacy: Equations, photos, or personal data are never uploaded (network access is permitted solely for module/service updates).\n" +
                                     "• Local-First: Solution history stays strictly on your local device.\n" +
                                     "• Safe Lens: Financial & banking apps are automatically shielded.",
                                 style = MaterialTheme.typography.bodySmall,

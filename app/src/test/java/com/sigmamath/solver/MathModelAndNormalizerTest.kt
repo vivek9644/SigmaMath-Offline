@@ -117,4 +117,49 @@ class MathModelAndNormalizerTest {
         assertTrue("Must not contain $ in Hindi line", !parsedHindi.text.contains("$"))
         assertEquals("विधि 1: दोनों पक्षों से 7 घटाएं ताकि 2x = 14 मिले", parsedHindi.text)
     }
+
+    @Test
+    fun testOfflineContextAnalyzerClassification() {
+        val mathCtx = com.sigmamath.solver.lens.ContextAnalyzer.analyze("2x + 5 = 15")
+        assertEquals(com.sigmamath.solver.lens.ContextType.MATH_EQUATION, mathCtx.contextType)
+        assertTrue(mathCtx.isMath)
+
+        val snippetCtx = com.sigmamath.solver.lens.ContextAnalyzer.analyze("Read chapter 3 notes")
+        assertEquals(com.sigmamath.solver.lens.ContextType.TEXT_SNIPPET, snippetCtx.contextType)
+        assertEquals(com.sigmamath.solver.lens.SigmaActionId.AREA_SNIP, snippetCtx.suggestedActions.first().id)
+
+        val emptyCtx = com.sigmamath.solver.lens.ContextAnalyzer.analyze("   ")
+        assertEquals(com.sigmamath.solver.lens.ContextType.GENERAL_EMPTY, emptyCtx.contextType)
+    }
+
+    @Test
+    fun testPracticeProblemGeneratorMatchesProblemTypes() {
+        val linear = com.sigmamath.solver.data.engine.PracticeProblemGenerator.generateSimilar(
+            originalProblem = "2x + 5 = 15",
+            category = "Algebra",
+            isHindi = false
+        )
+        assertTrue("Linear problem must stay linear, not quadratic", !linear.problemText.contains("x²") && linear.problemText.contains("="))
+
+        val pct = com.sigmamath.solver.data.engine.PracticeProblemGenerator.generateSimilar(
+            originalProblem = "25% of 800",
+            category = "Arithmetic",
+            isHindi = true
+        )
+        assertTrue("Percentage problem must contain %", pct.problemText.contains("%"))
+
+        val frac = com.sigmamath.solver.data.engine.PracticeProblemGenerator.generateSimilar(
+            originalProblem = "3/4 + 1/2",
+            category = "Fractions",
+            isHindi = false
+        )
+        assertTrue("Fraction problem must contain /", frac.problemText.contains("/"))
+
+        val root = com.sigmamath.solver.data.engine.PracticeProblemGenerator.generateSimilar(
+            originalProblem = "sqrt(144)",
+            category = "Arithmetic",
+            isHindi = false
+        )
+        assertTrue("Root problem must contain sqrt", root.problemText.contains("sqrt"))
+    }
 }

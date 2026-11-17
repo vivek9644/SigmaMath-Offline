@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.sigmamath.solver.core.util.AppHaptics
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
 import com.sigmamath.solver.data.model.SolverUiState
 import com.sigmamath.solver.ui.components.MathKeypad
@@ -124,7 +123,7 @@ fun SolverScreen(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            voiceRecognizer.startListening()
+            voiceRecognizer.startListening(isHindi = isHindi)
         } else {
             Toast.makeText(
                 context,
@@ -299,11 +298,9 @@ fun SolverScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     } else if (detectedText.isNotBlank()) {
-                        AppHaptics.success(context)
                         viewModel.setEquation(detectedText)
                         viewModel.solveMath(detectedText)
                     } else {
-                        AppHaptics.error(context)
                         Toast.makeText(
                             context,
                             if (isHindi) "फोटो में गणित का समीकरण स्पष्ट नहीं पढ़ा जा सका। कृपया साफ फोटो चुनें या टाइप करें।" else "Could not clearly read equation from photo. Please choose a clearer photo or type it.",
@@ -311,7 +308,6 @@ fun SolverScreen(
                         ).show()
                     }
                 } catch (e: Exception) {
-                    AppHaptics.error(context)
                     Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -322,15 +318,6 @@ fun SolverScreen(
     LaunchedEffect(showKeypad) {
         if (showKeypad) {
             keyboardController?.hide()
-        }
-    }
-
-    // Haptic feedback for completion states
-    LaunchedEffect(uiState) {
-        when (uiState) {
-            is SolverUiState.Solved -> AppHaptics.success(context)
-            is SolverUiState.Error -> AppHaptics.error(context)
-            else -> Unit
         }
     }
 
@@ -434,7 +421,6 @@ fun SolverScreen(
                             modifier = Modifier
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
                                 .clickable {
-                                    AppHaptics.click(context)
                                     activeSubScreen = SolverSubScreen.LIBRARY
                                 }
                                 .testTag("top_library_button")
@@ -510,7 +496,6 @@ fun SolverScreen(
                     ) {
                         AssistChip(
                             onClick = {
-                                AppHaptics.click(context)
                                 activeSubScreen = SolverSubScreen.LIBRARY
                             },
                             leadingIcon = {
@@ -541,7 +526,6 @@ fun SolverScreen(
                         quickPills.forEach { pill ->
                             SuggestionChip(
                                 onClick = {
-                                    AppHaptics.tick(context)
                                     viewModel.setEquation(pill)
                                     viewModel.solve()
                                 },
@@ -586,7 +570,6 @@ fun SolverScreen(
                                 )
                                 IconButton(
                                     onClick = {
-                                        AppHaptics.click(context)
                                         showKeypad = !showKeypad
                                     },
                                     modifier = Modifier.size(28.dp).testTag("toggle_keypad_btn")
@@ -621,12 +604,11 @@ fun SolverScreen(
                                             voiceState is com.sigmamath.solver.lens.VoiceState.Starting
                                         IconButton(
                                             onClick = {
-                                                AppHaptics.tick(context)
                                                 if (isVoiceActive) {
                                                     voiceRecognizer.stopListening()
                                                 } else {
                                                     if (FloatingVoiceRecognizer.hasAudioPermission(context)) {
-                                                        voiceRecognizer.startListening()
+                                                        voiceRecognizer.startListening(isHindi = isHindi)
                                                     } else {
                                                         audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                                     }
@@ -644,7 +626,6 @@ fun SolverScreen(
                                         if (textFieldValue.text.isNotBlank()) {
                                             IconButton(
                                                 onClick = {
-                                                    AppHaptics.tick(context)
                                                     textFieldValue = TextFieldValue("", TextRange.Zero)
                                                     viewModel.onClearInput()
                                                 },
@@ -693,7 +674,6 @@ fun SolverScreen(
                             ) {
                                 FilledTonalButton(
                                     onClick = {
-                                        AppHaptics.click(context)
                                         activeSubScreen = SolverSubScreen.CAMERA_SCAN
                                     },
                                     modifier = Modifier
@@ -722,7 +702,6 @@ fun SolverScreen(
 
                                 FilledTonalButton(
                                     onClick = {
-                                        AppHaptics.click(context)
                                         galleryLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )

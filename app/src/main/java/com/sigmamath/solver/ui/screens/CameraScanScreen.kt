@@ -69,7 +69,6 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.sigmamath.solver.R
-import com.sigmamath.solver.core.util.AppHaptics
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
 import com.sigmamath.solver.ui.theme.DimensConstants
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
@@ -242,10 +241,8 @@ fun CameraScanScreen(
                             if (isDisposed.get()) return@post
                             scanState = CameraScanState.LiveScanning
                             if (cleanText.isNotBlank()) {
-                                AppHaptics.success(context)
                                 onSolveEquation(cleanText)
                             } else {
-                                AppHaptics.error(context)
                                 Toast.makeText(
                                     context,
                                     if (isHindi) "फोटो में गणित का समीकरण स्पष्ट नहीं पढ़ा जा सका। कृपया साफ फोटो चुनें या टाइप करें।" else "Could not clearly read equation from photo. Please try a clearer image or type it.",
@@ -257,7 +254,6 @@ fun CameraScanScreen(
                         mainHandler.post {
                             if (isDisposed.get()) return@post
                             scanState = CameraScanState.LiveScanning
-                            AppHaptics.error(context)
                             Toast.makeText(
                                 context,
                                 if (isHindi) "गैलरी से फ़ोटो लोड नहीं हो सकी" else "Could not load image from gallery",
@@ -269,7 +265,6 @@ fun CameraScanScreen(
                     mainHandler.post {
                         if (isDisposed.get()) return@post
                         scanState = CameraScanState.LiveScanning
-                        AppHaptics.error(context)
                         Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 } finally {
@@ -538,7 +533,6 @@ fun CameraScanScreen(
                                     }
                                     if (tappedBox != null) {
                                         selectedBoxId = tappedBox.id
-                                        AppHaptics.heavyClick(context)
                                         onSolveEquation(tappedBox.text)
                                     }
                                 }
@@ -706,7 +700,6 @@ fun CameraScanScreen(
                                     shape = RoundedCornerShape(20.dp),
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.6f),
                                     modifier = Modifier.clickable {
-                                        AppHaptics.tick(context)
                                         selectedFilter = filter
                                     }
                                 ) {
@@ -761,7 +754,6 @@ fun CameraScanScreen(
                             IconButton(
                                 onClick = {
                                     if (isProcessingImage) return@IconButton
-                                    AppHaptics.click(context)
                                     galleryLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
@@ -784,7 +776,6 @@ fun CameraScanScreen(
                                 onClick = {
                                     if (isProcessingImage) return@FloatingActionButton
                                     val captureUseCase = imageCaptureUseCase ?: return@FloatingActionButton
-                                    AppHaptics.heavyClick(context)
                                     scanState = CameraScanState.Processing(
                                         if (isHindi) "ऑफ़लाइन OCR विश्लेषण..." else "Scanning math offline..."
                                     )
@@ -807,10 +798,8 @@ fun CameraScanScreen(
                                                             if (isDisposed.get()) return@post
                                                             scanState = CameraScanState.LiveScanning
                                                             if (cleanText.isNotBlank()) {
-                                                                AppHaptics.success(context)
                                                                 onSolveEquation(cleanText)
                                                             } else {
-                                                                AppHaptics.error(context)
                                                                 Toast.makeText(
                                                                     context,
                                                                     if (isHindi) "समीकरण पढ़ा नहीं जा सका। कृपया बेहतर रोशनी में फ़ोटो लें।" else "Could not read equation clearly. Please retry in better light.",
@@ -827,7 +816,6 @@ fun CameraScanScreen(
                                                     mainHandler.post {
                                                         if (isDisposed.get()) return@post
                                                         scanState = CameraScanState.LiveScanning
-                                                        AppHaptics.error(context)
                                                     }
                                                 }
                                             }
@@ -836,7 +824,6 @@ fun CameraScanScreen(
                                                 mainHandler.post {
                                                     if (isDisposed.get()) return@post
                                                     scanState = CameraScanState.LiveScanning
-                                                    AppHaptics.error(context)
                                                     Log.e("CameraScan", "Capture failed: ${exception.message}", exception)
                                                 }
                                             }
@@ -868,7 +855,6 @@ fun CameraScanScreen(
                                 onClick = {
                                     if (isProcessingImage) return@IconButton
                                     val captureUseCase = imageCaptureUseCase ?: return@IconButton
-                                    AppHaptics.heavyClick(context)
                                     scanState = CameraScanState.Processing(context.getString(R.string.camera_processing_vision))
                                     val highContrastFilter = if (latestSelectedFilter == ScanFilterOption.ORIGINAL) {
                                         ScanFilterOption.BLACK_WHITE
@@ -893,10 +879,8 @@ fun CameraScanScreen(
                                                             if (isDisposed.get()) return@post
                                                             scanState = CameraScanState.LiveScanning
                                                             if (cleanText.isNotBlank()) {
-                                                                AppHaptics.success(context)
                                                                 onSolveEquation(cleanText)
                                                             } else {
-                                                                AppHaptics.error(context)
                                                                 Toast.makeText(
                                                                     context,
                                                                     if (isHindi) "स्पष्ट पाठ नहीं मिला, कृपया पुनः स्कैन करें।" else "No clear math text found. Please scan again.",
@@ -913,7 +897,6 @@ fun CameraScanScreen(
                                                     mainHandler.post {
                                                         if (isDisposed.get()) return@post
                                                         scanState = CameraScanState.LiveScanning
-                                                        AppHaptics.error(context)
                                                     }
                                                 }
                                             }
@@ -922,7 +905,6 @@ fun CameraScanScreen(
                                                 mainHandler.post {
                                                     if (isDisposed.get()) return@post
                                                     scanState = CameraScanState.LiveScanning
-                                                    AppHaptics.error(context)
                                                 }
                                             }
                                         }

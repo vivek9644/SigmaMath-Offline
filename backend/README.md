@@ -1,0 +1,73 @@
+# SigmaMath — Vercel Deployment & Google Play Store Guide
+
+यह `backend/` फ़ोल्डर **100% फ्री स्टैटिक वेब पोर्टल** है जिसे आप बिना किसी सर्वर खर्च के **Vercel** पर लाइव कर सकते हैं और Google Play Console में उपयोग कर सकते हैं।
+
+---
+
+## 1. Vercel पर फ्री में ऑनलाइन कैसे करें? (2 मिनट)
+
+### तरीका A — GitHub + Vercel Dashboard (सबसे आसान)
+1. इस पूरे प्रोजेक्ट को GitHub पर push करें।
+2. [vercel.com](https://vercel.com) पर लॉगिन करें → **Add New Project** चुनें।
+3. अपनी GitHub रिपॉज़िटरी सिलेक्ट करें।
+4. **Root Directory** में **`backend`** चुनें (यह बहुत ज़रूरी है)।
+5. **Framework Preset:** `Other` रहने दें (कोई build command नहीं चाहिए)।
+6. **Deploy** पर क्लिक करें — कुछ ही सेकंड में आपको लाइव HTTPS URL मिल जाएगा (जैसे `https://sigmamath-legal.vercel.app`)।
+
+### तरीका B — Vercel CLI से सीधे अपलोड
+```bash
+cd backend
+npx vercel --prod
+```
+
+---
+
+## 2. Google Play Console में कौन-से URL डालें?
+
+Vercel से मिलने वाले डोमेन (उदा. `https://your-site.vercel.app`) के साथ ये लिंक डालें:
+
+- **Privacy Policy URL (App Content → Privacy Policy):**  
+  `https://your-site.vercel.app/privacy-policy`
+- **Data Safety / Delete Data URL (यदि पूछा जाए):**  
+  `https://your-site.vercel.app/data-safety`
+- **Accessibility Disclosure Reference (यदि रिव्यू में माँगा जाए):**  
+  `https://your-site.vercel.app/accessibility-disclosure`
+- **Terms & Support Website (Store Listing → Contact Website):**  
+  `https://your-site.vercel.app`
+- **Developer Email:** `vivekbhairam9644@gmail.com`
+
+---
+
+## 3. Google Play Store Listing (Policy-Compliant Text)
+
+> ध्यान दें: Google Play नीति के अनुसार App Title **30 अक्षरों से कम**, बिना emoji, बिना ALL CAPS और बिना "Free / Best / #1" शब्दों के होना चाहिए।
+
+- **App Name (23 chars):** `SigmaMath - Math Solver`
+- **Short Description (78 chars):**  
+  `100% offline step-by-step math solver, 2D/3D graphs, camera OCR & smart lens.`
+- **Full Description:**
+  > SigmaMath is a fast, 100% offline mathematics solver and step-by-step study assistant. Solve algebra, linear and quadratic equations, calculus derivatives and integrals, matrices, logarithms, trigonometry, fractions, and arithmetic directly on your device—with zero internet required.
+  >
+  > Key Features:
+  > • Pure Offline Symbolic Engine: Instant step-by-step solutions in Hindi and English.
+  > • Camera & Photo Picker OCR: Scan printed math problems locally on your device.
+  > • 2D & 3D Interactive Graphing: Plot curves, inspect roots, and explore tangent slopes.
+  > • Floating Smart Lens & Mini-OS: Solve equations over study PDFs and notes with rough scratchpad, voice input, and formula cheat-sheet.
+  > • Local History & PDF Export: Save favorites in on-device Room storage and export formatted solution sheets locally.
+  > • Privacy First: Offline-first computation, zero ads, zero tracking, network permission used solely for service/module updates, and automatic shielding on banking/payment apps.
+
+---
+
+## 4. Google Play App Content Declarations (Copy-Paste)
+
+### A. Data Safety Form
+- **Does your app collect or share any of the required user data types?** → **No**
+- **Reason:** All ML Kit OCR, speech normalization, math solving, and Room SQLite history stay strictly on the user's device; `INTERNET` and `ACCESS_NETWORK_STATE` are declared solely so system/service modules can update when needed, with zero personal data transmitted or shared.
+
+### B. AccessibilityService Declaration (`SmartLensAccessibilityService`)
+- **Core Purpose:** Assists users with visual/motor convenience and study workflows by reading visible mathematical equations under the user-positioned Smart Math Lens, performing on-demand ephemeral OCR cropping in RAM, and offering optional 1-tap AutoFill of the solved answer into active input fields.
+- **Safety Guarantees:** Prominent disclosure shown inside the app prior to enabling; financial, banking, and UPI apps are automatically shielded; no data leaves the device.
+- *(Play Console में एक छोटा अनलिस्टेड YouTube वीडियो डेमो अपलोड करना ज़रूरी होता है जिसमें दिखे कि यूज़र सेटिंग्स से Accessibility चालू करके समीकरण स्कैन और AutoFill कर रहा है।)*
+
+### C. Foreground Service (`specialUse` — `FloatingSmartLensService`)
+- **Justification:** Displays a persistent, user-controlled floating math assistant bubble (`SYSTEM_ALERT_WINDOW`) with a visible ongoing notification and one-tap Stop button so users can quickly solve math equations while reading PDFs or study materials without switching apps.

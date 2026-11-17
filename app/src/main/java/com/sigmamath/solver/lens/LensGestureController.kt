@@ -5,10 +5,6 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -23,7 +19,7 @@ import kotlin.math.abs
 
 /**
  * LensGestureController: Explicit Finite State Machine (FSM) handling touch events,
- * hover-lens morphing, tracked edge-docking/snapping animations, idle dimming, and haptics.
+ * hover-lens morphing, tracked edge-docking/snapping animations, and idle dimming.
  */
 class LensGestureController(
     private val context: Context,
@@ -74,33 +70,6 @@ class LensGestureController(
 
     fun updateNormalSize(sizePx: Int) {
         normalSizePx = sizePx.coerceAtLeast(windowManager.dpToPx(36f))
-    }
-
-    fun triggerHaptic(type: Int = 0) {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vibratorManager?.defaultVibrator?.vibrate(
-                    VibrationEffect.createPredefined(
-                        if (type == 1) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_TICK
-                    )
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator?.vibrate(
-                        VibrationEffect.createOneShot(
-                            if (type == 1) 40 else 20,
-                            VibrationEffect.DEFAULT_AMPLITUDE
-                        )
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator?.vibrate(25)
-                }
-            }
-        } catch (_: Exception) {}
     }
 
     private fun cancelActiveAnimations(bubbleView: View?) {
@@ -293,14 +262,12 @@ class LensGestureController(
                     initialY = params.y
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
-                    triggerHaptic(0)
 
                     longPressJob?.cancel()
                     longPressJob = serviceScope.launch {
                         delay(480L)
                         if (currentState == BubbleVisualState.TOUCH_ARMED) {
                             currentState = BubbleVisualState.LONG_PRESS_TRIGGERED
-                            triggerHaptic(1)
                             callbacks.onBubbleLongPressed()
                         }
                     }

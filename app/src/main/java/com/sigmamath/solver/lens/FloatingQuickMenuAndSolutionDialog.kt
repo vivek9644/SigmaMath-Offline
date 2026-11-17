@@ -135,7 +135,6 @@ fun FloatingQuickMenuAndSolutionDialog(
     onActionSelected: (SigmaActionId, String) -> Unit,
     onScanScreen: () -> Unit,
     onAreaSnip: () -> Unit,
-    onScreenVision: () -> Unit,
     onClipboardSolve: () -> Unit,
     onLiveCamera: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -259,8 +258,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                         screenContext?.let { sc ->
                             val badgeText = when (sc.contextType) {
                                 ContextType.MATH_EQUATION -> if (isHindi) "⚡ गणित समीकरण पहचाना" else "⚡ Math Detected"
-                                ContextType.TEXT_ARTICLE -> if (isHindi) "🌐 लेख / टेक्स्ट पहचाना" else "🌐 Article Detected"
-                                ContextType.URL_LINK -> if (isHindi) "🔗 वेब लिंक पहचाना" else "🔗 Web Link"
+                                ContextType.TEXT_SNIPPET -> if (isHindi) "📝 स्क्रीन टेक्स्ट पहचाना" else "📝 Screen Text Detected"
                                 else -> if (isHindi) "⚡ 100% ऑफ़लाइन लेंस" else "⚡ 100% Offline Lens"
                             }
                             Text(
@@ -458,7 +456,6 @@ fun FloatingQuickMenuAndSolutionDialog(
                         onActionSelected = onActionSelected,
                         onScanScreen = onScanScreen,
                         onAreaSnip = onAreaSnip,
-                        onScreenVision = onScreenVision,
                         onClipboardSolve = onClipboardSolve,
                         onLiveCamera = onLiveCamera,
                         onOpenHistory = onOpenMiniOs
@@ -576,7 +573,6 @@ private fun SmartMiniLauncherHub(
     onActionSelected: (SigmaActionId, String) -> Unit,
     onScanScreen: () -> Unit,
     onAreaSnip: () -> Unit,
-    onScreenVision: () -> Unit,
     onClipboardSolve: () -> Unit,
     onLiveCamera: () -> Unit,
     onOpenHistory: () -> Unit
@@ -1135,6 +1131,7 @@ private fun GraphSurface(
         ) {
             FloatingGraphEngine(
                 initialFunction = equation.ifBlank { "x^2 - 4" },
+                isHindi = isHindi,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1521,6 +1518,7 @@ private fun FloatingHandwritingSurface(
         ) {
             FloatingScratchpadCanvas(
                 onSolveEquation = onSolveEquation,
+                isHindi = isHindi,
                 modifier = Modifier.fillMaxSize()
             )
         }

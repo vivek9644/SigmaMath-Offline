@@ -12,16 +12,13 @@ import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.sigmamath.solver.data.engine.SmartMathEngine
-import java.util.regex.Pattern
 
 /**
  * Contextual classification of content detected on user's current screen.
  */
 enum class ContextType {
     MATH_EQUATION,
-    TEXT_ARTICLE,
-    CODE_SNIPPET,
-    URL_LINK,
+    TEXT_SNIPPET,
     GENERAL_EMPTY
 }
 
@@ -61,9 +58,6 @@ data class SigmaScreenContext(
 
 object ContextAnalyzer {
 
-    private val URL_PATTERN = Pattern.compile("""https?://[^\s]+|www\.[^\s]+""")
-    private val CODE_PATTERN = Pattern.compile("""(val |var |def |function|class |import |const |let |return |public |private )""")
-
     fun analyze(text: String?, sourcePackage: String? = null): SigmaScreenContext {
         val trimmed = text?.trim().orEmpty()
 
@@ -94,7 +88,7 @@ object ContextAnalyzer {
                         titleHi = "समीकरण हल करें",
                         titleEn = "Solve Math",
                         subtitleHi = "तुरंत चरणबद्ध हल",
-                        subtitleEn = "Instant KaTeX steps",
+                        subtitleEn = "Instant step-by-step",
                         icon = Icons.Default.Calculate,
                         accentColor = Color(0xFF6366F1),
                         isPrimary = true
@@ -133,93 +127,50 @@ object ContextAnalyzer {
             )
         }
 
-        // 2. URL Link check
-        if (URL_PATTERN.matcher(trimmed).find()) {
-            return SigmaScreenContext(
-                rawText = trimmed,
-                contextType = ContextType.URL_LINK,
-                previewSnippet = trimmed.take(50),
-                isMath = false,
-                sourcePackage = sourcePackage,
-                suggestedActions = listOf(
-                    SigmaActionItem(
-                        id = SigmaActionId.COPY_TEXT,
-                        titleHi = "लिंक कॉपी",
-                        titleEn = "Copy Link",
-                        subtitleHi = "क्लिपबोर्ड में सेव",
-                        subtitleEn = "To clipboard",
-                        icon = Icons.Default.ContentCopy,
-                        accentColor = Color(0xFF10B981),
-                        isPrimary = true
-                    ),
-                    SigmaActionItem(
-                        id = SigmaActionId.OCR_SCAN,
-                        titleHi = "स्क्रीन स्कैन (OCR)",
-                        titleEn = "Screen Scan",
-                        subtitleHi = "गणित खोजें",
-                        subtitleEn = "Scan screen for math",
-                        icon = Icons.Default.TrackChanges,
-                        accentColor = Color(0xFF38BDF8),
-                        isPrimary = false
-                    ),
-                    SigmaActionItem(
-                        id = SigmaActionId.OPEN_FULL_APP,
-                        titleHi = "मुख्य ऐप खोलें",
-                        titleEn = "Open Full App",
-                        subtitleHi = "SigmaMath Offline",
-                        subtitleEn = "SigmaMath Offline",
-                        icon = Icons.Default.OpenInFull,
-                        accentColor = Color(0xFF6366F1),
-                        isPrimary = false
-                    )
-                )
-            )
-        }
-
-        // 3. Text Article / Paragraph
+        // 2. Non-math text snippet on screen — prioritize offline Area Snip & OCR to capture equations
         val preview = if (trimmed.length > 70) trimmed.take(67) + "..." else trimmed
         return SigmaScreenContext(
             rawText = trimmed,
-            contextType = ContextType.TEXT_ARTICLE,
+            contextType = ContextType.TEXT_SNIPPET,
             previewSnippet = preview,
             isMath = false,
             sourcePackage = sourcePackage,
             suggestedActions = listOf(
                 SigmaActionItem(
-                    id = SigmaActionId.SOLVE_MATH,
-                    titleHi = "गणित हल करें",
-                    titleEn = "Solve Extracted Math",
-                    subtitleHi = "समीकरण जांचें",
-                    subtitleEn = "Evaluate offline",
-                    icon = Icons.Default.Calculate,
-                    accentColor = Color(0xFF6366F1),
+                    id = SigmaActionId.AREA_SNIP,
+                    titleHi = "एरिया स्निप (OCR)",
+                    titleEn = "Area Snip",
+                    subtitleHi = "समीकरण बॉक्स से चुनें",
+                    subtitleEn = "Crop math area offline",
+                    icon = Icons.Default.Crop,
+                    accentColor = Color(0xFFF472B6),
                     isPrimary = true
                 ),
                 SigmaActionItem(
                     id = SigmaActionId.OCR_SCAN,
                     titleHi = "स्क्रीन स्कैन (OCR)",
                     titleEn = "Screen Scan",
-                    subtitleHi = "पूरा स्क्रीन पढ़ें",
-                    subtitleEn = "Extract text & math",
+                    subtitleHi = "स्क्रीन से गणित खोजें",
+                    subtitleEn = "Extract math on-device",
                     icon = Icons.Default.TrackChanges,
                     accentColor = Color(0xFF38BDF8),
                     isPrimary = false
                 ),
                 SigmaActionItem(
-                    id = SigmaActionId.AREA_SNIP,
-                    titleHi = "एरिया स्निप",
-                    titleEn = "Area Snip",
-                    subtitleHi = "बॉक्स बनाकर चुनें",
-                    subtitleEn = "Crop rectangular area",
-                    icon = Icons.Default.Crop,
-                    accentColor = Color(0xFFF472B6),
+                    id = SigmaActionId.SOLVE_MATH,
+                    titleHi = "समीकरण जांचें",
+                    titleEn = "Evaluate Text",
+                    subtitleHi = "ऑफ़लाइन सॉल्वर में खोलें",
+                    subtitleEn = "Open in offline solver",
+                    icon = Icons.Default.Calculate,
+                    accentColor = Color(0xFF6366F1),
                     isPrimary = false
                 ),
                 SigmaActionItem(
                     id = SigmaActionId.COPY_TEXT,
                     titleHi = "टेक्स्ट कॉपी",
                     titleEn = "Copy Text",
-                    subtitleHi = "क्लिपबोर्ड में सेव",
+                    subtitleHi = "क्लिपबोर्ड में सहेजें",
                     subtitleEn = "Copy to clipboard",
                     icon = Icons.Default.ContentCopy,
                     accentColor = Color(0xFF10B981),

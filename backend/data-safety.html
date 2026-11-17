@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Data Safety &amp; Deletion — SigmaMath</title>
+  <meta name="description" content="Google Play Data Safety summary and local data deletion guide for SigmaMath." />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/lang.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark">Σ</span>
+        <span>SigmaMath</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/"><span data-lang="en">Home</span><span data-lang="hi">होम</span></a>
+        <a href="/privacy-policy"><span data-lang="en">Privacy Policy</span><span data-lang="hi">प्राइवेसी पॉलिसी</span></a>
+        <a href="/terms"><span data-lang="en">Terms</span><span data-lang="hi">शर्तें</span></a>
+        <a class="active" href="/data-safety"><span data-lang="en">Data Safety</span><span data-lang="hi">डेटा सुरक्षा</span></a>
+        <a href="/accessibility-disclosure"><span data-lang="en">Accessibility</span><span data-lang="hi">एक्सेसिबिलिटी</span></a>
+        <button id="lang-toggle-btn" class="lang-btn" type="button" onclick="toggleSigmaLang()">हिन्दी</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article class="doc-section">
+      <span class="badge">
+        <span data-lang="en">Google Play Data Safety Summary</span>
+        <span data-lang="hi">गूगल प्ले डेटा सुरक्षा सारांश</span>
+      </span>
+      <h1>
+        <span data-lang="en">Data Safety &amp; Local Data Deletion</span>
+        <span data-lang="hi">डेटा सुरक्षा एवं स्थानीय डेटा हटाने की प्रक्रिया</span>
+      </h1>
+
+      <div class="callout callout-safe">
+        <strong>
+          <span data-lang="en">No Data Collected · No Data Shared:</span>
+          <span data-lang="hi">कोई डेटा एकत्र नहीं · कोई डेटा साझा नहीं:</span>
+        </strong>
+        <span data-lang="en">
+          All math solving, OCR, speech normalization, and saved history stay on your device. While <code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code> are permitted for system/module updates, SigmaMath collects and shares <strong>0 bytes</strong> of personal user data.
+        </span>
+        <span data-lang="hi">
+          सभी गणित समाधान, OCR और सहेजा गया इतिहास आपके फ़ोन पर ही रहते हैं। सिस्टम/मॉड्यूल अपडेट के लिए नेटवर्क अनुमति होने के बावजूद, SigmaMath आपका <strong>कोई भी व्यक्तिगत डेटा (0 बाइट्स)</strong> एकत्र या साझा नहीं करता।
+        </span>
+      </div>
+
+      <h2>
+        <span data-lang="en">Google Play Data Safety Overview</span>
+        <span data-lang="hi">गूगल प्ले डेटा सुरक्षा विवरण</span>
+      </h2>
+      <table>
+        <thead>
+          <tr>
+            <th><span data-lang="en">Category</span><span data-lang="hi">श्रेणी</span></th>
+            <th><span data-lang="en">Status in SigmaMath</span><span data-lang="hi">SigmaMath में स्थिति</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span data-lang="en">User Accounts / Login</span><span data-lang="hi">उपयोगकर्ता खाता / लॉगिन</span></td>
+            <td><span data-lang="en">None — works without registration</span><span data-lang="hi">कोई नहीं — बिना लॉगिन चलता है</span></td>
+          </tr>
+          <tr>
+            <td><span data-lang="en">Data Collected on Servers</span><span data-lang="hi">सर्वर पर एकत्र डेटा</span></td>
+            <td><span data-lang="en">None (0 bytes collected)</span><span data-lang="hi">कोई नहीं (0 बाइट्स)</span></td>
+          </tr>
+          <tr>
+            <td><span data-lang="en">Data Shared with Third Parties</span><span data-lang="hi">तीसरे पक्ष से साझा डेटा</span></td>
+            <td><span data-lang="en">None (no ads, no analytics SDKs)</span><span data-lang="hi">कोई नहीं (कोई विज्ञापन/ट्रैकिंग नहीं)</span></td>
+          </tr>
+          <tr>
+            <td><span data-lang="en">Camera / Screen OCR / Audio</span><span data-lang="hi">कैमरा / स्क्रीन OCR / ऑडियो</span></td>
+            <td><span data-lang="en">Processed ephemerally on-device and discarded immediately</span><span data-lang="hi">केवल डिवाइस RAM में क्षणिक प्रोसेस और तुरंत नष्ट</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>
+        <span data-lang="en">How to Delete Your Locally Stored Data</span>
+        <span data-lang="hi">अपना स्थानीय डेटा कैसे हटाएँ</span>
+      </h2>
+      <p>
+        <span data-lang="en">
+          Because SigmaMath stores no account or cloud data, there is no remote data to request deletion for.
+          You can permanently erase all locally stored history and preferences on your phone at any time:
+        </span>
+        <span data-lang="hi">
+          चूँकि SigmaMath सर्वर पर कोई डेटा नहीं रखता, इसलिए ऑनलाइन डेटा हटाने की आवश्यकता नहीं होती।
+          आप अपने फ़ोन से सारा स्थानीय डेटा नीचे दिए तरीकों से तुरंत हटा सकते हैं:
+        </span>
+      </p>
+      <ol>
+        <li>
+          <span data-lang="en"><strong>Delete History Inside App:</strong> Open <em>SigmaMath → Settings → Local Data &amp; Privacy → Clear All Saved Solutions</em>.</span>
+          <span data-lang="hi"><strong>ऐप के अंदर से इतिहास हटाएँ:</strong> <em>SigmaMath → सेटिंग्स → सभी सहेजे गए समाधान हटाएँ</em> पर टैप करें।</span>
+        </li>
+        <li>
+          <span data-lang="en"><strong>Delete Individual Items:</strong> Open <em>Library / History</em> and tap the delete icon on any saved equation.</span>
+          <span data-lang="hi"><strong>एक-एक प्रश्न हटाएँ:</strong> <em>इतिहास (History)</em> में जाकर किसी भी प्रश्न का डिलीट आइकन दबाएँ।</span>
+        </li>
+        <li>
+          <span data-lang="en"><strong>Delete All App Data:</strong> Open <em>Android Settings → Apps → SigmaMath → Storage → Clear Storage</em>, or uninstall SigmaMath.</span>
+          <span data-lang="hi"><strong>संपूर्ण ऐप डेटा हटाएँ:</strong> <em>Android सेटिंग्स → ऐप्स → SigmaMath → स्टोरेज → Clear Storage</em> करें या ऐप अनइंस्टॉल करें।</span>
+        </li>
+      </ol>
+
+      <p class="muted">
+        <span data-lang="en">Need assistance? Contact <a href="mailto:vivekbhairam9644@gmail.com">vivekbhairam9644@gmail.com</a>.</span>
+        <span data-lang="hi">सहायता चाहिए? संपर्क करें: <a href="mailto:vivekbhairam9644@gmail.com">vivekbhairam9644@gmail.com</a>.</span>
+      </p>
+    </article>
+  </main>
+
+  <footer>
+    <span>© 2026 SigmaMath (`com.sigmamath.xyexme`)</span>
+    <span><a href="/">Home</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms">Terms</a></span>
+  </footer>
+</body>
+</html>

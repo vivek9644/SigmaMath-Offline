@@ -90,25 +90,37 @@ class FloatingVoiceRecognizer(private val context: Context) {
         }
     }
 
-    fun startListening() {
+    @Volatile
+    private var activeIsHindi: Boolean = false
+
+    fun startListening(isHindi: Boolean = (Locale.getDefault().language == "hi")) {
         // Prevent rapid double-tap races while starting or already listening
         if (_voiceState.value is VoiceState.Starting || _voiceState.value is VoiceState.Listening) {
             return
         }
 
+        activeIsHindi = isHindi
+
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            _voiceState.value = VoiceState.Error("Speech recognition not available on device")
+            _voiceState.value = VoiceState.Error(
+                if (isHindi) "इस डिवाइस पर ऑफ़लाइन वॉइस पहचान उपलब्ध नहीं है"
+                else "Speech recognition not available on device"
+            )
             return
         }
 
         if (!hasAudioPermission()) {
-            _voiceState.value = VoiceState.Error("Record audio permission required. Please allow microphone access.")
+            _voiceState.value = VoiceState.Error(
+                if (isHindi) "माइक्रोफ़ोन अनुमति आवश्यक है। कृपया ऑडियो अनुमति दें।"
+                else "Record audio permission required. Please allow microphone access."
+            )
             return
         }
 
         try {
             destroy()
             val sessionId = ++currentSessionId
+            activeIsHindi = isHindi
             _voiceState.value = VoiceState.Starting
 
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
@@ -130,12 +142,25 @@ class FloatingVoiceRecognizer(private val context: Context) {
 
                     override fun onError(error: Int) {
                         if (sessionId != currentSessionId) return
+                        val hi = activeIsHindi
                         val message = when (error) {
-                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected. Try again!"
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Speech timed out."
-                            SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Record audio permission required. Please grant permission."
-                            else -> "Voice recognition stopped."
+                            SpeechRecognizer.ERROR_NO_MATCH ->
+                                if (hi) "कोई आवाज़ स्पष्ट नहीं सुनी गई। कृपया फिर से बोलें!" else "No speech detected. Try again!"
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                                if (hi) "बोलने का समय समाप्त हुआ। फिर प्रयास करें।" else "Speech timed out. Please try again."
+                            SpeechRecognizer.ERROR_AUDIO ->
+                                if (hi) "ऑडियो रिकॉर्डिंग त्रुटि।" else "Audio recording error."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                                if (hi) "माइक्रोफ़ोन अनुमति आवश्यक है।" else "Record audio permission required. Please grant permission."
+                            SpeechRecognizer.ERROR_NETWORK,
+                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                            SpeechRecognizer.ERROR_SERVER,
+                            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+                                if (hi) "ऑफ़लाइन वॉइस पैक उपलब्ध नहीं है। डिवाइस सेटिंग्स में ऑफ़लाइन स्पीच पैक डाउनलोड करें या टाइप करें।"
+                                else "Offline voice pack unavailable. Download offline speech data in device settings or type your equation."
+                            else ->
+                                if (hi) "वॉइस पहचान रुक गई। कृपया पुनः प्रयास करें।" else "Voice recognition stopped."
                         }
                         _voiceState.value = VoiceState.Error(message)
                         destroy()
@@ -143,13 +168,16 @@ class FloatingVoiceRecognizer(private val context: Context) {
 
                     override fun onResults(results: Bundle?) {
                         if (sessionId != currentSessionId) return
+                        val hi = activeIsHindi
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = matches?.firstOrNull()?.trim()
                         if (!text.isNullOrBlank()) {
                             val sanitizedMath = normalizeVoiceMathInput(text)
                             _voiceState.value = VoiceState.Success(sanitizedMath)
                         } else {
-                            _voiceState.value = VoiceState.Error("Could not hear math equation.")
+                            _voiceState.value = VoiceState.Error(
+                                if (hi) "गणित का समीकरण स्पष्ट नहीं सुना जा सका।" else "Could not hear math equation."
+                            )
                         }
                         destroy()
                     }
@@ -160,9 +188,12 @@ class FloatingVoiceRecognizer(private val context: Context) {
                 })
             }
 
+            val languageTag = if (isHindi) "hi-IN" else "en-US"
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
@@ -172,7 +203,9 @@ class FloatingVoiceRecognizer(private val context: Context) {
         } catch (e: Exception) {
             Logger.e("Failed to start speech recognizer", e, "FloatingVoiceRecognizer")
             destroy()
-            _voiceState.value = VoiceState.Error(e.localizedMessage ?: "Failed to start microphone")
+            _voiceState.value = VoiceState.Error(
+                e.localizedMessage ?: if (isHindi) "माइक्रोफ़ोन शुरू नहीं हो सका" else "Failed to start microphone"
+            )
         }
     }
 

@@ -4,8 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 /**
- * MathKeypad: Delegates to modern [ScientificSmartKeypad] with 5-tab dynamic gesture layout,
- * long-press sub-symbol popups, and precision haptics.
+ * MathKeypad: Delegates to modern [ScientificSmartKeypad] with 5-tab dynamic gesture layout
+ * and long-press sub-symbol popups.
  */
 @Composable
 fun MathKeypad(

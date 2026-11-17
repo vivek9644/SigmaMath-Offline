@@ -104,4 +104,6 @@
     <string name="camera_align_prompt">समीकरण को फ्रेम के अंदर रखें</string>
     <string name="camera_permission_required">समीकरण स्कैन करने के लिए कैमरा अनुमति आवश्यक है</string>
     <string name="camera_permission_grant">कैमरा अनुमति दें</string>
+    <string name="camera_btn_gallery">गैलरी फ़ोटो</string>
+    <string name="camera_processing_vision">डिवाइस पर समीकरण स्कैन हो रहा है...</string>
 </resources>

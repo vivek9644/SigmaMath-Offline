@@ -80,8 +80,8 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // Local Serialization
-    implementation(libs.google.gson)
+    // Unused in 100% offline engine (kept commented to minimize APK size)
+    // implementation(libs.google.gson)
 
     // Camera & Vision OCR
     implementation(libs.androidx.camera.core)

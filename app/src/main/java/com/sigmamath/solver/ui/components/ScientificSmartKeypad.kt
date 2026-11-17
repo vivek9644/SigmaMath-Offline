@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.sigmamath.solver.core.util.AppHaptics
 
 private val KeypadBtnHeight = 40.dp
 private val KeypadSpacing = 4.dp
@@ -41,7 +39,6 @@ private val KeypadSpacing = 4.dp
  * Dynamic Scientific Smart Keypad:
  * - 5 Tabs: Basic, Algebra, Calculus, Trigonometry, Greek/Constants.
  * - Long-press sub-symbol popup support (e.g., hold 'x' -> [x², x³, xⁿ, √x]).
- * - Precision haptics (Tick on tap, Click on long-press popup selection).
  */
 @Composable
 fun ScientificSmartKeypad(
@@ -52,7 +49,6 @@ fun ScientificSmartKeypad(
     onSolve: () -> Unit,
     isHindi: Boolean = true
 ) {
-    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
 
     val tabTitles = if (isHindi) {
@@ -96,7 +92,6 @@ fun ScientificSmartKeypad(
                 Tab(
                     selected = selectedTab == index,
                     onClick = {
-                        AppHaptics.tick(context)
                         selectedTab = index
                         activeSubSymbols = null
                         activeSubSymbolKey = null
@@ -142,7 +137,6 @@ fun ScientificSmartKeypad(
                     activeSubSymbols?.forEach { sub ->
                         FilledTonalButton(
                             onClick = {
-                                AppHaptics.click(context)
                                 onKeyPress(sub)
                                 activeSubSymbols = null
                                 activeSubSymbolKey = null
@@ -454,8 +448,6 @@ private fun SmartKey(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
-
     val bgColor = when {
         isDestructive -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
         isAction -> MaterialTheme.colorScheme.secondaryContainer
@@ -481,12 +473,10 @@ private fun SmartKey(
             .clip(RoundedCornerShape(10.dp))
             .combinedClickable(
                 onClick = {
-                    AppHaptics.tick(context)
                     onClick()
                 },
                 onLongClick = {
                     if (onLongClick != null) {
-                        AppHaptics.click(context)
                         onLongClick()
                     }
                 }

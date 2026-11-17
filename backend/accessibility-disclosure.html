@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Accessibility &amp; Permissions Disclosure — SigmaMath</title>
+  <meta name="description" content="Prominent Disclosure for AccessibilityService API and Foreground Service Special Use in SigmaMath." />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/lang.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark">Σ</span>
+        <span>SigmaMath</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/"><span data-lang="en">Home</span><span data-lang="hi">होम</span></a>
+        <a href="/privacy-policy"><span data-lang="en">Privacy Policy</span><span data-lang="hi">प्राइवेसी पॉलिसी</span></a>
+        <a href="/terms"><span data-lang="en">Terms</span><span data-lang="hi">शर्तें</span></a>
+        <a href="/data-safety"><span data-lang="en">Data Safety</span><span data-lang="hi">डेटा सुरक्षा</span></a>
+        <a class="active" href="/accessibility-disclosure"><span data-lang="en">Accessibility</span><span data-lang="hi">एक्सेसिबिलिटी</span></a>
+        <button id="lang-toggle-btn" class="lang-btn" type="button" onclick="toggleSigmaLang()">हिन्दी</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article class="doc-section">
+      <span class="badge badge-warn">
+        <span data-lang="en">Google Play AccessibilityService API Prominent Disclosure</span>
+        <span data-lang="hi">गूगल प्ले AccessibilityService API प्रकटीकरण</span>
+      </span>
+      <h1>
+        <span data-lang="en">Accessibility Service &amp; Screen Reading Disclosure</span>
+        <span data-lang="hi">एक्सेसिबिलिटी सर्विस एवं स्क्रीन पठन प्रकटीकरण</span>
+      </h1>
+
+      <p>
+        <span data-lang="en">
+          SigmaMath provides an optional floating study assistant called <strong>Smart Math Lens</strong> (`SmartLensAccessibilityService`)
+          designed to help students and users with visual/motor convenience solve math equations visible inside PDFs, study notes, browsers,
+          or quizzes without repetitive copy-pasting or switching apps.
+        </span>
+        <span data-lang="hi">
+          SigmaMath एक वैकल्पिक फ़्लोटिंग अध्ययन सहायक <strong>स्मार्ट मैथ्स लेंस</strong> (`SmartLensAccessibilityService`) प्रदान करता है,
+          जो छात्रों को PDF, नोट्स, ब्राउज़र या क्विज़ में दिख रहे गणित के सवाल बिना बार-बार कॉपी-पेस्ट या ऐप बदले हल करने में मदद करता है।
+        </span>
+      </p>
+
+      <h2>
+        <span data-lang="en">1. Strictly Scoped Accessibility Usage</span>
+        <span data-lang="hi">1. एक्सेसिबिलिटी का सीमित और स्पष्ट उपयोग</span>
+      </h2>
+      <ul>
+        <li>
+          <span data-lang="en"><strong>On-Screen Math Detection:</strong> Reads visible text nodes strictly when the user drags or activates the floating Smart Lens viewfinder over an equation.</span>
+          <span data-lang="hi"><strong>स्क्रीन पर गणित पहचान:</strong> केवल तभी स्क्रीन टेक्स्ट देखता है जब उपयोगकर्ता फ़्लोटिंग लेंस को किसी समीकरण पर ले जाता या स्कैन करता है।</span>
+        </li>
+        <li>
+          <span data-lang="en"><strong>On-Demand Ephemeral Area Snip OCR:</strong> Uses <code>takeScreenshot</code> only when the user manually triggers <em>Screen Scan</em> or <em>Area Snip</em>. The bitmap is cropped in RAM, scanned locally using on-device ML Kit Text Recognition, and recycled immediately—never saved or transmitted.</span>
+          <span data-lang="hi"><strong>ऑन-डिमांड एरिया स्निप OCR:</strong> केवल उपयोगकर्ता द्वारा <em>Screen Scan</em> या <em>Area Snip</em> दबाने पर क्षणिक स्क्रीनशॉट लिया जाता है, RAM में ML Kit से टेक्स्ट पढ़कर तुरंत नष्ट कर दिया जाता है।</span>
+        </li>
+        <li>
+          <span data-lang="en"><strong>1-Tap AutoFill:</strong> Allows users to insert the calculated answer back into the active math input box via <code>ACTION_SET_TEXT</code> when the user explicitly taps the AutoFill button.</span>
+          <span data-lang="hi"><strong>1-टैप AutoFill:</strong> जब उपयोगकर्ता स्वयं AutoFill बटन दबाता है, तब गणना किया गया उत्तर सक्रिय इनपुट बॉक्स में भरता है।</span>
+        </li>
+      </ul>
+
+      <h2>
+        <span data-lang="en">2. Automatic Banking &amp; Sensitive App Protection</span>
+        <span data-lang="hi">2. बैंकिंग व संवेदनशील ऐप्स की स्वचालित सुरक्षा</span>
+      </h2>
+      <p>
+        <span data-lang="en">
+          To protect user privacy, SigmaMath automatically detects financial, banking, UPI, wallet, and password-sensitive applications
+          (such as GPay, PhonePe, Paytm, banking apps, and credential screens), immediately hides the floating overlay, and suspends all text reading.
+        </span>
+        <span data-lang="hi">
+          उपयोगकर्ता की सुरक्षा के लिए, बैंकिंग, पेमेंट, UPI (जैसे GPay, PhonePe, Paytm) और पासवर्ड स्क्रीन खुलने पर
+          SigmaMath फ़्लोटिंग ओवरले को तुरंत छिपा देता है और सभी स्कैनिंग रोक देता है।
+        </span>
+      </p>
+
+      <h2>
+        <span data-lang="en">3. User Consent &amp; Foreground Service Transparency</span>
+        <span data-lang="hi">3. उपयोगकर्ता सहमति एवं फ़ोरग्राउंड सर्विस पारदर्शिता</span>
+      </h2>
+      <ul>
+        <li>
+          <span data-lang="en">An explicit in-app disclosure modal is presented before redirecting the user to Android Accessibility Settings.</span>
+          <span data-lang="hi">Android एक्सेसिबिलिटी सेटिंग्स खोलने से पहले ऐप के अंदर स्पष्ट सहमति डायलॉग दिखाया जाता है।</span>
+        </li>
+        <li>
+          <span data-lang="en">Core in-app features (keyboard equation solver, 2D/3D graphs, formula library, history, camera scan, photo picker) work 100% without enabling Accessibility Service.</span>
+          <span data-lang="hi">ऐप के मुख्य फीचर्स (कीपैड सॉल्वर, ग्राफ़, सूत्र, इतिहास, कैमरा व गैलरी स्कैन) बिना एक्सेसिबिलिटी चालू किए भी 100% काम करते हैं।</span>
+        </li>
+        <li>
+          <span data-lang="en">While active, <code>FloatingSmartLensService</code> runs as a transparent <code>specialUse</code> foreground service with a persistent notification and one-tap <em>Stop</em> button.</span>
+          <span data-lang="hi">सक्रिय रहने के दौरान फ़्लोटिंग सर्विस एक स्पष्ट नोटिफिकेशन और <em>बंद करें (Stop)</em> बटन के साथ चलती है।</span>
+        </li>
+      </ul>
+    </article>
+  </main>
+
+  <footer>
+    <span>© 2026 SigmaMath (`com.sigmamath.xyexme`)</span>
+    <span><a href="/">Home</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms">Terms</a></span>
+  </footer>
+</body>
+</html>

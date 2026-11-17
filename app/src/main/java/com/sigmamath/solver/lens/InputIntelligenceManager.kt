@@ -235,6 +235,11 @@ object InputIntelligenceManager {
             "honor" to ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")
         )
 
+        fun hasOEMAutoStartSupport(): Boolean {
+            val manufacturer = getDeviceManufacturer()
+            return oemAutoStartComponents.keys.any { manufacturer.contains(it) }
+        }
+
         fun getDeviceManufacturer(): String = Build.MANUFACTURER.lowercase(Locale.ROOT)
 
         fun isBatteryOptimizationIgnored(context: Context): Boolean {
@@ -243,9 +248,27 @@ object InputIntelligenceManager {
         }
 
         fun createIgnoreBatteryOptimizationsIntent(context: Context): Intent {
-            return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+
+        fun openBatterySettings(context: Context): Boolean {
+            return try {
+                context.startActivity(createIgnoreBatteryOptimizationsIntent(context))
+                true
+            } catch (e: Exception) {
+                try {
+                    val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(fallback)
+                    true
+                } catch (ex: Exception) {
+                    Logger.w("Failed to open battery settings: ${ex.message}", TAG)
+                    false
+                }
             }
         }
 

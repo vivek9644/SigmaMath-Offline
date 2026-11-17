@@ -26,7 +26,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.sigmamath.solver.R
+import com.sigmamath.solver.lens.InputIntelligenceManager
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 
 private enum class SettingsDialogState {
@@ -51,6 +54,14 @@ fun SettingsScreen(
     val userPrefs by viewModel.userPreferences.collectAsState()
 
     var activeDialog by remember { mutableStateOf(SettingsDialogState.NONE) }
+    val hasOemAutoStart = remember { InputIntelligenceManager.OEMAutoStartHelper.hasOEMAutoStartSupport() }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(InputIntelligenceManager.OEMAutoStartHelper.isBatteryOptimizationIgnored(context))
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        isBatteryUnrestricted = InputIntelligenceManager.OEMAutoStartHelper.isBatteryOptimizationIgnored(context)
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -461,6 +472,128 @@ fun SettingsScreen(
                     }
                 }
 
+                // 3.5 Background Stability & Battery Card (Moved from Lens Screen)
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                        .testTag("background_stability_card")
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.BatteryChargingFull,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isHindi) "बैकग्राउंड स्थिरता (Smart Lens)" else "Background Stability (Smart Lens)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (isHindi)
+                                "फ़्लोटिंग स्मार्ट लेंस को बैकग्राउंड में बिना रुकावट सक्रिय रखने के लिए ऐप बैटरी उपयोग को 'Unrestricted' सेट करें।"
+                            else
+                                "Set app battery usage to Unrestricted so your system does not pause the floating Smart Lens in the background.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 18.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (hasOemAutoStart) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val opened = InputIntelligenceManager.OEMAutoStartHelper.openOEMAutoStartSettings(context)
+                                        if (!opened) {
+                                            Toast.makeText(
+                                                context,
+                                                if (isHindi) "ऑटो-स्टार्ट मेन्यू उपलब्ध नहीं है" else "Auto-start settings not available on this device",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_oem_autostart_btn"),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (isHindi) "ऑटो-स्टार्ट" else "Auto-Start",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            FilledTonalButton(
+                                onClick = {
+                                    val opened = InputIntelligenceManager.OEMAutoStartHelper.openBatterySettings(context)
+                                    if (!opened) {
+                                        Toast.makeText(
+                                            context,
+                                            if (isHindi) "बैटरी सेटिंग्स नहीं खुल सकीं" else "Unable to open battery settings",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (isBatteryUnrestricted)
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    else
+                                        MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = if (isBatteryUnrestricted)
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_battery_optimization_btn"),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    if (isBatteryUnrestricted) Icons.Default.CheckCircle else Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (isBatteryUnrestricted)
+                                        (if (isHindi) "बैटरी छूट प्राप्त ✓" else "Unrestricted ✓")
+                                    else
+                                        (if (isHindi) "बैटरी सेटिंग्स" else "Battery Settings"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 4. Legal & Privacy Card (कानूनी और प्राइवेसी)
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -747,6 +880,29 @@ fun SettingsScreen(
                                     "कैमरा व गैलरी OCR ऑन-डिवाइस ML Kit द्वारा प्रोसेस होता है और सहेजा गया इतिहास केवल आपके डिवाइस की Room SQLite मेमोरी में रहता है।"
                                 else
                                     "Camera and gallery recognition run locally via on-device ML Kit OCR, and saved history stays strictly in your local Room SQLite database.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = if (isHindi) "3. बैंकिंग व क्लिपबोर्ड गोपनीयता शील्ड (स्वतः सक्रिय)" else "3. Banking & Clipboard Privacy Shield (Always Active)",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (isHindi)
+                                    "GPay, PhonePe, Paytm व बैंकिंग ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है और OTP, कार्ड नंबर या पासवर्ड कभी कैप्चर नहीं होते।"
+                                else
+                                    "Smart Lens automatically hides over GPay, PhonePe, Paytm & banking apps, and never captures OTPs, card numbers, or passwords.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }

@@ -12,7 +12,7 @@
 3. अपनी GitHub रिपॉज़िटरी सिलेक्ट करें।
 4. **Root Directory** में **`backend`** चुनें (यह बहुत ज़रूरी है)।
 5. **Framework Preset:** `Other` रहने दें (कोई build command नहीं चाहिए)।
-6. **Deploy** पर क्लिक करें — कुछ ही सेकंड में आपको लाइव HTTPS URL मिल जाएगा (जैसे `https://sigmamath-legal.vercel.app`)।
+6. **Deploy** पर क्लिक करें — कुछ ही सेकंड में आपको लाइव HTTPS URL मिल जाएगा (आपका लाइव पोर्टल: `https://sigmamath-offline.vercel.app/`)।
 
 ### तरीका B — Vercel CLI से सीधे अपलोड
 ```bash
@@ -24,17 +24,16 @@ npx vercel --prod
 
 ## 2. Google Play Console में कौन-से URL डालें?
 
-Vercel से मिलने वाले डोमेन (उदा. `https://your-site.vercel.app`) के साथ ये लिंक डालें:
+आपके लाइव डोमेन (`https://sigmamath-offline.vercel.app/`) के साथ ये लिंक उपलब्ध हैं:
 
-- **Privacy Policy URL (App Content → Privacy Policy):**  
-  `https://your-site.vercel.app/privacy-policy`
+- **Privacy Policy URL / Home Portal (App Content → Privacy Policy):**  
+  `https://sigmamath-offline.vercel.app/` (या समर्पित पेज `https://sigmamath-offline.vercel.app/privacy-policy`)
 - **Data Safety / Delete Data URL (यदि पूछा जाए):**  
-  `https://your-site.vercel.app/data-safety`
+  `https://sigmamath-offline.vercel.app/data-safety`
 - **Accessibility Disclosure Reference (यदि रिव्यू में माँगा जाए):**  
-  `https://your-site.vercel.app/accessibility-disclosure`
+  `https://sigmamath-offline.vercel.app/accessibility-disclosure`
 - **Terms & Support Website (Store Listing → Contact Website):**  
-  `https://your-site.vercel.app`
-- **Developer Email:** `vivekbhairam9644@gmail.com`
+  `https://sigmamath-offline.vercel.app/`
 
 ---
 

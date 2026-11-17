@@ -12,6 +12,7 @@
     <string name="btn_agree_and_enable_hi">सहमत हैं और सेटिंग्स खोलें</string>
     <string name="btn_read_policy">Privacy Policy</string>
     <string name="btn_read_policy_hi">प्राइवेसी पॉलिसी पढ़ें</string>
+    <string name="privacy_policy_url" translatable="false">https://sigmamath-offline.vercel.app/</string>
     <string name="btn_terms_agree">I Agree &amp; Continue</string>
     <string name="btn_terms_agree_hi">मैं सहमत हूँ और आगे बढ़ें</string>
     <string name="welcome_terms_title">Welcome to SigmaMath</string>

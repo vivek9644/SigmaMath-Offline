@@ -40,8 +40,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -229,18 +231,36 @@ fun SigmaMathApp(
         }
 
         MainLegalDialog.PRIVACY -> {
+            val uriHandler = LocalUriHandler.current
+            val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
             AlertDialog(
                 onDismissRequest = { activeLegalDialog = MainLegalDialog.NONE },
                 title = { Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy") },
                 text = {
-                    Text(
-                        text = if (isHindi)
-                            "• ऑन-डिवाइस समाधान: सभी गणितीय गणनाएँ और OCR आपके फ़ोन पर ही होते हैं; कोई व्यक्तिगत डेटा सर्वर पर नहीं भेजा जाता।\n• नेटवर्क व अपडेट अनुमति: इंटरनेट अनुमति का उपयोग केवल आवश्यक सर्विस/मॉड्यूल अपडेट या नेटवर्क-लिंक्ड सिस्टम सेवाओं के लिए होता है।\n• स्थानीय इतिहास व सुरक्षा: आपके हल केवल Room SQLite में रहते हैं और बैंकिंग ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
-                        else
-                            "• On-Device Solving: All math computation and OCR run locally on your device with zero personal data collection.\n• Network & Update Access: Internet permission is permitted solely for system/module updates or network-linked service components—never for tracking or ads.\n• Local History & Safety: Solved history stays in Room SQLite, and Smart Lens automatically shields banking & payment apps.",
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 19.sp
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (isHindi)
+                                "• ऑन-डिवाइस समाधान: सभी गणितीय गणनाएँ और OCR आपके फ़ोन पर ही होते हैं; कोई व्यक्तिगत डेटा सर्वर पर नहीं भेजा जाता।\n• नेटवर्क व अपडेट अनुमति: इंटरनेट अनुमति का उपयोग केवल आवश्यक सर्विस/मॉड्यूल अपडेट या नेटवर्क-लिंक्ड सिस्टम सेवाओं के लिए होता है।\n• स्थानीय इतिहास व सुरक्षा: आपके हल केवल Room SQLite में रहते हैं और बैंकिंग ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
+                            else
+                                "• On-Device Solving: All math computation and OCR run locally on your device with zero personal data collection.\n• Network & Update Access: Internet permission is permitted solely for system/module updates or network-linked service components—never for tracking or ads.\n• Local History & Safety: Solved history stays in Room SQLite, and Smart Lens automatically shields banking & payment apps.",
+                            style = MaterialTheme.typography.bodySmall,
+                            lineHeight = 19.sp
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { uriHandler.openUri(privacyPolicyUrl) }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("main_privacy_link_btn")
+                        ) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isHindi) "ऑनलाइन प्राइवेसी पॉलिसी खोलें" else "Open Online Privacy Policy",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
                 },
                 confirmButton = {
                     Button(onClick = { activeLegalDialog = MainLegalDialog.NONE }) {

@@ -31,8 +31,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -238,18 +240,36 @@ fun SmartLensScreen(
         }
 
         SmartLensModalState.PRIVACY_POLICY_FROM_DISCLOSURE -> {
+            val uriHandler = LocalUriHandler.current
+            val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
             AlertDialog(
                 onDismissRequest = { modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE },
-                title = { Text(if (isHindi) "ऑफ़लाइन प्राइवेसी पॉलिसी" else "Offline Privacy Policy") },
+                title = { Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy") },
                 text = {
-                    Text(
-                        text = if (isHindi)
-                            "• SigmaMath के सभी गणितीय समाधान और स्मार्ट लेंस OCR आपके डिवाइस की RAM में ऑफ़लाइन प्रोसेस होते हैं।\n• नेटवर्क अनुमति केवल आवश्यक सिस्टम/मॉड्यूल अपडेट के लिए है — कोई भी स्क्रीनशॉट, समीकरण या व्यक्तिगत डेटा बाहर नहीं भेजा जाता।\n• बैंकिंग व पेमेंट ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
-                        else
-                            "• SigmaMath processes all math solving and Smart Lens OCR locally in your device RAM.\n• Network permission is allowed solely for system/module updates — no screenshots, equations, or personal data ever leave your device.\n• Smart Lens automatically shields banking and payment apps.",
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 19.sp
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (isHindi)
+                                "• SigmaMath के सभी गणितीय समाधान और स्मार्ट लेंस OCR आपके डिवाइस की RAM में ऑफ़लाइन प्रोसेस होते हैं।\n• नेटवर्क अनुमति केवल आवश्यक सिस्टम/मॉड्यूल अपडेट के लिए है — कोई भी स्क्रीनशॉट, समीकरण या व्यक्तिगत डेटा बाहर नहीं भेजा जाता।\n• बैंकिंग व पेमेंट ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
+                            else
+                                "• SigmaMath processes all math solving and Smart Lens OCR locally in your device RAM.\n• Network permission is allowed solely for system/module updates — no screenshots, equations, or personal data ever leave your device.\n• Smart Lens automatically shields banking and payment apps.",
+                            style = MaterialTheme.typography.bodySmall,
+                            lineHeight = 19.sp
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { uriHandler.openUri(privacyPolicyUrl) }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("smartlens_online_privacy_link")
+                        ) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isHindi) "ऑनलाइन प्राइवेसी पॉलिसी खोलें" else "Open Online Privacy Policy",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
                 },
                 confirmButton = {
                     Button(onClick = { modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE }) {

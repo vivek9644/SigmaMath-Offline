@@ -33,16 +33,18 @@ object EquationNormalizer {
 
     private val WORD_PROBLEM_KEYWORDS = listOf(
         // Hindi Word Problem Keywords (कार्य, समय, चाल, लाभ, हानि, प्रतिशत, आदि)
-        "काम", "दिन", "लोग", "आधा", "घंटे", "समय", "चाल", "दूरी", "किलोमीटर", "किमी", "मीटर", "गति", "ट्रेन", "स्पीड",
-        "लाभ", "हानि", "प्रतिशत", "क्रय मूल्य", "विक्रय मूल्य", "रुपये", "रुपए", "अनुपात", "समानुपात",
-        "आयु", "उम्र", "वर्ष", "पिता", "पुत्र", "ब्याज", "मूलधन", "दर", "मिश्रधन", "साधारण ब्याज", "चक्रवृद्धि",
-        "कार्य", "क्षमता", "कार्यक्षमता", "टंकी", "नल", "पाइप", "औसत", "संख्या", "गुणनफल", "योग", "अंतर", "शेषफल",
+        "काम", "दिन", "लोग", "आधा", "घंटे", "समय", "चाल", "दूरी", "किलोमीटर", "किमी", "मीटर", "गति", "ट्रेन", "रेलगाड़ी", "स्पीड", "प्लेटफार्म",
+        "लाभ", "हानि", "प्रतिशत", "क्रय मूल्य", "विक्रय मूल्य", "अंकित मूल्य", "छूट", "बट्टा", "रुपये", "रुपए", "अनुपात", "समानुपात",
+        "आयु", "उम्र", "वर्ष", "साल", "पिता", "पुत्र", "ब्याज", "मूलधन", "दर", "मिश्रधन", "साधारण", "चक्रवृद्धि",
+        "कार्य", "क्षमता", "कार्यक्षमता", "टंकी", "नल", "पाइप", "मिलकर", "अकेला", "औसत", "संख्या", "गुणनफल", "योग", "अंतर", "शेषफल",
         "कितने", "कितना", "कितनी", "ज्ञात", "हल", "मान",
         // English Word Problem Keywords
-        "work", "days", "men", "people", "hours", "speed", "distance", "train", "profit", "loss", "percent",
-        "percentage", "ratio", "proportion", "age", "years", "interest", "principal", "rate", "simple interest",
-        "compound interest", "average", "sum", "difference", "product", "remainder", "tank", "pipe", "how many",
-        "how much", "find", "calculate", "solve", "total"
+        "work", "days", "men", "workers", "people", "hours", "together", "alone",
+        "speed", "distance", "train", "platform", "bridge", "km/h", "kmph", "m/s",
+        "profit", "loss", "cost price", "selling price", "marked price", "discount", "percent", "percentage",
+        "ratio", "proportion", "age", "years", "interest", "principal", "rate", "simple interest", "compound interest",
+        "average", "mean", "sum", "difference", "product", "remainder", "tank", "pipe", "cistern",
+        "how many", "how much", "find", "calculate", "solve", "total"
     )
 
     /**

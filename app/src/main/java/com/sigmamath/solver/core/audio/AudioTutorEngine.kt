@@ -353,49 +353,83 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
     }
 
     /**
-     * Converts mathematical equations and symbols into natural verbal words.
+     * Converts mathematical equations and symbols into natural verbal words without corrupting English words.
      */
     private fun cleanMathForSpeech(text: String, isHi: Boolean): String {
-        var clean = text
-            .replace("\\frac{", if (isHi) " " else " ")
-            .replace("\\sqrt{", if (isHi) " वर्गमूल " else " square root of ")
-            .replace("\\cdot", if (isHi) " गुणा " else " times ")
-            .replace("\\times", if (isHi) " गुणा " else " multiplied by ")
-            .replace("\\pm", if (isHi) " प्लस या माइनस " else " plus or minus ")
-            .replace("±", if (isHi) " प्लस या माइनस " else " plus or minus ")
-            .replace("x^2", if (isHi) " x स्क्वायर " else " x squared ")
-            .replace("x²", if (isHi) " x स्क्वायर " else " x squared ")
-            .replace("x^3", if (isHi) " x क्यूब " else " x cubed ")
-            .replace("x³", if (isHi) " x क्यूब " else " x cubed ")
-            .replace("^2", if (isHi) " स्क्वायर " else " squared ")
-            .replace("^3", if (isHi) " क्यूब " else " cubed ")
-            .replace("^", if (isHi) " की घात " else " to the power ")
-            .replace("d/dx", if (isHi) " d बाय dx " else " d by dx ")
-            .replace("int", if (isHi) " समाकलन " else " integral of ")
-            .replace("∫", if (isHi) " समाकलन " else " integral of ")
-            .replace("det", if (isHi) " सारणिक " else " determinant ")
-            .replace("Δx", if (isHi) " डेल्टा x " else " delta x ")
-            .replace("Δy", if (isHi) " डेल्टा y " else " delta y ")
-            .replace("Δ", if (isHi) " डेल्टा " else " delta ")
-            .replace("sin(", if (isHi) " साइन " else " sine of ")
-            .replace("cos(", if (isHi) " कॉस " else " cosine of ")
-            .replace("tan(", if (isHi) " टैन " else " tangent of ")
-            .replace("asin(", if (isHi) " आर्क साइन " else " arc sine of ")
-            .replace("acos(", if (isHi) " आर्क कॉस " else " arc cosine of ")
-            .replace("atan(", if (isHi) " आर्क टैन " else " arc tangent of ")
-            .replace("=", if (isHi) " बराबर " else " equals ")
-            .replace("+", if (isHi) " प्लस " else " plus ")
-            .replace(" - ", if (isHi) " माइनस " else " minus ")
-            .replace("*", if (isHi) " गुणा " else " times ")
-            .replace("/", if (isHi) " बटा " else " divided by ")
-            .replace("%", if (isHi) " प्रतिशत " else " percent ")
-            .replace("{", "")
-            .replace("}", "")
-            .replace("[", "")
-            .replace("]", "")
-            .replace(";", ", ")
-            .replace("√", if (isHi) " वर्गमूल " else " square root of ")
+        return formatSpeechText(text, isHi)
+    }
 
-        return clean.trim()
+    companion object {
+        internal fun formatSpeechText(text: String, isHi: Boolean): String {
+            var clean = text
+                // Strip decorative symbols & markdown
+                .replace(Regex("""[✓⚠️🎯💡⚡📋📐🎙️🔄📝📊🔴🟢🟡⚪━*_`]"""), " ")
+                .replace("\\frac{", " ")
+                .replace("\\sqrt{", if (isHi) " वर्गमूल " else " square root of ")
+                .replace("\\cdot", if (isHi) " गुणा " else " times ")
+                .replace("\\times", if (isHi) " गुणा " else " multiplied by ")
+                .replace("\\pm", if (isHi) " प्लस या माइनस " else " plus or minus ")
+                .replace("±", if (isHi) " प्लस या माइनस " else " plus or minus ")
+                .replace("d²/dx²", if (isHi) " d स्क्वायर बाय dx स्क्वायर " else " second derivative with respect to x ")
+                .replace("d/dx", if (isHi) " d बाय dx " else " d by dx ")
+                .replace(Regex("""∂/∂([a-zA-Z])""")) { mr ->
+                    val v = mr.groupValues[1]
+                    if (isHi) " आंशिक अवकलन सापेक्ष $v " else " partial derivative with respect to $v "
+                }
+                .replace("x^2", if (isHi) " x स्क्वायर " else " x squared ")
+                .replace("x²", if (isHi) " x स्क्वायर " else " x squared ")
+                .replace("x^3", if (isHi) " x क्यूब " else " x cubed ")
+                .replace("x³", if (isHi) " x क्यूब " else " x cubed ")
+                .replace("^2", if (isHi) " स्क्वायर " else " squared ")
+                .replace("^3", if (isHi) " क्यूब " else " cubed ")
+                .replace("^", if (isHi) " की घात " else " to the power ")
+                // Word-boundary math keywords ONLY (never corrupts point, intercept, interval, determinant)
+                .replace(Regex("""\bint\b"""), if (isHi) " समाकलन " else " integral of ")
+                .replace("∫", if (isHi) " समाकलन " else " integral of ")
+                .replace(Regex("""\bdet\b"""), if (isHi) " सारणिक " else " determinant ")
+                .replace("Δx", if (isHi) " डेल्टा x " else " delta x ")
+                .replace("Δy", if (isHi) " डेल्टा y " else " delta y ")
+                .replace("Δ", if (isHi) " डेल्टा " else " delta ")
+                .replace(Regex("""\bsin\("""), if (isHi) " साइन " else " sine of ")
+                .replace(Regex("""\bcos\("""), if (isHi) " कॉस " else " cosine of ")
+                .replace(Regex("""\btan\("""), if (isHi) " टैन " else " tangent of ")
+                .replace(Regex("""\basin\("""), if (isHi) " आर्क साइन " else " arc sine of ")
+                .replace(Regex("""\bacos\("""), if (isHi) " आर्क कॉस " else " arc cosine of ")
+                .replace(Regex("""\batan\("""), if (isHi) " आर्क टैन " else " arc tangent of ")
+                .replace(Regex("""\blog10\("""), if (isHi) " लॉग आधार दस " else " log base 10 of ")
+                .replace(Regex("""\blog2\("""), if (isHi) " लॉग आधार दो " else " log base 2 of ")
+                .replace(Regex("""\blog\("""), if (isHi) " लॉग " else " log of ")
+                .replace(Regex("""\bln\("""), if (isHi) " नेचुरल लॉग " else " natural log of ")
+                .replace(Regex("""\bsqrt\("""), if (isHi) " वर्गमूल " else " square root of ")
+                .replace(Regex("""\bcbrt\("""), if (isHi) " घनमूल " else " cube root of ")
+                .replace("≤", if (isHi) " छोटा या बराबर " else " less than or equal to ")
+                .replace("≥", if (isHi) " बड़ा या बराबर " else " greater than or equal to ")
+                .replace("≠", if (isHi) " बराबर नहीं " else " not equal to ")
+                .replace("→", if (isHi) " की ओर अग्रसर " else " approaches ")
+                .replace("∞", if (isHi) " अनंत " else " infinity ")
+                .replace("=", if (isHi) " बराबर " else " equals ")
+                .replace("+", if (isHi) " प्लस " else " plus ")
+                .replace(" - ", if (isHi) " माइनस " else " minus ")
+                .replace("*", if (isHi) " गुणा " else " times ")
+                .replace("·", if (isHi) " गुणा " else " times ")
+                .replace("×", if (isHi) " गुणा " else " multiplied by ")
+                .replace("÷", if (isHi) " भाग " else " divided by ")
+                // Speak math fractions/divisions without corrupting prose slashes like "BODMAS / PEMDAS" or "LHS / RHS"
+                .replace(Regex("""(\d|\)|[xyzxyzXYZ])\s*/\s*(\d|\(|[xyzXYZ])""")) { mr ->
+                    val sep = if (isHi) " बटा " else " over "
+                    "${mr.groupValues[1]}$sep${mr.groupValues[2]}"
+                }
+                .replace(" / ", if (isHi) ", " else ", ")
+                .replace("%", if (isHi) " प्रतिशत " else " percent ")
+                .replace("{", "")
+                .replace("}", "")
+                .replace("[", "")
+                .replace("]", "")
+                .replace(";", ", ")
+                .replace("√", if (isHi) " वर्गमूल " else " square root of ")
+
+            clean = clean.replace(Regex("""\s+"""), " ")
+            return clean.trim()
+        }
     }
 }

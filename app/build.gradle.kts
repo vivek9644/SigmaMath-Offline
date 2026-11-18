@@ -89,6 +89,8 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.google.mlkit.text.recognition)
+    implementation(libs.google.mlkit.text.recognition.devanagari)
+    implementation(libs.google.mlkit.digital.ink)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

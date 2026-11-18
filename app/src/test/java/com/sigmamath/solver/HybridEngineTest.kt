@@ -137,12 +137,188 @@ class HybridEngineTest {
         // Ensure text is preserved completely without broken characters
         assertEquals(hindiText, parsed.text)
 
-        // Offline guidance check for narrative word problems (without Internet/AI prompt)
-        val offlineSol = SmartMathEngine.solve(hindiText, "hi")
+        // WordProblemSolver should solve structured Hindi Time & Work problems accurately on-device
+        val workSol = SmartMathEngine.solve(hindiText, "hi")
         assertTrue(
-            "Unparsed narrative word problem should trigger offline guidance fallback",
-            SmartMathEngine.isOfflineLimited(offlineSol)
+            "Hindi Time & Work word problem should solve accurately (expected 15/8)",
+            !SmartMathEngine.isOfflineLimited(workSol) && workSol.finalAnswer.contains("15/8")
         )
-        assertTrue(offlineSol.approach.contains("ऑफ़लाइन"))
+
+        // Truly non-math narrative text should still fall back cleanly
+        val nonMath = SmartMathEngine.solve("आज मौसम बहुत सुहावना है और हवा चल रही है", "hi")
+        assertTrue(
+            "Unparsed narrative sentence should trigger offline guidance fallback",
+            SmartMathEngine.isOfflineLimited(nonMath)
+        )
+        assertTrue(nonMath.approach.contains("ऑफ़लाइन"))
+    }
+
+    @Test
+    fun testCriticalBugFixesLogTrigBinomialQuadraticCalculus() {
+        // 1. Logarithm compound argument
+        val logSol = SmartMathEngine.solve("log(10 * 100)", "en")
+        assertEquals("3", logSol.finalAnswer)
+
+        // 2. Trigonometry identities & compound trig
+        val trigPythNum = SmartMathEngine.solve("sin(45)^2 + cos(45)^2", "en")
+        assertEquals("1", trigPythNum.finalAnswer)
+
+        val trigDouble = SmartMathEngine.solve("2 * sin(30) * cos(30)", "en")
+        assertTrue(
+            "Expected √3/2 (~0.866), got ${trigDouble.finalAnswer}",
+            trigDouble.finalAnswer.contains("√3/2") || trigDouble.finalAnswer.contains("0.866")
+        )
+
+        val trigIdentity = SmartMathEngine.solve("sin(x)^2 + cos(x)^2 = 1", "en")
+        assertTrue(trigIdentity.finalAnswer.contains("1"))
+
+        // 3. Binomial cube expansion
+        val cubeSol = SmartMathEngine.solve("(x + 2)^3", "en")
+        assertTrue(cubeSol.finalAnswer.contains("x³"))
+        assertTrue(cubeSol.finalAnswer.contains("6x²"))
+        assertTrue(cubeSol.finalAnswer.contains("12x"))
+        assertTrue(cubeSol.finalAnswer.contains("+ 8"))
+
+        // 4. Symbolic derivatives (Product Rule, Chain Rule, 2nd Order)
+        val prodDeriv = SmartMathEngine.solve("d/dx(x * sin(x))", "en")
+        assertTrue(prodDeriv.finalAnswer.contains("cos(x)") && prodDeriv.finalAnswer.contains("sin(x)"))
+
+        val chainDeriv = SmartMathEngine.solve("d/dx((2x + 1)^4)", "en")
+        assertTrue(chainDeriv.finalAnswer.contains("8") && chainDeriv.finalAnswer.contains("2x + 1"))
+
+        val secondDeriv = SmartMathEngine.solve("d²/dx²(x^3)", "en")
+        assertTrue(secondDeriv.finalAnswer.contains("6x"))
+
+        // 5. Limits, Series, Definite & Indefinite Integrals
+        val limSol = SmartMathEngine.solve("lim x->0 (sin(x)/x)", "en")
+        assertEquals("1", limSol.finalAnswer)
+
+        val sumSol = SmartMathEngine.solve("sum(k, k, 1, 4)", "en")
+        assertEquals("10", sumSol.finalAnswer)
+
+        val prodSol = SmartMathEngine.solve("product(k, k, 1, 4)", "en")
+        assertEquals("24", prodSol.finalAnswer)
+
+        val defIntSol = SmartMathEngine.solve("∫_0^2 (3x^2) dx", "en")
+        assertEquals("8", defIntSol.finalAnswer)
+
+        val indefIntSol = SmartMathEngine.solve("integrate 2x dx", "en")
+        assertTrue(indefIntSol.finalAnswer.contains("x²") && indefIntSol.finalAnswer.contains("+ C"))
+
+        // 6. Reordered Quadratic & Inequality & Single non-x var
+        val reorderedQuad = SmartMathEngine.solve("5x + x^2 + 6 = 0", "en")
+        assertTrue(reorderedQuad.finalAnswer.contains("-2") && reorderedQuad.finalAnswer.contains("-3"))
+
+        val ineqSol = SmartMathEngine.solve("2x + 5 < 15", "en")
+        assertTrue(ineqSol.finalAnswer.contains("x < 5"))
+
+        val yVarSol = SmartMathEngine.solve("3y - 6 = 0", "en")
+        assertTrue(yVarSol.finalAnswer.contains("y = 2"))
+
+        // 7. Strict rejection of malformed inputs (no silent defaults)
+        val badLog = SmartMathEngine.solve("log(abc)", "en")
+        assertTrue("Malformed log(abc) must fail cleanly instead of silent default", SmartMathEngine.isOfflineLimited(badLog))
+    }
+
+    @Test
+    fun testSharedGraphEvaluatorAndAudioSpeechSafety() {
+        val ySin = SmartMathEngine.evaluateFunctionAt("f(x) = 2*sin(x) + 1", 0.0)
+        assertEquals(1.0, ySin, 1e-6)
+
+        val speech = com.sigmamath.solver.core.audio.AudioTutorEngine.formatSpeechText(
+            "Find the y-intercept at this point in the interval using determinant and BODMAS / PEMDAS or LHS / RHS.",
+            isHi = false
+        )
+        assertTrue("Must not corrupt 'intercept'", speech.contains("intercept"))
+        assertTrue("Must not corrupt 'point'", speech.contains("point"))
+        assertTrue("Must not corrupt 'interval'", speech.contains("interval"))
+        assertTrue("Must not corrupt 'determinant'", speech.contains("determinant"))
+        assertTrue("Must preserve prose terms", speech.contains("BODMAS") && speech.contains("PEMDAS"))
+    }
+
+    @Test
+    fun testWordProblemSolverComprehensiveDomains() {
+        // 1. Pipes & Cisterns (one fills in 10h, one empties in 15h -> fills in 30h)
+        val pipeSol = SmartMathEngine.solve("A pipe can fill a tank in 10 hours and another pipe can empty it in 15 hours", "en")
+        assertTrue(!SmartMathEngine.isOfflineLimited(pipeSol))
+        assertTrue(pipeSol.finalAnswer.contains("30"))
+
+        // 2. Speed unit conversion (72 km/h -> 20 m/s)
+        val speedConv = SmartMathEngine.solve("72 km/h को m/s में बदलें", "hi")
+        assertTrue(!SmartMathEngine.isOfflineLimited(speedConv))
+        assertTrue(speedConv.finalAnswer.contains("20"))
+
+        // 3. Profit & Loss % (CP = 400, SP = 500 -> 25% profit)
+        val plSol = SmartMathEngine.solve("यदि क्रय मूल्य 400 रुपये और विक्रय मूल्य 500 रुपये है तो लाभ प्रतिशत ज्ञात करें", "hi")
+        assertTrue(!SmartMathEngine.isOfflineLimited(plSol))
+        assertTrue(plSol.finalAnswer.contains("25%"))
+
+        // 4. Simple Interest (P = 2000, R = 5%, T = 3 years -> SI = 300)
+        val siSol = SmartMathEngine.solve("Find simple interest on principal 2000 at rate 5% for 3 years", "en")
+        assertTrue(!SmartMathEngine.isOfflineLimited(siSol))
+        assertTrue(siSol.finalAnswer.contains("300"))
+
+        // 5. Average Speed (60 km/h and 40 km/h -> 48 km/h)
+        val avgSpeed = SmartMathEngine.solve("Find average speed for two equal distances at 60 km/h and 40 km/h", "en")
+        assertTrue(!SmartMathEngine.isOfflineLimited(avgSpeed))
+        assertTrue(avgSpeed.finalAnswer.contains("48"))
+
+        // 6. Age Sum & Difference (Sum = 50, Diff = 10 -> 30, 20)
+        val ageSol = SmartMathEngine.solve("Sum of ages is 50 and difference is 10", "en")
+        assertTrue(!SmartMathEngine.isOfflineLimited(ageSol))
+        assertTrue(ageSol.finalAnswer.contains("30") && ageSol.finalAnswer.contains("20"))
+
+        // 7. Percentage increase (200 increased by 15% -> 230)
+        val pctInc = SmartMathEngine.solve("200 में 15% वृद्धि करने पर नया मान क्या होगा", "hi")
+        assertTrue(!SmartMathEngine.isOfflineLimited(pctInc))
+        assertTrue(pctInc.finalAnswer.contains("230"))
+    }
+
+    @Test
+    fun testOcr2DMathReconstructionAndHistoryCategories() {
+        // Vertical stacked fraction reconstruction
+        val fractionSnippets = listOf(
+            com.sigmamath.solver.core.util.MathOcrProcessor.BoxedSnippet("2x + 1", 100, 20, 220, 60),
+            com.sigmamath.solver.core.util.MathOcrProcessor.BoxedSnippet("----", 95, 65, 225, 73),
+            com.sigmamath.solver.core.util.MathOcrProcessor.BoxedSnippet("3", 145, 80, 175, 118)
+        )
+        assertEquals("(2x + 1)/(3)", com.sigmamath.solver.core.util.MathOcrProcessor.reconstructSnippets(fractionSnippets))
+
+        // Raised superscript reconstruction
+        val supSnippets = listOf(
+            com.sigmamath.solver.core.util.MathOcrProcessor.BoxedSnippet("x", 40, 40, 70, 90),
+            com.sigmamath.solver.core.util.MathOcrProcessor.BoxedSnippet("2", 72, 32, 92, 60)
+        )
+        assertEquals("x^2", com.sigmamath.solver.core.util.MathOcrProcessor.reconstructSnippets(supSnippets))
+
+        // History category filtering across expanded chips (Hindi & English)
+        assertTrue(com.sigmamath.solver.ui.viewmodel.MathViewModel.matchesHistoryCategory("आव्यूह (Matrices)", "Matrices"))
+        assertTrue(com.sigmamath.solver.ui.viewmodel.MathViewModel.matchesHistoryCategory("इबारती प्रश्न (Word Problems)", "Word Problems"))
+        assertTrue(com.sigmamath.solver.ui.viewmodel.MathViewModel.matchesHistoryCategory("लघुगणक (Logarithms)", "Logarithms"))
+        assertTrue(com.sigmamath.solver.ui.viewmodel.MathViewModel.matchesHistoryCategory("क्रमचय और संचय (Combinatorics)", "Combinatorics"))
+        assertTrue(com.sigmamath.solver.ui.viewmodel.MathViewModel.matchesHistoryCategory("भिन्न (Fractions)", "Fractions"))
+        assertTrue(com.sigmamath.solver.ui.viewmodel.MathViewModel.matchesHistoryCategory("रैखिक समीकरण युग्म (Linear System)", "Linear Systems"))
+    }
+
+    @Test
+    fun test3DSurfaceEvaluatorAndAlternativeMethodSync() {
+        // 1. Classic 3D surfaces
+        assertEquals(1.0, com.sigmamath.solver.lens.evaluate3DSurface("sin(r)/r", 0.0, 0.0), 1e-6)
+        assertEquals(1.2, com.sigmamath.solver.lens.evaluate3DSurface("x^2 + y^2", 2.0, 2.0), 1e-6)
+        assertEquals(0.0, com.sigmamath.solver.lens.evaluate3DSurface("x^2 - y^2", 2.0, 2.0), 1e-6)
+        assertEquals(0.0, com.sigmamath.solver.lens.evaluate3DSurface("cos(x)*sin(y)", 0.0, 0.0), 1e-6)
+
+        // 2. Arbitrary 1-variable f(x) extruded cleanly into finite 3D height
+        val zQuad = com.sigmamath.solver.lens.evaluate3DSurface("x^2 - 4", 2.0, 0.0)
+        assertTrue(!zQuad.isNaN() && !zQuad.isInfinite())
+        assertEquals(0.0, zQuad, 1e-6)
+
+        // 3. Quadratic alternative method (Method-2) carries distinct approach & steps for Audio/PDF/Copy sync
+        val quad = SmartMathEngine.solve("x^2 - 5x + 6 = 0", "en")
+        assertTrue("Quadratic should expose an alternative method", quad.alternativeMethods.isNotEmpty())
+        val alt = quad.alternativeMethods.first()
+        val method2Solution = quad.copy(steps = alt.steps, approach = alt.methodNameEn.ifBlank { alt.methodName })
+        assertTrue(method2Solution.approach != quad.approach)
+        assertTrue(method2Solution.steps.isNotEmpty())
     }
 }

@@ -259,7 +259,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                             val badgeText = when (sc.contextType) {
                                 ContextType.MATH_EQUATION -> if (isHindi) "⚡ गणित समीकरण पहचाना" else "⚡ Math Detected"
                                 ContextType.TEXT_SNIPPET -> if (isHindi) "📝 स्क्रीन टेक्स्ट पहचाना" else "📝 Screen Text Detected"
-                                else -> if (isHindi) "⚡ 100% ऑफ़लाइन लेंस" else "⚡ 100% Offline Lens"
+                                else -> if (isHindi) "⚡ ऑफ़लाइन-फर्स्ट लेंस" else "⚡ Offline-First Lens"
                             }
                             Text(
                                 text = badgeText,

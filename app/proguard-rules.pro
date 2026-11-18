@@ -15,3 +15,10 @@
 # Jetpack Compose
 -keepclassmembers class * extends androidx.compose.ui.Modifier { *; }
 
+# Strip debug/verbose/info Logcat calls in release builds
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+

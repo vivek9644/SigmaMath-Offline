@@ -88,16 +88,10 @@ class OverlayStateCoordinator(
     fun checkClipboardForMath() {
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-            if (clipboard.hasPrimaryClip()) {
-                val clip = clipboard.primaryClip
-                if (clip != null && clip.itemCount > 0) {
-                    val text = clip.getItemAt(0).text?.toString()?.trim()
-                    if (!text.isNullOrBlank() && (equation.value.isBlank() || equation.value == "2x + 5 = 15")) {
-                        if (InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(text) &&
-                            EquationNormalizer.isLikelyMathExpression(text)) {
-                            equation.value = EquationNormalizer.normalize(text)
-                        }
-                    }
+            val safeMath = InputIntelligenceManager.SensitiveClipboardFilter.sanitizeAndExtractMath(clipboard)
+            if (!safeMath.isNullOrBlank() && (equation.value.isBlank() || equation.value == "2x + 5 = 15")) {
+                if (EquationNormalizer.isLikelyMathExpression(safeMath)) {
+                    equation.value = EquationNormalizer.normalize(safeMath)
                 }
             }
         } catch (_: Exception) {}
@@ -118,9 +112,17 @@ class OverlayStateCoordinator(
         equation.value = cleaned
         errorMessage.value = null
 
+        val app = context.applicationContext as? SigmaMathApplication
+        val prefSolLang = app?.container?.preferencesManager?.userPreferences?.value?.solutionLanguage ?: "auto"
+        val uiLang = getLanguage()
         val hasHindi = cleaned.any { it in '\u0900'..'\u097F' }
-        val isHi = hasHindi || getLanguage() == "hi"
-        val targetLang = if (isHi) "hi" else "en"
+        val targetLang = when {
+            prefSolLang.equals("hi", ignoreCase = true) || prefSolLang.equals("hindi", ignoreCase = true) -> "hi"
+            prefSolLang.equals("en", ignoreCase = true) || prefSolLang.equals("english", ignoreCase = true) -> "en"
+            hasHindi -> "hi"
+            uiLang.equals("hi", ignoreCase = true) -> "hi"
+            else -> "en"
+        }
 
         // 1. On-Device Instant Fast Path
         val localFast = try {
@@ -137,7 +139,6 @@ class OverlayStateCoordinator(
 
             serviceScope.launch(Dispatchers.IO) {
                 try {
-                    val app = context.applicationContext as? SigmaMathApplication
                     app?.container?.mathRepository?.saveSolution(localFast, targetLang, "LOCAL_COMPLETED")
                 } catch (e: Exception) {
                     Logger.w("Could not save local overlay solution: ${e.message}", TAG)
@@ -150,19 +151,11 @@ class OverlayStateCoordinator(
         isLoading.value = true
         activeSolveJob = serviceScope.launch(Dispatchers.IO) {
             try {
-                val app = context.applicationContext as? SigmaMathApplication
                 val container = app?.container
                 val finalSol = if (container != null) {
-                    val prefSolLang = container.preferencesManager.userPreferences.value.solutionLanguage
-                    val solLang = when {
-                        prefSolLang.equals("hi", ignoreCase = true) -> "hi"
-                        prefSolLang.equals("en", ignoreCase = true) -> "en"
-                        hasHindi -> "hi"
-                        else -> targetLang
-                    }
                     container.mathRepository.solveAndSave(
                         equation = cleaned,
-                        language = solLang
+                        language = targetLang
                     )
                 } else {
                     SmartMathEngine.solve(cleaned, targetLang)

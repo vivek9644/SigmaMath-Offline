@@ -120,6 +120,7 @@ fun FloatingWorkspaceOverlay(
     onOpacityChange: (Float) -> Unit,
     onResizeDelta: (Float, Float) -> Unit,
     isHindi: Boolean = false,
+    autoStartVoiceSeq: Long = 0L,
     onPinChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -133,6 +134,8 @@ fun FloatingWorkspaceOverlay(
     // Offline Voice Recognizer
     val voiceRecognizer = remember { FloatingVoiceRecognizer(context) }
     val voiceState by voiceRecognizer.voiceState.collectAsState()
+    val voiceRms by voiceRecognizer.rmsLevel.collectAsState()
+    val voicePartial by voiceRecognizer.partialText.collectAsState()
     val audioState by audioTutorEngine.state.collectAsState()
     val isTtsSpeaking = audioState == AudioTutorState.SPEAKING
 
@@ -141,6 +144,28 @@ fun FloatingWorkspaceOverlay(
     DisposableEffect(Unit) {
         onDispose {
             voiceRecognizer.destroy()
+        }
+    }
+
+    LaunchedEffect(autoStartVoiceSeq) {
+        if (autoStartVoiceSeq > 0L) {
+            selectedTabIndex = MiniOsTab.SOLVER.ordinal
+            if (voiceRecognizer.hasAudioPermission()) {
+                voiceRecognizer.startListening(isHindi = isHindi)
+            } else {
+                Toast.makeText(
+                    context,
+                    if (isHindi) "वॉइस इनपुट के लिए माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission required for voice input",
+                    Toast.LENGTH_LONG
+                ).show()
+                try {
+                    val intent = Intent(context, com.sigmamath.solver.MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION", true)
+                    }
+                    context.startActivity(intent)
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -340,27 +365,61 @@ fun FloatingWorkspaceOverlay(
                 }
             }
 
-            // Voice Status indicator
+            // Voice Status & Animated Waveform indicator
             if (isVoiceActive) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xDDFF4081))
-                        .padding(vertical = 4.dp, horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .background(Color(0xDDDB2777))
+                        .padding(vertical = 6.dp, horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color.White))
-                    Spacer(Modifier.width(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.height(18.dp)
+                    ) {
+                        val scales = listOf(0.45f, 0.8f, 1.0f, 0.75f, 0.5f)
+                        scales.forEach { s ->
+                            val barH = (5f + voiceRms * 13f * s).coerceIn(4f, 18f).dp
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(barH)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                        }
+                    }
                     Text(
-                        text = if (voiceState is VoiceState.Starting) {
-                            if (isHindi) "माइक्रोफ़ोन चालू हो रहा है..." else "Starting microphone..."
-                        } else {
-                            if (isHindi) "सुन रहा हूँ... हिंदी या अंग्रेज़ी में गणित का सवाल बोलें" else "Listening... Speak your math question in Hindi or English"
+                        text = when {
+                            voiceState is VoiceState.Starting ->
+                                if (isHindi) "माइक्रोफ़ोन चालू हो रहा है..." else "Starting microphone..."
+                            voicePartial.isNotBlank() -> voicePartial
+                            else ->
+                                if (isHindi) "सुन रहा हूँ... हिंदी या अंग्रेज़ी में बोलें" else "Listening... Speak your math problem"
                         },
                         color = Color.White,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    IconButton(
+                        onClick = { voiceRecognizer.stopListening() },
+                        modifier = Modifier
+                            .size(26.dp)
+                            .background(Color.White.copy(alpha = 0.2f), CircleShape)
+                    ) {
+                        Icon(
+                            Icons.Default.Stop,
+                            contentDescription = if (isHindi) "रोकें" else "Stop",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
 

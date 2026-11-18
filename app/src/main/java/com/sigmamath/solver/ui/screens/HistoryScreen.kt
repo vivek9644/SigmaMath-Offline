@@ -44,9 +44,35 @@ fun HistoryScreen(
     var showClearDialog by remember { mutableStateOf(false) }
 
     val categories = if (isHindi) {
-        listOf("All" to "सभी", "Favorites" to "पसंदीदा ⭐", "Algebra" to "बीजगणित", "Calculus" to "कलन", "Trigonometry" to "त्रिकोणमिति", "Arithmetic" to "अंकगणित")
+        listOf(
+            "All" to "सभी",
+            "Favorites" to "पसंदीदा ⭐",
+            "Algebra" to "बीजगणित",
+            "Calculus" to "कलन",
+            "Trigonometry" to "त्रिकोणमिति",
+            "Arithmetic" to "अंकगणित",
+            "Matrices" to "आव्यूह",
+            "Logarithms" to "लघुगणक",
+            "Combinatorics" to "क्रमचय-संचय",
+            "Fractions" to "भिन्न",
+            "Linear Systems" to "युग्म समीकरण",
+            "Word Problems" to "इबारती प्रश्न"
+        )
     } else {
-        listOf("All" to "All", "Favorites" to "Favorites ⭐", "Algebra" to "Algebra", "Calculus" to "Calculus", "Trigonometry" to "Trigonometry", "Arithmetic" to "Arithmetic")
+        listOf(
+            "All" to "All",
+            "Favorites" to "Favorites ⭐",
+            "Algebra" to "Algebra",
+            "Calculus" to "Calculus",
+            "Trigonometry" to "Trigonometry",
+            "Arithmetic" to "Arithmetic",
+            "Matrices" to "Matrices",
+            "Logarithms" to "Logarithms",
+            "Combinatorics" to "Combinatorics",
+            "Fractions" to "Fractions",
+            "Linear Systems" to "Linear Systems",
+            "Word Problems" to "Word Problems"
+        )
     }
 
     BoxWithConstraints(
@@ -288,13 +314,19 @@ fun HistoryItemCard(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     val catText = if (isHindi) {
-                        when (item.category) {
-                            "Algebra" -> "बीजगणित"
-                            "Calculus" -> "कलन"
-                            "Trigonometry" -> "त्रिकोणमिति"
-                            "Arithmetic" -> "अंकगणित"
-                            "Geometry" -> "ज्यामिति"
-                            "Matrices" -> "आव्यूह"
+                        val lowerCat = item.category.lowercase()
+                        when {
+                            lowerCat.contains("matrix") || lowerCat.contains("matrices") -> "आव्यूह"
+                            lowerCat.contains("log") -> "लघुगणक"
+                            lowerCat.contains("combinat") -> "क्रमचय-संचय"
+                            lowerCat.contains("fraction") -> "भिन्न"
+                            lowerCat.contains("linear system") -> "युग्म समीकरण"
+                            lowerCat.contains("word problem") || lowerCat.contains("इबारती") -> "इबारती प्रश्न"
+                            lowerCat.contains("algebra") || lowerCat.contains("polynomial") || lowerCat.contains("quadratic") || lowerCat.contains("inequal") -> "बीजगणित"
+                            lowerCat.contains("calculus") || lowerCat.contains("derivative") || lowerCat.contains("integral") || lowerCat.contains("limit") || lowerCat.contains("series") -> "कलन"
+                            lowerCat.contains("trig") -> "त्रिकोणमिति"
+                            lowerCat.contains("arithmetic") || lowerCat.contains("percent") -> "अंकगणित"
+                            lowerCat.contains("geometry") -> "ज्यामिति"
                             else -> item.category
                         }
                     } else item.category

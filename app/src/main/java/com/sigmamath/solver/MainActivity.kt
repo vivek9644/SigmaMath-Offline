@@ -146,7 +146,7 @@ fun SigmaMathApp(
     onLaunchActionConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var currentTab by remember { mutableStateOf(ScreenTab.SMART_LENS) }
+    var currentTab by remember { mutableStateOf(ScreenTab.SOLVER) }
     var solverLaunchTarget by remember { mutableStateOf(SolverLaunchTarget.NONE) }
     var triggerAccessibilityDisclosure by remember { mutableStateOf(false) }
     val language by viewModel.language.collectAsState()
@@ -161,22 +161,6 @@ fun SigmaMathApp(
             Toast.makeText(context, if (isHindi) "माइक्रोफ़ोन अनुमति स्वीकृत!" else "Microphone permission granted!", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, if (isHindi) "वॉइस इनपुट हेतु माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission is required for voice input", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    // Runtime Permission Launcher: POST_NOTIFICATIONS (Android 13+ / API 33+)
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        com.sigmamath.solver.core.util.Logger.i("POST_NOTIFICATIONS granted: $isGranted", "MainActivity")
-    }
-
-    // Check runtime notification permission on startup
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
         }
     }
 
@@ -335,7 +319,7 @@ fun SigmaMathApp(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (isHindi) "🔒 100% ऑफ़लाइन गोपनीयता सिद्धांत:" else "🔒 100% Offline Privacy Principles:",
+                                text = if (isHindi) "🔒 ऑफ़लाइन-फर्स्ट गोपनीयता सिद्धांत:" else "🔒 Offline-First Privacy Principles:",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -451,8 +435,8 @@ fun SigmaMathApp(
         )
     }
 
-    BackHandler(enabled = currentTab != ScreenTab.SMART_LENS) {
-        currentTab = ScreenTab.SMART_LENS
+    BackHandler(enabled = currentTab != ScreenTab.SOLVER) {
+        currentTab = ScreenTab.SOLVER
     }
 
     Scaffold(
@@ -460,7 +444,7 @@ fun SigmaMathApp(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             val bottomNavTabs = remember {
-                listOf(ScreenTab.SMART_LENS, ScreenTab.SOLVER, ScreenTab.SETTINGS)
+                listOf(ScreenTab.SOLVER, ScreenTab.SMART_LENS, ScreenTab.FORMULAS, ScreenTab.SETTINGS)
             }
 
             // Modern, Smart & Compact Floating Pill Navigation Dock
@@ -468,7 +452,7 @@ fun SigmaMathApp(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 24.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
@@ -477,7 +461,7 @@ fun SigmaMathApp(
                     tonalElevation = 6.dp,
                     shadowElevation = 10.dp,
                     modifier = Modifier
-                        .widthIn(max = 400.dp)
+                        .widthIn(max = 460.dp)
                         .fillMaxWidth()
                         .border(
                             width = 1.dp,
@@ -489,8 +473,8 @@ fun SigmaMathApp(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceAround,
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         bottomNavTabs.forEach { tab ->
@@ -501,6 +485,7 @@ fun SigmaMathApp(
                                 shape = RoundedCornerShape(22.dp),
                                 color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
                                 modifier = Modifier
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(22.dp))
                                     .clickable(
                                         interactionSource = interactionSource,
@@ -511,7 +496,7 @@ fun SigmaMathApp(
                                     .testTag("nav_tab_${tab.name.lowercase()}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
@@ -523,7 +508,7 @@ fun SigmaMathApp(
                                     )
                                     AnimatedVisibility(visible = isSelected) {
                                         Row {
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.width(5.dp))
                                             Text(
                                                 text = if (isHindi) tab.titleHi else tab.titleEn,
                                                 style = MaterialTheme.typography.labelMedium,

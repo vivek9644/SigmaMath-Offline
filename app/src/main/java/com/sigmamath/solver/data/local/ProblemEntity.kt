@@ -63,7 +63,7 @@ data class ProblemEntity(
             }
             stepsList
         } catch (e: Exception) {
-            Log.e("ProblemEntity", "Failed to parse steps JSON: $stepsRaw", e)
+            Log.e("ProblemEntity", "Failed to parse steps JSON", e)
             emptyList()
         }
     }

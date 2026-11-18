@@ -29,8 +29,8 @@
   <main class="container">
     <article class="doc-section">
       <span class="badge">
-        <span data-lang="en">Effective Date: November 15, 2026</span>
-        <span data-lang="hi">प्रभावी तिथि: 15 नवंबर 2026</span>
+        <span data-lang="en">Effective Date: November 17, 2026</span>
+        <span data-lang="hi">प्रभावी तिथि: 17 नवंबर 2026</span>
       </span>
       <h1>
         <span data-lang="en">Privacy Policy for SigmaMath</span>
@@ -132,8 +132,8 @@
           <tr>
             <td><code>RECORD_AUDIO</code></td>
             <td>
-              <span data-lang="en">Optional push-to-talk microphone input to dictate math equations. Requests Android's offline speech recognizer (<code>EXTRA_PREFER_OFFLINE</code>) and never records in the background.</span>
-              <span data-lang="hi">वॉइस से समीकरण बोलने के लिए वैकल्पिक पुश-टू-टॉक उपयोग। यह ऑफ़लाइन स्पीच पहचान का उपयोग करता है और बैकग्राउंड में रिकॉर्डिंग नहीं करता।</span>
+              <span data-lang="en">Optional push-to-talk microphone input to dictate math equations. Requests Android's offline speech recognizer (<code>EXTRA_PREFER_OFFLINE</code>) and never records in the background. Note: if an offline speech pack is not installed on your device, Android's system SpeechRecognizer may route voice dictation through your device's configured system speech service.</span>
+              <span data-lang="hi">वॉइस से समीकरण बोलने के लिए वैकल्पिक पुश-टू-टॉक उपयोग। यह Android की ऑफ़लाइन स्पीच पहचान (<code>EXTRA_PREFER_OFFLINE</code>) का अनुरोध करता है और बैकग्राउंड में कभी रिकॉर्डिंग नहीं करता। नोट: यदि डिवाइस में ऑफ़लाइन स्पीच पैक इंस्टॉल न हो, तो Android का सिस्टम SpeechRecognizer आपके डिवाइस की डिफ़ॉल्ट सिस्टम वॉइस सेवा का उपयोग कर सकता है।</span>
             </td>
           </tr>
           <tr>
@@ -153,15 +153,15 @@
           <tr>
             <td><code>AccessibilityService</code> (<a href="/accessibility-disclosure">Full Disclosure</a>)</td>
             <td>
-              <span data-lang="en">Optional feature enabled manually by the user to read math equations under the Smart Lens, capture on-demand Area Snips in RAM via ML Kit OCR, and AutoFill answers into input fields.</span>
-              <span data-lang="hi">उपयोगकर्ता द्वारा सेटिंग्स में मैन्युअल रूप से चालू की जाने वाली वैकल्पिक सुविधा, जो स्क्रीन पर गणित पहचानने, एरिया स्निप OCR और AutoFill में मदद करती है।</span>
+              <span data-lang="en">Optional feature enabled manually by the user to read math equations strictly on-demand when you aim the Smart Lens or tap Screen Scan, capture ephemeral Area Snips in RAM via ML Kit OCR, and AutoFill answers into input fields. Never passively reads or caches background app content.</span>
+              <span data-lang="hi">उपयोगकर्ता द्वारा सेटिंग्स में मैन्युअल रूप से चालू की जाने वाली वैकल्पिक सुविधा, जो केवल आपके द्वारा लेंस ले जाने या स्क्रीन स्कैन दबाने पर ही गणित पहचानती है, RAM में क्षणिक एरिया स्निप OCR करती है और AutoFill में मदद करती है। यह बैकग्राउंड में अन्य ऐप्स का टेक्स्ट कभी सेव या रिकॉर्ड नहीं करती।</span>
             </td>
           </tr>
           <tr>
             <td><code>INTERNET</code> &amp; <code>ACCESS_NETWORK_STATE</code></td>
             <td>
-              <span data-lang="en">Permitted solely for updating on-device service modules (such as ML Kit / Speech components) and supporting any network-linked OS services. Zero personal user data, equations, or images are collected or uploaded by SigmaMath.</span>
-              <span data-lang="hi">केवल ऑन-डिवाइस सर्विस/मॉड्यूल अपडेट (जैसे ML Kit / स्पीच घटक) तथा नेटवर्क-लिंक्ड सिस्टम सेवाओं के लिए अनुमत। SigmaMath द्वारा कोई भी व्यक्तिगत डेटा, समीकरण या इमेज बाहर नहीं भेजी जाती।</span>
+              <span data-lang="en">Permitted solely for downloading or updating on-device ML Kit models (such as Digital Ink handwriting recognition models for English/Hindi on first use) and system speech/service components. Zero personal user data, equations, or images are collected or uploaded by SigmaMath.</span>
+              <span data-lang="hi">केवल ऑन-डिवाइस ML Kit मॉडल (जैसे पहली बार हैंडराइटिंग उपयोग करने पर English/Hindi Digital Ink मॉडल) और सिस्टम सर्विस मॉड्यूल डाउनलोड/अपडेट करने के लिए अनुमत। SigmaMath द्वारा कोई भी व्यक्तिगत डेटा, समीकरण या इमेज बाहर नहीं भेजी जाती।</span>
             </td>
           </tr>
         </tbody>
@@ -192,18 +192,18 @@
       </h2>
       <p>
         <span data-lang="en">
-          SigmaMath is safe for students and learners of all ages. Because the app operates offline and collects zero personal data,
-          no personal information from children or adults is ever collected, transmitted, or stored on any server.
+          SigmaMath is safe for students and learners of all ages. Because the app is offline-first and collects zero personal data,
+          no personal information from children or adults is ever collected, transmitted, or stored on any developer server.
         </span>
         <span data-lang="hi">
-          SigmaMath सभी उम्र के छात्रों और शिक्षार्थियों के लिए सुरक्षित है। चूँकि यह ऐप पूरी तरह ऑफ़लाइन चलता है और कोई व्यक्तिगत डेटा एकत्र नहीं करता,
-          इसलिए बच्चों या वयस्कों की कोई भी जानकारी किसी सर्वर पर नहीं जाती।
+          SigmaMath सभी उम्र के छात्रों और शिक्षार्थियों के लिए सुरक्षित है। चूँकि यह ऐप ऑफ़लाइन-फ़र्स्ट है और कोई व्यक्तिगत डेटा एकत्र नहीं करता,
+          इसलिए बच्चों या वयस्कों की कोई भी जानकारी किसी डेवलपर सर्वर पर नहीं जाती।
         </span>
       </p>
 
       <h2>
-        <span data-lang="en">6. Your Data Control &amp; Deletion Rights</span>
-        <span data-lang="hi">6. डेटा नियंत्रण और हटाने के अधिकार</span>
+        <span data-lang="en">6. Your Data Control &amp; Deletion Rights (DPDP Act 2023)</span>
+        <span data-lang="hi">6. डेटा नियंत्रण और हटाने के अधिकार (DPDP Act 2023)</span>
       </h2>
       <p>
         <span data-lang="en">
@@ -218,19 +218,23 @@
       </p>
 
       <h2>
-        <span data-lang="en">7. Changes to This Policy &amp; Support</span>
-        <span data-lang="hi">7. नीति में बदलाव और सहायता</span>
+        <span data-lang="en">7. Changes to This Policy &amp; Privacy Contact</span>
+        <span data-lang="hi">7. नीति में बदलाव और गोपनीयता संपर्क (Support &amp; Grievance)</span>
       </h2>
       <p>
         <span data-lang="en">
-          We may update this Privacy Policy if future versions add new offline features. Any update will be published on
+          We may update this Privacy Policy if future versions add new features. Any update will be published on
           <a href="https://sigmamath-offline.vercel.app/">https://sigmamath-offline.vercel.app/</a> with a revised effective date.
-          For support inquiries, please reach out via the App Support section on the Google Play Store listing.
+          For privacy questions, DPDP Act 2023 grievance inquiries, or app support, please email us at
+          <a href="mailto:ramlalkapur420@gmail.com"><strong>ramlalkapur420@gmail.com</strong></a>
+          or contact us via the App Support section on the Google Play Store listing.
         </span>
         <span data-lang="hi">
-          भविष्य के अपडेट में नए ऑफ़लाइन फीचर जुड़ने पर हम इस नीति को अपडेट कर सकते हैं, जिसकी नई तिथि
+          भविष्य के अपडेट में नए फीचर जुड़ने पर हम इस नीति को अपडेट कर सकते हैं, जिसकी नई तिथि
           <a href="https://sigmamath-offline.vercel.app/">https://sigmamath-offline.vercel.app/</a> पर प्रदर्शित होगी।
-          किसी भी सहायता के लिए कृपया Google Play Store ऐप पेज के App Support अनुभाग के माध्यम से संपर्क करें।
+          किसी भी गोपनीयता प्रश्न, DPDP Act 2023 शिकायत निवारण या ऐप सहायता के लिए कृपया हमें
+          <a href="mailto:ramlalkapur420@gmail.com"><strong>ramlalkapur420@gmail.com</strong></a> पर ईमेल करें
+          या Google Play Store के App Support अनुभाग के माध्यम से संपर्क करें।
         </span>
       </p>
     </article>

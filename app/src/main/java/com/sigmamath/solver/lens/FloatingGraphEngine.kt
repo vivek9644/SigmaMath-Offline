@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -51,15 +52,37 @@ private data class InspectedGraphPoint(
 fun FloatingGraphEngine(
     initialFunction: String = "x^2 - 4",
     isHindi: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initial3DMode: Boolean = false,
+    darkSurfaceStyle: Boolean = true
 ) {
-    var is3DMode by remember { mutableStateOf(false) }
+    var is3DMode by remember(initial3DMode) { mutableStateOf(initial3DMode) }
     var formulaText by remember(initialFunction) { mutableStateOf(initialFunction) }
     var scale by remember { mutableFloatStateOf(45f) } // Pixels per unit
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var inspectedPoint by remember { mutableStateOf<Offset?>(null) }
+
+    // Theme-aware palette: preserves dark overlay chrome when darkSurfaceStyle=true,
+    // and harmonizes with Material 3 Light/Dark themes inside the main app.
+    val rootBg = if (darkSurfaceStyle) Color(0xFF0D1117) else MaterialTheme.colorScheme.surface
+    val canvasBg = if (darkSurfaceStyle) Color(0xFF090D13) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    val panelBg = if (darkSurfaceStyle) Color(0xFF161B22) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val controlBg = if (darkSurfaceStyle) Color(0xFF21262D) else MaterialTheme.colorScheme.surfaceVariant
+    val borderStrokeColor = if (darkSurfaceStyle) Color(0xFF30363D) else MaterialTheme.colorScheme.outlineVariant
+    val primaryTextColor = if (darkSurfaceStyle) Color.White else MaterialTheme.colorScheme.onSurface
+    val mutedTextColor = if (darkSurfaceStyle) Color(0xFF8B949E) else MaterialTheme.colorScheme.onSurfaceVariant
+    val gridLineColor = if (darkSurfaceStyle) Color(0xFF1F242C) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val axisLineColor = if (darkSurfaceStyle) Color(0xFF8B949E) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+    val gridLabelColor = if (darkSurfaceStyle) Color(0xFF484F58) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+    val curve2DColor = if (darkSurfaceStyle) Color(0xFF2EA043) else MaterialTheme.colorScheme.primary
+    val accent2DColor = if (darkSurfaceStyle) Color(0xFF1F6FEB) else MaterialTheme.colorScheme.primary
+    val accent3DColor = if (darkSurfaceStyle) Color(0xFF8957E5) else MaterialTheme.colorScheme.tertiary
+    val meshUColor = if (darkSurfaceStyle) Color(0x668957E5) else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+    val meshVColor = if (darkSurfaceStyle) Color(0x9958A6FF) else MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+    val badgeBg = if (darkSurfaceStyle) Color(0xEE161B22) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    val badgeTextColor = if (darkSurfaceStyle) Color(0xFF79C0FF) else MaterialTheme.colorScheme.primary
 
     // Clear stale tap inspection whenever mode or formula changes
     LaunchedEffect(is3DMode, formulaText) {
@@ -118,7 +141,7 @@ fun FloatingGraphEngine(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0D1117))
+            .background(rootBg)
             .padding(8.dp)
     ) {
         // Mode Selector (2D Cartesian vs 3D Surface)
@@ -133,12 +156,14 @@ fun FloatingGraphEngine(
                     onClick = { is3DMode = false },
                     label = { Text(if (isHindi) "2D ग्राफ़" else "2D Graph", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF1F6FEB),
+                        selectedContainerColor = accent2DColor,
                         selectedLabelColor = Color.White,
-                        containerColor = Color(0xFF161B22),
-                        labelColor = Color(0xFF8B949E)
+                        containerColor = panelBg,
+                        labelColor = mutedTextColor
                     ),
-                    modifier = Modifier.height(28.dp)
+                    modifier = Modifier
+                        .heightIn(min = 32.dp)
+                        .testTag("graph_explorer_2d_chip")
                 )
                 Spacer(Modifier.width(6.dp))
                 FilterChip(
@@ -146,12 +171,14 @@ fun FloatingGraphEngine(
                     onClick = { is3DMode = true },
                     label = { Text(if (isHindi) "3D सतह" else "3D Surface", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF8957E5),
+                        selectedContainerColor = accent3DColor,
                         selectedLabelColor = Color.White,
-                        containerColor = Color(0xFF161B22),
-                        labelColor = Color(0xFF8B949E)
+                        containerColor = panelBg,
+                        labelColor = mutedTextColor
                     ),
-                    modifier = Modifier.height(28.dp)
+                    modifier = Modifier
+                        .heightIn(min = 32.dp)
+                        .testTag("graph_explorer_3d_chip")
                 )
             }
 
@@ -160,13 +187,13 @@ fun FloatingGraphEngine(
                     FilledIconToggleButton(
                         checked = showTangentLine,
                         onCheckedChange = { showTangentLine = it },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(32.dp),
                         colors = IconButtonDefaults.filledIconToggleButtonColors(
                             checkedContainerColor = Color(0xFFE3B341),
-                            containerColor = Color(0xFF21262D)
+                            containerColor = controlBg
                         )
                     ) {
-                        Text("dy/dx", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (showTangentLine) Color.Black else Color.White)
+                        Text("dy/dx", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (showTangentLine) Color.Black else primaryTextColor)
                     }
                     Spacer(Modifier.width(6.dp))
                 }
@@ -181,9 +208,11 @@ fun FloatingGraphEngine(
                         pitch3D = 35f
                         yaw3D = 45f
                     },
-                    modifier = Modifier.size(28.dp).background(Color(0xFF21262D), RoundedCornerShape(6.dp))
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(controlBg, RoundedCornerShape(6.dp))
                 ) {
-                    Icon(Icons.Default.CenterFocusStrong, contentDescription = "Center", tint = Color(0xFF58A6FF), modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.CenterFocusStrong, contentDescription = "Center", tint = accent2DColor, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -198,18 +227,20 @@ fun FloatingGraphEngine(
             OutlinedTextField(
                 value = formulaText,
                 onValueChange = { formulaText = it },
-                label = { Text(if (is3DMode) "z = f(x, y)" else "y = f(x)", color = Color(0xFF8B949E), fontSize = 10.sp) },
+                label = { Text(if (is3DMode) "z = f(x, y)" else "y = f(x)", color = mutedTextColor, fontSize = 10.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
-                textStyle = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                textStyle = TextStyle(color = primaryTextColor, fontSize = 12.sp, fontWeight = FontWeight.Bold),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = if (is3DMode) Color(0xFF8957E5) else Color(0xFF58A6FF),
-                    unfocusedBorderColor = Color(0xFF30363D)
+                    focusedBorderColor = if (is3DMode) accent3DColor else accent2DColor,
+                    unfocusedBorderColor = borderStrokeColor,
+                    focusedTextColor = primaryTextColor,
+                    unfocusedTextColor = primaryTextColor
                 ),
                 trailingIcon = {
                     if (formulaText.isNotEmpty()) {
                         IconButton(onClick = { formulaText = "" }, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color(0xFF8B949E), modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Clear, contentDescription = "Clear", tint = mutedTextColor, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -220,16 +251,20 @@ fun FloatingGraphEngine(
             // Zoom in/out
             IconButton(
                 onClick = { scale = (scale * 1.25f).coerceIn(10f, 300f) },
-                modifier = Modifier.size(32.dp).background(Color(0xFF21262D), RoundedCornerShape(8.dp))
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(controlBg, RoundedCornerShape(8.dp))
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = primaryTextColor, modifier = Modifier.size(16.dp))
             }
             Spacer(Modifier.width(4.dp))
             IconButton(
                 onClick = { scale = (scale / 1.25f).coerceIn(10f, 300f) },
-                modifier = Modifier.size(32.dp).background(Color(0xFF21262D), RoundedCornerShape(8.dp))
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(controlBg, RoundedCornerShape(8.dp))
             ) {
-                Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = primaryTextColor, modifier = Modifier.size(16.dp))
             }
         }
 
@@ -246,11 +281,11 @@ fun FloatingGraphEngine(
                     selected = formulaText == preset,
                     onClick = { formulaText = preset },
                     label = { Text(preset, fontSize = 10.sp) },
-                    modifier = Modifier.height(26.dp),
+                    modifier = Modifier.height(28.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = Color(0xFF161B22),
-                        labelColor = Color(0xFFC9D1D9),
-                        selectedContainerColor = if (is3DMode) Color(0xFF8957E5) else Color(0xFF1F6FEB),
+                        containerColor = panelBg,
+                        labelColor = primaryTextColor,
+                        selectedContainerColor = if (is3DMode) accent3DColor else accent2DColor,
                         selectedLabelColor = Color.White
                     )
                 )
@@ -263,7 +298,7 @@ fun FloatingGraphEngine(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
-                    .background(Color(0xFF161B22), RoundedCornerShape(8.dp))
+                    .background(panelBg, RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Row(
@@ -277,14 +312,14 @@ fun FloatingGraphEngine(
                     val slope = dy / (2 * h)
 
                     Text(
-                        text = "x₀ = %.2f,  y₀ = %.2f".format(tangentX0, y0),
-                        color = Color(0xFFE3B341),
+                        text = if (y0.isNaN() || y0.isInfinite()) "x₀ = %.2f".format(tangentX0) else "x₀ = %.2f,  y₀ = %.2f".format(tangentX0, y0),
+                        color = if (darkSurfaceStyle) Color(0xFFE3B341) else MaterialTheme.colorScheme.primary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "m (dy/dx) = %.2f".format(slope),
-                        color = Color(0xFF58A6FF),
+                        text = if (slope.isNaN() || slope.isInfinite()) "m (dy/dx) = ${if (isHindi) "अपरिभाषित" else "Undefined"}" else "m (dy/dx) = %.2f".format(slope),
+                        color = if (darkSurfaceStyle) Color(0xFF58A6FF) else MaterialTheme.colorScheme.tertiary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -296,7 +331,7 @@ fun FloatingGraphEngine(
                     colors = SliderDefaults.colors(
                         thumbColor = Color(0xFFE3B341),
                         activeTrackColor = Color(0xFFE3B341),
-                        inactiveTrackColor = Color(0xFF30363D)
+                        inactiveTrackColor = borderStrokeColor
                     ),
                     modifier = Modifier.height(24.dp)
                 )
@@ -310,8 +345,8 @@ fun FloatingGraphEngine(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color(0xFF090D13), RoundedCornerShape(12.dp))
-                .border(1.dp, Color(0xFF21262D), RoundedCornerShape(12.dp))
+                .background(canvasBg, RoundedCornerShape(12.dp))
+                .border(1.dp, borderStrokeColor, RoundedCornerShape(12.dp))
                 .onSizeChanged { canvasSize = it }
         ) {
             val textMeasurer = rememberTextMeasurer()
@@ -357,7 +392,7 @@ fun FloatingGraphEngine(
                         val mathVal = (curX - originX) / scale
                         val isAxis = abs(curX - originX) < 1.5f
                         drawLine(
-                            color = if (isAxis) Color(0xFF8B949E) else Color(0xFF1F242C),
+                            color = if (isAxis) axisLineColor else gridLineColor,
                             start = Offset(curX, 0f),
                             end = Offset(curX, canvasH),
                             strokeWidth = if (isAxis) 2f else 1f
@@ -366,7 +401,7 @@ fun FloatingGraphEngine(
                             val label = String.format(java.util.Locale.US, "%.1f", mathVal).trimEnd('0').trimEnd('.')
                             val measured = textMeasurer.measure(
                                 text = label,
-                                style = TextStyle(color = Color(0xFF484F58), fontSize = 9.sp)
+                                style = TextStyle(color = gridLabelColor, fontSize = 9.sp)
                             )
                             val drawX = curX + 4f
                             val drawY = (originY + 4f).coerceIn(10f, (canvasH - measured.size.height - 4f).coerceAtLeast(10f))
@@ -390,7 +425,7 @@ fun FloatingGraphEngine(
                         val mathVal = -(curY - originY) / scale
                         val isAxis = abs(curY - originY) < 1.5f
                         drawLine(
-                            color = if (isAxis) Color(0xFF8B949E) else Color(0xFF1F242C),
+                            color = if (isAxis) axisLineColor else gridLineColor,
                             start = Offset(0f, curY),
                             end = Offset(canvasW, curY),
                             strokeWidth = if (isAxis) 2f else 1f
@@ -399,7 +434,7 @@ fun FloatingGraphEngine(
                             val label = String.format(java.util.Locale.US, "%.1f", mathVal).trimEnd('0').trimEnd('.')
                             val measured = textMeasurer.measure(
                                 text = label,
-                                style = TextStyle(color = Color(0xFF484F58), fontSize = 9.sp)
+                                style = TextStyle(color = gridLabelColor, fontSize = 9.sp)
                             )
                             val drawX = (originX + 4f).coerceIn(10f, (canvasW - measured.size.width - 4f).coerceAtLeast(10f))
                             val drawY = curY + 2f
@@ -419,7 +454,7 @@ fun FloatingGraphEngine(
                     // Origin indicator
                     val originMeasured = textMeasurer.measure(
                         text = "(0,0)",
-                        style = TextStyle(color = Color(0xFF58A6FF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        style = TextStyle(color = accent2DColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     )
                     val originDrawX = (originX + 5f).coerceIn(5f, (canvasW - originMeasured.size.width - 4f).coerceAtLeast(5f))
                     val originDrawY = (originY + 5f).coerceIn(5f, (canvasH - originMeasured.size.height - 4f).coerceAtLeast(5f))
@@ -442,6 +477,7 @@ fun FloatingGraphEngine(
                     // Detect Roots (x-intercepts) while drawing
                     var prevY = Double.NaN
                     var prevMathX = Double.NaN
+                    var prevPy = Float.NaN
                     val roots = mutableListOf<Float>()
 
                     while (px <= canvasW) {
@@ -450,19 +486,22 @@ fun FloatingGraphEngine(
 
                         if (!mathY.isNaN() && !mathY.isInfinite()) {
                             val py = originY - (mathY.toFloat() * scale)
-                            if (py in -canvasH..canvasH * 2f) {
+                            val isAsymptoteJump = !prevPy.isNaN() && abs(py - prevPy) > canvasH * 0.75f
+                            if (py in -canvasH..canvasH * 2f && !isAsymptoteJump) {
                                 if (firstPoint) {
                                     curvePath.moveTo(px, py)
                                     firstPoint = false
                                 } else {
                                     curvePath.lineTo(px, py)
                                 }
+                                prevPy = py
                             } else {
                                 firstPoint = true
+                                prevPy = Float.NaN
                             }
 
-                            // Sign change = Root
-                            if (!prevY.isNaN() && (prevY * mathY < 0) && abs(mathY - prevY) < 5.0) {
+                            // Sign change = Root (skip large jumps across asymptotes)
+                            if (!prevY.isNaN() && !isAsymptoteJump && (prevY * mathY < 0) && abs(mathY - prevY) < 5.0) {
                                 val rootApprox = prevMathX + (mathX - prevMathX) * (-prevY / (mathY - prevY))
                                 roots.add(rootApprox.toFloat())
                             }
@@ -471,13 +510,14 @@ fun FloatingGraphEngine(
                         } else {
                             firstPoint = true
                             prevY = Double.NaN
+                            prevPy = Float.NaN
                         }
                         px += stepPx
                     }
 
                     drawPath(
                         path = curvePath,
-                        color = Color(0xFF2EA043),
+                        color = curve2DColor,
                         style = Stroke(width = 3.5f, cap = StrokeCap.Round)
                     )
 
@@ -592,7 +632,7 @@ fun FloatingGraphEngine(
 
                         for (j in 0..steps) {
                             val v = -range + j * stepSize
-                            val z = evaluate3DFunction(formulaText, u.toDouble(), v.toDouble()).toFloat()
+                            val z = evaluate3DSurface(formulaText, u.toDouble(), v.toDouble()).toFloat()
                             val pt = project(u, v, z)
                             if (firstU) {
                                 pathU.moveTo(pt.x, pt.y)
@@ -601,7 +641,7 @@ fun FloatingGraphEngine(
                                 pathU.lineTo(pt.x, pt.y)
                             }
                         }
-                        drawPath(pathU, color = Color(0x668957E5), style = Stroke(width = 1.2f))
+                        drawPath(pathU, color = meshUColor, style = Stroke(width = 1.2f))
                     }
 
                     for (j in 0 until steps) {
@@ -611,7 +651,7 @@ fun FloatingGraphEngine(
 
                         for (i in 0..steps) {
                             val u = -range + i * stepSize
-                            val z = evaluate3DFunction(formulaText, u.toDouble(), v.toDouble()).toFloat()
+                            val z = evaluate3DSurface(formulaText, u.toDouble(), v.toDouble()).toFloat()
                             val pt = project(u, v, z)
                             if (firstV) {
                                 pathV.moveTo(pt.x, pt.y)
@@ -620,7 +660,7 @@ fun FloatingGraphEngine(
                                 pathV.lineTo(pt.x, pt.y)
                             }
                         }
-                        drawPath(pathV, color = Color(0x9958A6FF), style = Stroke(width = 1.4f))
+                        drawPath(pathV, color = meshVColor, style = Stroke(width = 1.4f))
                     }
                 }
             }
@@ -631,7 +671,7 @@ fun FloatingGraphEngine(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xEE161B22)),
+                    colors = CardDefaults.cardColors(containerColor = badgeBg),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Row(
@@ -644,7 +684,7 @@ fun FloatingGraphEngine(
                         }
                         Text(
                             text = "${info.label}: x: %.2f  y: %.2f".format(info.mathX, info.mathY),
-                            color = Color(0xFF79C0FF),
+                            color = badgeTextColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -657,13 +697,13 @@ fun FloatingGraphEngine(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xCC161B22)),
+                    colors = CardDefaults.cardColors(containerColor = badgeBg),
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
                         text = if (isHindi) "3D घुमाने के लिए ड्रैग करें • पिच: ${pitch3D.toInt()}° यॉ: ${yaw3D.toInt()}°"
                         else "3D Drag to Rotate • Pitch: ${pitch3D.toInt()}° Yaw: ${yaw3D.toInt()}°",
-                        color = Color(0xFFC9D1D9),
+                        color = primaryTextColor,
                         fontSize = 10.sp,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                     )
@@ -674,23 +714,38 @@ fun FloatingGraphEngine(
 }
 
 /**
- * 3D Function evaluator for z = f(x, y)
+ * Shared 3D surface evaluator for z = f(x, y):
+ * - Supports classic 3D surfaces: sin(r)/r, x^2 + y^2, x^2 - y^2, cos(x)*sin(y), sin(x)*cos(y)
+ * - Supports any arbitrary 1-variable expression f(x) smoothly extruded/revolved in 3D space.
  */
-private fun evaluate3DFunction(expr: String, x: Double, y: Double): Double {
+fun evaluate3DSurface(expr: String, x: Double, y: Double): Double {
     val clean = expr.replace(" ", "").lowercase()
     val r = sqrt(x * x + y * y)
     return when {
         clean.contains("sin(r)/r") || clean.contains("sinc") -> {
             if (r < 0.001) 1.0 else sin(r) / r
         }
-        clean.contains("x^2+y^2") || clean.contains("x*x+y*y") -> {
+        clean.contains("x^2+y^2") || clean.contains("x*x+y*y") || clean.contains("x²+y²") -> {
             (x * x + y * y) * 0.15
         }
-        clean.contains("x^2-y^2") || clean.contains("x*x-y*y") -> {
+        clean.contains("x^2-y^2") || clean.contains("x*x-y*y") || clean.contains("x²-y²") -> {
             (x * x - y * y) * 0.15
         }
         clean.contains("cos(x)*sin(y)") -> {
             cos(x) * sin(y)
+        }
+        clean.contains("sin(x)*cos(y)") -> {
+            sin(x) * cos(y)
+        }
+        clean.isNotBlank() && clean.contains("x") && !clean.contains("y") -> {
+            val baseVal = com.sigmamath.solver.data.engine.SmartMathEngine.evaluateFunctionAt(expr, x)
+            if (baseVal.isNaN() || baseVal.isInfinite()) {
+                0.0
+            } else {
+                // Smoothly extrude f(x) along y with gentle parabolic shading so 2D solutions render vividly in 3D
+                val scaledBase = (baseVal * 0.25).coerceIn(-3.5, 3.5)
+                (scaledBase + 0.08 * y * y * if (scaledBase >= 0) 1.0 else -1.0).coerceIn(-4.5, 4.5)
+            }
         }
         else -> {
             sin(x) * cos(y)
@@ -699,38 +754,8 @@ private fun evaluate3DFunction(expr: String, x: Double, y: Double): Double {
 }
 
 /**
- * Robust mathematical function parser & evaluator for arbitrary single-variable expressions
+ * Delegates directly to SmartMathEngine's AST evaluator so arbitrary expressions plot accurately.
  */
 private fun evaluateMathFunction(expr: String, x: Double): Double {
-    val clean = expr
-        .replace(" ", "")
-        .replace("y=", "")
-        .replace("f(x)=", "")
-        .lowercase()
-
-    return try {
-        when {
-            clean == "x^2-4" || clean == "x*x-4" -> (x * x) - 4.0
-            clean == "x^2-4x+3" || clean == "x^2-4*x+3" -> (x * x) - (4.0 * x) + 3.0
-            clean == "sin(x)" -> sin(x)
-            clean == "cos(x)" -> cos(x)
-            clean == "tan(x)" -> tan(x)
-            clean == "2*x+1" || clean == "2x+1" -> (2.0 * x) + 1.0
-            clean == "x^3-3*x" || clean == "x^3-3x" -> x.pow(3.0) - (3.0 * x)
-            clean == "sqrt(x)" -> if (x >= 0) sqrt(x) else Double.NaN
-            clean == "1/x" -> if (abs(x) > 0.001) 1.0 / x else Double.NaN
-            clean == "exp(x)" || clean == "e^x" -> exp(x)
-            clean == "ln(x)" || clean == "log(x)" -> if (x > 0) ln(x) else Double.NaN
-            clean == "abs(x)" -> abs(x)
-            clean == "x^2" || clean == "x*x" -> x * x
-            clean == "x" -> x
-            else -> {
-                val replaced = clean.replace("x", "($x)")
-                val res = com.sigmamath.solver.data.engine.SmartMathEngine.evaluateArithmeticExpression(replaced)
-                if (res.isNaN() || res.isInfinite()) Double.NaN else res
-            }
-        }
-    } catch (_: Throwable) {
-        Double.NaN
-    }
+    return com.sigmamath.solver.data.engine.SmartMathEngine.evaluateFunctionAt(expr, x)
 }

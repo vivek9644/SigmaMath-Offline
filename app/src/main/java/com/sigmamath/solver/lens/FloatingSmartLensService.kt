@@ -23,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import com.sigmamath.solver.MainActivity
@@ -125,6 +126,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     private var snipConfirmJob: Job? = null
     private var ocrRequestEpoch: Long = 0L
     private var miniPillRequestEpoch: Long = 0L
+    private val autoStartVoiceSeq = mutableLongStateOf(0L)
 
     private fun invalidatePendingOcr() {
         ocrRequestEpoch++
@@ -219,26 +221,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         if (isRunning) {
-            Logger.i("Task removed from recents; preserving Floating Smart Lens service in foreground", TAG)
-            try {
-                val restartIntent = Intent(applicationContext, FloatingSmartLensService::class.java).apply {
-                    action = ACTION_START
-                }
-                val restartPendingIntent = android.app.PendingIntent.getService(
-                    applicationContext,
-                    101,
-                    restartIntent,
-                    android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE
-                )
-                val alarmService = getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager
-                alarmService?.set(
-                    android.app.AlarmManager.ELAPSED_REALTIME,
-                    android.os.SystemClock.elapsedRealtime() + 1000,
-                    restartPendingIntent
-                )
-            } catch (e: Exception) {
-                Logger.w("Could not set resurrection alarm on task removal: ${e.message}", TAG)
-            }
+            // Let Android manage the active foreground service without scheduling background AlarmManager restarts
+            // (avoids ForegroundServiceStartNotAllowedException on Android 12+ / targetSdk 36).
+            Logger.i("Task removed from recents while Floating Smart Lens foreground service is active", TAG)
         }
     }
 
@@ -376,7 +361,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
             val acc = SmartLensAccessibilityService.instance
             val textNear = acc?.extractTextAtPosition(scanX, scanY)
-                ?: SmartLensAccessibilityService.latestDetectedMath
                 ?: lastHoverDetectedText
 
             val analysis = ContextAnalyzer.analyze(textNear)
@@ -710,9 +694,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         isHubOpen = true
 
         stateCoordinator.loadRecentProblems()
-        if (mode == FloatingOverlayMode.QUICK_MENU) {
-            stateCoordinator.checkClipboardForMath()
-        }
     }
 
     internal fun updateHubDimensions(mode: FloatingOverlayMode) {
@@ -759,6 +740,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             val errorMessage by stateCoordinator.errorMessage
             val recentList by stateCoordinator.recentProblems
             val isHindi by stateCoordinator.isHindiState
+            val voiceTriggerSeq by autoStartVoiceSeq
 
             if (mode == FloatingOverlayMode.WORKSPACE_MINI_OS) {
                 FloatingWorkspaceOverlay(
@@ -769,6 +751,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     audioTutorEngine = audioBridge.getEngine(),
                     recentProblems = recentList,
                     isHindi = isHindi,
+                    autoStartVoiceSeq = voiceTriggerSeq,
                     onPinChange = { pinned ->
                         isHubPinned = pinned
                         overlayWindowManager.hubParams?.let { p ->
@@ -922,11 +905,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             SigmaActionId.VOICE_INPUT -> {
                 stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
                 updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
-                Toast.makeText(
-                    this,
-                    if (isHi) "माइक आइकन दबाकर सवाल बोलें" else "Tap the mic icon to speak your math problem",
-                    Toast.LENGTH_SHORT
-                ).show()
+                autoStartVoiceSeq.longValue = autoStartVoiceSeq.longValue + 1L
             }
             SigmaActionId.COPY_TEXT -> {
                 stateCoordinator.copyToClipboard(textToProcess)
@@ -943,7 +922,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         val isHi = stateCoordinator.getLanguage() == "hi"
         val acc = SmartLensAccessibilityService.instance
         if (acc != null) {
-            val detected = SmartLensAccessibilityService.latestDetectedMath
+            val detected = acc.extractMathEquationsFromScreen().firstOrNull()
             if (!detected.isNullOrBlank()) {
                 openHub(FloatingOverlayMode.SOLUTION_DIALOG)
                 stateCoordinator.executeSolve(detected)
@@ -985,28 +964,27 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     internal fun performClipboardSolve() {
         val isHi = stateCoordinator.getLanguage() == "hi"
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        val clip = clipboard?.primaryClip
-        if (clip != null && clip.itemCount > 0) {
-            val text = clip.getItemAt(0).text?.toString()?.trim() ?: ""
-            if (text.isNotBlank()) {
-                if (InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(text)) {
-                    val normalized = EquationNormalizer.normalize(text)
-                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                    stateCoordinator.executeSolve(normalized)
-                    return
-                } else {
-                    Toast.makeText(
-                        this,
-                        if (isHi) "गोपनीयता सुरक्षा हेतु क्लिपबोर्ड सामग्री फ़िल्टर की गई" else "Clipboard contents filtered for privacy/security",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    return
-                }
-            }
+        if (clipboard == null || !clipboard.hasPrimaryClip()) {
+            Toast.makeText(
+                this,
+                if (isHi) "क्लिपबोर्ड खाली है या इसमें कोई गणित नहीं मिला" else "Clipboard is empty or contains no math",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
         }
+
+        val safeMath = InputIntelligenceManager.SensitiveClipboardFilter.sanitizeAndExtractMath(clipboard)
+        if (!safeMath.isNullOrBlank()) {
+            val normalized = EquationNormalizer.normalize(safeMath)
+            openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+            stateCoordinator.executeSolve(normalized)
+            return
+        }
+
         Toast.makeText(
             this,
-            if (isHi) "क्लिपबोर्ड खाली है या इसमें कोई गणित नहीं मिला" else "Clipboard is empty or contains no math",
+            if (isHi) "गोपनीयता सुरक्षा हेतु क्लिपबोर्ड सामग्री फ़िल्टर की गई या कोई गणित नहीं मिला"
+            else "Clipboard filtered for privacy or contains no math",
             Toast.LENGTH_SHORT
         ).show()
     }

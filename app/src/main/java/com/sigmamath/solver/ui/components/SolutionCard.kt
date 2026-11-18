@@ -43,7 +43,7 @@ fun SolutionCard(
     modifier: Modifier = Modifier,
     isHindi: Boolean = true,
     isSpeaking: Boolean = false,
-    onToggleAudio: () -> Unit = {},
+    onToggleAudio: (MathSolution) -> Unit = {},
     onSpeakStep: (stepSpeech: String, onFinished: () -> Unit) -> Boolean = { _, _ -> false },
     onStopAudio: () -> Unit = {},
     onPracticeSimilar: () -> Unit = {},
@@ -76,6 +76,13 @@ fun SolutionCard(
     val displaySolution = remember(solution, clampedMethodIndex, activeSteps, activeMethodName) {
         if (clampedMethodIndex == 0) solution
         else solution.copy(steps = activeSteps, approach = activeMethodName)
+    }
+
+    // Stop any previous method's speech cleanly when user switches between Method 1 and Method 2
+    LaunchedEffect(clampedMethodIndex) {
+        if (isSpeaking) {
+            onStopAudio()
+        }
     }
 
     Column(
@@ -191,9 +198,7 @@ fun SolutionCard(
                 solution = displaySolution,
                 isHindi = isHindi,
                 isSpeaking = isSpeaking,
-                onToggleAudio = onToggleAudio,
-                onPracticeSimilar = onPracticeSimilar,
-                onSolveAnother = onSolveAnother
+                onToggleAudio = { onToggleAudio(displaySolution) }
             )
         } else {
             // 1. Hero Answer Card
@@ -274,7 +279,7 @@ fun SolutionCard(
 
                         // Voice Explanation (Audio Tutor) Button
                         IconButton(
-                            onClick = onToggleAudio,
+                            onClick = { onToggleAudio(displaySolution) },
                             modifier = Modifier
                                 .size(36.dp)
                                 .testTag("btn_audio_tutor")
@@ -719,7 +724,7 @@ fun SolutionCard(
             // PDF Share Button
             OutlinedButton(
                 onClick = {
-                    SolutionPdfExporter.exportAndSharePdf(context, solution, isHindi)
+                    SolutionPdfExporter.exportAndSharePdf(context, displaySolution, isHindi)
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -738,7 +743,7 @@ fun SolutionCard(
             // WhatsApp / Text Card Share Button
             OutlinedButton(
                 onClick = {
-                    SolutionPdfExporter.shareAsTextCard(context, solution, isHindi)
+                    SolutionPdfExporter.shareAsTextCard(context, displaySolution, isHindi)
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -1049,9 +1054,7 @@ fun GptStyleSolutionView(
     solution: MathSolution,
     isHindi: Boolean = true,
     isSpeaking: Boolean = false,
-    onToggleAudio: () -> Unit = {},
-    onPracticeSimilar: () -> Unit = {},
-    onSolveAnother: () -> Unit = {}
+    onToggleAudio: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -1113,7 +1116,7 @@ fun GptStyleSolutionView(
                                 color = Color(0xFF10B981).copy(alpha = 0.15f)
                             ) {
                                 Text(
-                                    text = if (isHindi) "100% ऑफ़लाइन" else "100% Offline",
+                                    text = if (isHindi) "ऑफ़लाइन-फर्स्ट" else "Offline-First",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF047857),
@@ -1432,176 +1435,6 @@ fun GptStyleSolutionView(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                         )
                     }
-                }
-            }
-
-            // 6. Verification & Self-Proof Banner
-            if (!solution.verification.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Surface(
-                    color = Color(0xFF10B981).copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Icon(
-                            Icons.Default.Verified,
-                            contentDescription = null,
-                            tint = Color(0xFF10B981),
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = if (isHindi) "सत्यापन एवं स्व-जाँच (Verification & Proof):" else "Verification & Proof:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF047857)
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            PrettyMathText(
-                                expression = solution.verification,
-                                fontSize = 13.sp,
-                                textColor = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 7. Exam Pro-Tip / Shortcut Banner
-            if (!solution.proTip.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Default.Stars,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = if (isHindi) "⚡ शॉर्टकट एवं प्रो-टिप (Exam Pro-Tip):" else "⚡ Exam Pro-Tip:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            PrettyMathText(
-                                expression = solution.proTip,
-                                fontSize = 13.sp,
-                                textColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 8. Common Mistakes to Avoid
-            if (!solution.commonMistakes.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Default.WarningAmber,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = if (isHindi) "परीक्षा में होने वाली सामान्य गलतियाँ:" else "Common Exam Traps to Avoid:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            PrettyMathText(
-                                expression = solution.commonMistakes,
-                                fontSize = 13.sp,
-                                textColor = MaterialTheme.colorScheme.onErrorContainer,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(top = 16.dp, bottom = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 12. Bottom Action Buttons (Copy Full Solution, Practice Similar & Solve Another)
-            OutlinedButton(
-                onClick = {
-                    val textToCopy = buildFullSolutionCopyText(solution, isHindi)
-                    copyToClipboard(context, textToCopy)
-                    Toast.makeText(
-                        context,
-                        if (isHindi) "📋 संपूर्ण समाधान (प्रश्न, चरण व उत्तर) कॉपी किया गया!" else "📋 Complete step-by-step solution copied!",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .testTag("btn_copy_full_solution_gpt_bottom"),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isHindi) "📋 संपूर्ण हल कॉपी करें" else "📋 Copy Full Solution",
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onPracticeSimilar,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.FitnessCenter, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isHindi) "समान अभ्यास" else "Practice Similar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = onSolveAnother,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isHindi) "नया सवाल" else "Solve Another", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

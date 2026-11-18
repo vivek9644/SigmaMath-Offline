@@ -10,18 +10,14 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.sigmamath.solver.core.util.Logger
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 /**
- * Hi-Translate & Circle-to-Search style Hybrid Accessibility & Vision Service.
- * - Level 1: Inspects Accessibility View Hierarchy text nodes with AST/Heuristic filtering.
- * - Level 2: On-Device ML Kit OCR via Accessibility takeScreenshot API (Android 11+) with zero-permission dialogs for Canvas/PDFs/Images.
- * - Zero memory leaks with depth limiting, safe bitmap recycling, and auto-evicting LRU cache.
+ * Hybrid On-Demand Accessibility & Vision Service for Smart Lens.
+ * - Level 1: Inspects Accessibility View Hierarchy text nodes strictly on-demand when user aims or scans.
+ * - Level 2: On-Device ML Kit OCR via Accessibility takeScreenshot API (Android 11+) on explicit user trigger.
+ * - Strictly zero passive background text caching or logging; automatically shields banking & password apps.
  */
 open class SmartLensAccessibilityService : AccessibilityService() {
 
@@ -45,15 +41,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         private val ARITHMETIC_EXPRESSION_PATTERN = Pattern.compile("""[-+]?\(?[-+]?\d+(\.\d+)?\)?\s*[\+\-\*\/×÷\^]\s*\(?[-+]?\d+(\.\d+)?\)?""")
     }
 
-    private val textCache = object : LinkedHashMap<String, Long>(
-        16, 0.75f, true
-    ) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
-            return size > 100 || (System.currentTimeMillis() - (eldest?.value ?: 0L)) > 
-                TimeUnit.MINUTES.toMillis(5)
-        }
-    }
-
     @Volatile
     private var currentForegroundPackage: String? = null
 
@@ -71,27 +58,19 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     private fun handleAccessibilityEvent(event: AccessibilityEvent) {
         try {
+            // Strictly inspect foreground package transitions solely to shield sensitive/banking apps.
+            // Never passively cache or read arbitrary app text/messages in the background.
             val pkg = event.packageName?.toString()
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isNullOrBlank()) {
                 currentForegroundPackage = pkg
             }
             val effectivePkg = pkg ?: currentForegroundPackage
             if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(effectivePkg)) {
+                latestDetectedMath = null
                 FloatingSmartLensService.setOverlayHiddenBySensitiveApp(true)
                 return
             } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isNullOrBlank()) {
                 FloatingSmartLensService.setOverlayHiddenBySensitiveApp(false)
-            }
-
-            val raw = event.text?.joinToString(" ") ?: ""
-            val text = raw.take(500).trim()
-            if (text.isNotEmpty()) {
-                synchronized(textCache) {
-                    textCache[text] = System.currentTimeMillis()
-                }
-                if (InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(text) && isLikelyMathExpression(text)) {
-                    latestDetectedMath = cleanMathString(text)
-                }
             }
         } catch (e: Exception) {
             Logger.e("Error processing accessibility event", e, TAG)
@@ -306,9 +285,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         resetSensitiveOverlayLock()
-        synchronized(textCache) {
-            textCache.clear()
-        }
         latestDetectedMath = null
         if (instance == this) {
             instance = null
@@ -346,6 +322,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
      * Uses recursive node traversal with max depth and safe recycling.
      */
     fun extractMathEquationsFromScreen(): List<String> {
+        if (isActiveWindowSensitive()) return emptyList()
         val roots = getActiveRoots()
         if (roots.isEmpty()) return emptyList()
         val allTexts = mutableListOf<String>()
@@ -531,54 +508,33 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
                     // Preprocess small font/canvas text: 1.5x upscaling if height is small + high contrast
                     val processedBitmap = preprocessOcrBitmap(rawCropped)
-
-                    val inputImage = InputImage.fromBitmap(processedBitmap, 0)
-                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                    recognizer.process(inputImage)
-                        .addOnSuccessListener { visionText ->
-                            try {
-                                var bestMath: String? = null
-                                val allLines = mutableListOf<String>()
-
-                                for (block in visionText.textBlocks) {
-                                    for (line in block.lines) {
-                                        val lineText = line.text.trim()
-                                        if (lineText.isNotBlank()) {
-                                            allLines.add(lineText)
-                                            if (isLikelyMathExpression(lineText)) {
-                                                bestMath = cleanMathString(lineText)
-                                                break
-                                            }
-                                        }
-                                    }
-                                    if (bestMath != null) break
-                                }
-
-                                if (bestMath == null && allLines.isNotEmpty()) {
-                                    val combined = allLines.joinToString(" ")
-                                    if (isLikelyMathExpression(combined) || combined.any { it in "+-*=^/×÷√π∫" }) {
-                                        bestMath = cleanMathString(combined)
-                                    } else {
-                                        bestMath = cleanMathString(allLines.first())
-                                    }
-                                }
-
-                                onResult(bestMath, rawCropped)
-                            } finally {
-                                if (processedBitmap !== rawCropped && !processedBitmap.isRecycled) {
-                                    try { processedBitmap.recycle() } catch (_: Exception) {}
-                                }
-                                try { recognizer.close() } catch (_: Exception) {}
+                    val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
+                    try {
+                        val combinedText = ocrProcessor.recognizeBitmap(
+                            bitmap = processedBitmap,
+                            forceHighContrastFallback = true,
+                            preferDevanagariIfPresent = true
+                        )
+                        val lines = combinedText.lines().map { it.trim() }.filter { it.isNotBlank() }
+                        var bestMath: String? = lines.firstOrNull { isLikelyMathExpression(it) }?.let { cleanMathString(it) }
+                        if (bestMath == null && lines.isNotEmpty()) {
+                            val merged = lines.joinToString(" ")
+                            bestMath = if (isLikelyMathExpression(merged) || merged.any { it in "+-*=^/×÷√π∫" }) {
+                                cleanMathString(merged)
+                            } else {
+                                cleanMathString(lines.first())
                             }
                         }
-                        .addOnFailureListener { e ->
-                            Logger.e("ML Kit Target OCR error", e, TAG)
-                            if (processedBitmap !== rawCropped && !processedBitmap.isRecycled) {
-                                try { processedBitmap.recycle() } catch (_: Exception) {}
-                            }
-                            try { recognizer.close() } catch (_: Exception) {}
-                            onResult(null, rawCropped)
+                        onResult(bestMath, rawCropped)
+                    } catch (e: Exception) {
+                        Logger.e("ML Kit Target OCR error", e, TAG)
+                        onResult(null, rawCropped)
+                    } finally {
+                        ocrProcessor.close()
+                        if (processedBitmap !== rawCropped && !processedBitmap.isRecycled) {
+                            try { processedBitmap.recycle() } catch (_: Exception) {}
                         }
+                    }
                 } catch (e: Exception) {
                     Logger.e("Error in extractMathWithOcrAtPosition", e, TAG)
                     onResult(null, null)
@@ -639,34 +595,24 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     return@captureScreenBitmap
                 }
 
+                val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
                 try {
-                    val inputImage = InputImage.fromBitmap(fullBitmap, 0)
-                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                    recognizer.process(inputImage)
-                        .addOnSuccessListener { visionText ->
-                            try {
-                                val detectedMathLines = mutableListOf<String>()
-                                for (block in visionText.textBlocks) {
-                                    for (line in block.lines) {
-                                        val text = line.text.trim()
-                                        if (isLikelyMathExpression(text)) {
-                                            detectedMathLines.add(cleanMathString(text))
-                                        }
-                                    }
-                                }
-                                onResult(detectedMathLines.distinct(), fullBitmap)
-                            } finally {
-                                try { recognizer.close() } catch (_: Exception) {}
-                            }
-                        }
-                        .addOnFailureListener { e ->
-                            Logger.e("ML Kit Fullscreen OCR error", e, TAG)
-                            try { recognizer.close() } catch (_: Exception) {}
-                            onResult(emptyList(), fullBitmap)
-                        }
+                    val recognizedText = ocrProcessor.recognizeBitmap(
+                        bitmap = fullBitmap,
+                        forceHighContrastFallback = false,
+                        preferDevanagariIfPresent = true
+                    )
+                    val detectedMathLines = recognizedText.lines()
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() && isLikelyMathExpression(it) }
+                        .map { cleanMathString(it) }
+                        .distinct()
+                    onResult(detectedMathLines, fullBitmap)
                 } catch (e: Exception) {
                     Logger.e("Error processing full screen OCR", e, TAG)
                     onResult(emptyList(), fullBitmap)
+                } finally {
+                    ocrProcessor.close()
                 }
             }
         } else {

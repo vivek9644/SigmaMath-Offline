@@ -32,6 +32,12 @@ class FloatingVoiceRecognizer(private val context: Context) {
     private val _voiceState = MutableStateFlow<VoiceState>(VoiceState.Idle)
     val voiceState: StateFlow<VoiceState> = _voiceState.asStateFlow()
 
+    private val _rmsLevel = MutableStateFlow(0f)
+    val rmsLevel: StateFlow<Float> = _rmsLevel.asStateFlow()
+
+    private val _partialText = MutableStateFlow("")
+    val partialText: StateFlow<String> = _partialText.asStateFlow()
+
     @Volatile
     private var currentSessionId = 0L
 
@@ -132,7 +138,10 @@ class FloatingVoiceRecognizer(private val context: Context) {
 
                     override fun onBeginningOfSpeech() {}
 
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onRmsChanged(rmsdB: Float) {
+                        if (sessionId != currentSessionId) return
+                        _rmsLevel.value = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    }
 
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
@@ -182,7 +191,16 @@ class FloatingVoiceRecognizer(private val context: Context) {
                         destroy()
                     }
 
-                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        if (sessionId != currentSessionId) return
+                        val partial = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            ?.trim()
+                        if (!partial.isNullOrBlank()) {
+                            _partialText.value = partial
+                        }
+                    }
 
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
@@ -194,11 +212,14 @@ class FloatingVoiceRecognizer(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             }
 
+            _rmsLevel.value = 0f
+            _partialText.value = ""
             speechRecognizer?.startListening(intent)
         } catch (e: Exception) {
             Logger.e("Failed to start speech recognizer", e, "FloatingVoiceRecognizer")
@@ -228,6 +249,8 @@ class FloatingVoiceRecognizer(private val context: Context) {
      * so recomposition never replays stale recognition outcomes.
      */
     fun resetState() {
+        _rmsLevel.value = 0f
+        _partialText.value = ""
         if (_voiceState.value is VoiceState.Success || _voiceState.value is VoiceState.Error) {
             _voiceState.value = VoiceState.Idle
         }
@@ -235,6 +258,8 @@ class FloatingVoiceRecognizer(private val context: Context) {
 
     fun destroy() {
         currentSessionId++
+        _rmsLevel.value = 0f
+        _partialText.value = ""
         try {
             speechRecognizer?.destroy()
         } catch (e: Exception) {

@@ -7,7 +7,7 @@
     <string name="app_name_display">सिग्मा मैथ्स</string>
     <string name="home_greeting_hi">नमस्ते, आज क्या हल करें?</string>
     <string name="home_greeting_en">नमस्ते, आज क्या हल करें?</string>
-    <string name="home_subtitle">100% ऑफ़लाइन गणित सहायक</string>
+    <string name="home_subtitle">ऑफ़लाइन-फर्स्ट गणित सहायक</string>
     <string name="input_placeholder">समीकरण दर्ज करें जैसे 2x² + 5x - 12 = 0</string>
     <string name="btn_solve">हल करें</string>
     <string name="btn_camera">कैमरा</string>

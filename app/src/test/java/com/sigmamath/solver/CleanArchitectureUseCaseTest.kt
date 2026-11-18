@@ -72,15 +72,24 @@ class CleanArchitectureUseCaseTest {
         assertTrue(SolveMathUseCase.isMathematicallyValid(solMultiLinear, multiLinear))
         assertTrue(solMultiLinear.finalAnswer.contains("10"))
 
-        // B. Narrative word problem returns clear offline guidance without asking for Internet or AI
+        // B. Hindi Time & Work word problem now solves cleanly offline (15/8 days)
         val wordProblem = "A किसी काम को 5 दिन में करता है और B उस काम को 3 दिन में करता है तो दोनों कितने दिन में करेंगे?"
         val solWordProblem = SmartMathEngine.solve(wordProblem, "hi")
-        assertFalse(
-            "Unparsed narrative word problem should return offline-limited guidance",
+        assertTrue(
+            "Hindi Time & Work word problem should now be solved accurately offline",
             SolveMathUseCase.isMathematicallyValid(solWordProblem, wordProblem)
         )
-        assertFalse("Fallback must not ask for Internet", solWordProblem.approach.contains("Internet", ignoreCase = true))
-        assertFalse("Fallback must not mention Gemini", solWordProblem.approach.contains("Gemini", ignoreCase = true))
+        assertTrue(solWordProblem.finalAnswer.contains("15/8"))
+
+        // B2. Unparseable non-math prose returns safe offline guidance without asking for Internet or AI
+        val nonMathProse = "आज मौसम बहुत अच्छा है"
+        val solNonMath = SmartMathEngine.solve(nonMathProse, "hi")
+        assertFalse(
+            "Non-math prose should return offline-limited guidance",
+            SolveMathUseCase.isMathematicallyValid(solNonMath, nonMathProse)
+        )
+        assertFalse("Fallback must not ask for Internet", solNonMath.approach.contains("Internet", ignoreCase = true))
+        assertFalse("Fallback must not mention Gemini", solNonMath.approach.contains("Gemini", ignoreCase = true))
 
         // C. Indic numeral canonical normalization & solve: २ × ५
         val indicInput = "२ × ५"

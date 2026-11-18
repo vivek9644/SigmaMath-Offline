@@ -1,10 +1,5 @@
 package com.sigmamath.solver.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -13,32 +8,27 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 
-private val KeypadBtnHeight = 40.dp
+private val KeypadBtnHeight = 44.dp
 private val KeypadSpacing = 4.dp
 
 /**
  * Dynamic Scientific Smart Keypad:
- * - 5 Tabs: Basic, Algebra, Calculus, Trigonometry, Greek/Constants.
- * - Long-press sub-symbol popup support (e.g., hold 'x' -> [x², x³, xⁿ, √x]).
+ * - 5 Tabs: Basic, Algebra, Calculus, Trigonometry, Constants.
+ * - Every button & long-press sub-symbol inserts syntax 100% supported by SmartMathEngine.
  */
 @Composable
 fun ScientificSmartKeypad(
@@ -54,10 +44,9 @@ fun ScientificSmartKeypad(
     val tabTitles = if (isHindi) {
         listOf("अंक", "बीजगणित", "कलन", "त्रिकोणमिति", "स्थिरांक")
     } else {
-        listOf("123", "Algebra", "Calculus", "Trig", "Greek")
+        listOf("123", "Algebra", "Calculus", "Trig", "Constants")
     }
 
-    // Sub-symbol popup state
     var activeSubSymbols by remember { mutableStateOf<List<String>?>(null) }
     var activeSubSymbolKey by remember { mutableStateOf<String?>(null) }
 
@@ -106,7 +95,7 @@ fun ScientificSmartKeypad(
                         )
                     },
                     modifier = Modifier
-                        .height(34.dp)
+                        .height(36.dp)
                         .testTag("keypad_tab_$index")
                 )
             }
@@ -143,9 +132,9 @@ fun ScientificSmartKeypad(
                             },
                             shape = RoundedCornerShape(6.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
+                            modifier = Modifier.height(30.dp)
                         ) {
-                            Text(sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(sub.trim(), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                     Spacer(Modifier.weight(1f))
@@ -154,9 +143,9 @@ fun ScientificSmartKeypad(
                             activeSubSymbols = null
                             activeSubSymbolKey = null
                         },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -164,26 +153,26 @@ fun ScientificSmartKeypad(
 
         // 2. Tab Content Grid
         when (selectedTab) {
-            0 -> TabBasic(onKeyPress, onBackspace, onClear, onSolve, onShowSub = { key, subs ->
+            0 -> TabBasic(onKeyPress, onBackspace, onClear, onSolve, isHindi) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
-            })
-            1 -> TabAlgebra(onKeyPress, onBackspace, onClear, onShowSub = { key, subs ->
+            }
+            1 -> TabAlgebra(onKeyPress, onBackspace, onClear) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
-            })
-            2 -> TabCalculus(onKeyPress, onBackspace, onClear, onShowSub = { key, subs ->
+            }
+            2 -> TabCalculus(onKeyPress, onBackspace, onClear) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
-            })
-            3 -> TabTrigonometry(onKeyPress, onBackspace, onClear, onShowSub = { key, subs ->
+            }
+            3 -> TabTrigonometry(onKeyPress, onBackspace, onClear) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
-            })
-            4 -> TabGreekAndConstants(onKeyPress, onBackspace, onClear, onShowSub = { key, subs ->
+            }
+            4 -> TabGreekAndConstants(onKeyPress, onBackspace, onClear) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
-            })
+            }
         }
     }
 }
@@ -197,6 +186,7 @@ private fun TabBasic(
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onSolve: () -> Unit,
+    isHindi: Boolean,
     onShowSub: (String, List<String>) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KeypadSpacing)) {
@@ -208,9 +198,9 @@ private fun TabBasic(
                 "÷",
                 Modifier.weight(1f),
                 isOperator = true,
-                subSymbols = listOf("/", "%", "mod"),
+                subSymbols = listOf("/", "%", " mod "),
                 onClick = { onKeyPress("/") },
-                onLongClick = { onShowSub("÷", listOf("/", "%", "mod")) }
+                onLongClick = { onShowSub("÷", listOf("/", "%", " mod ")) }
             )
             SmartKey("C", Modifier.weight(1f), isDestructive = true, onClick = onClear)
         }
@@ -222,7 +212,7 @@ private fun TabBasic(
                 "×",
                 Modifier.weight(1f),
                 isOperator = true,
-                subSymbols = listOf("*", "·", "×"),
+                subSymbols = listOf("*", "·"),
                 onClick = { onKeyPress("*") },
                 onLongClick = { onShowSub("×", listOf("*", "·")) }
             )
@@ -236,9 +226,9 @@ private fun TabBasic(
                 "-",
                 Modifier.weight(1f),
                 isOperator = true,
-                subSymbols = listOf("-", "±"),
+                subSymbols = listOf("-", "^-1", "abs("),
                 onClick = { onKeyPress("-") },
-                onLongClick = { onShowSub("-", listOf("-", "±")) }
+                onLongClick = { onShowSub("-", listOf("-", "^-1", "abs(")) }
             )
             SmartKey(
                 "( )",
@@ -256,30 +246,35 @@ private fun TabBasic(
                 "=",
                 Modifier.weight(1f),
                 isOperator = true,
-                subSymbols = listOf("=", "≠", "≈", "<", ">", "≤", "≥"),
+                subSymbols = listOf(" = ", " < ", " > ", " ≤ ", " ≥ ", " ≠ "),
                 onClick = { onKeyPress(" = ") },
-                onLongClick = { onShowSub("=", listOf("=", "≠", "≈", "≤", "≥")) }
+                onLongClick = { onShowSub("=", listOf(" = ", " < ", " > ", " ≤ ", " ≥ ", " ≠ ")) }
             )
             SmartKey(
                 "+",
                 Modifier.weight(1f),
                 isOperator = true,
-                subSymbols = listOf("+", "±"),
+                subSymbols = listOf("+", "^2", "sqrt("),
                 onClick = { onKeyPress("+") },
-                onLongClick = { onShowSub("+", listOf("+", "±")) }
+                onLongClick = { onShowSub("+", listOf("+", "^2", "sqrt(")) }
             )
-            // Hero Solve Button
             Surface(
                 modifier = Modifier
                     .weight(1f)
                     .height(KeypadBtnHeight)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)),
+                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                    .testTag("key_solve_action"),
                 color = MaterialTheme.colorScheme.primary,
                 onClick = onSolve
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("हल", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    Text(
+                        text = if (isHindi) "हल" else "Solve",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp
+                    )
                 }
             }
         }
@@ -298,17 +293,17 @@ private fun TabAlgebra(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KeypadSpacing)) {
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("x", Modifier.weight(1f), subSymbols = listOf("x²", "x³", "xⁿ", "√x"), onClick = { onKeyPress("x") }, onLongClick = { onShowSub("x", listOf("x²", "x³", "xⁿ", "√x")) })
-            SmartKey("y", Modifier.weight(1f), subSymbols = listOf("y²", "y³", "yⁿ"), onClick = { onKeyPress("y") }, onLongClick = { onShowSub("y", listOf("y²", "y³", "yⁿ")) })
-            SmartKey("z", Modifier.weight(1f), onClick = { onKeyPress("z") })
+            SmartKey("x", Modifier.weight(1f), subSymbols = listOf("x^2", "x^3", "x^", "sqrt(x)"), onClick = { onKeyPress("x") }, onLongClick = { onShowSub("x", listOf("x^2", "x^3", "x^", "sqrt(x)")) })
+            SmartKey("y", Modifier.weight(1f), subSymbols = listOf("y^2", "y^3", "y^"), onClick = { onKeyPress("y") }, onLongClick = { onShowSub("y", listOf("y^2", "y^3", "y^")) })
+            SmartKey("z", Modifier.weight(1f), subSymbols = listOf("z^2", "z^3"), onClick = { onKeyPress("z") }, onLongClick = { onShowSub("z", listOf("z^2", "z^3")) })
             SmartKey("C", Modifier.weight(1f), isDestructive = true, onClick = onClear)
             SmartKey("⌫", Modifier.weight(1f), isAction = true, onClick = onBackspace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("a", Modifier.weight(1f), onClick = { onKeyPress("a") })
-            SmartKey("b", Modifier.weight(1f), onClick = { onKeyPress("b") })
-            SmartKey("c", Modifier.weight(1f), onClick = { onKeyPress("c") })
-            SmartKey("x²", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("^2") })
+            SmartKey("(", Modifier.weight(1f), onClick = { onKeyPress("(") })
+            SmartKey(")", Modifier.weight(1f), onClick = { onKeyPress(")") })
+            SmartKey("!", Modifier.weight(1f), isOperator = true, onClick = { onKeyPress("!") })
+            SmartKey("x²", Modifier.weight(1f), isFunction = true, subSymbols = listOf("^2", "^3", "^4"), onClick = { onKeyPress("^2") }, onLongClick = { onShowSub("^n", listOf("^2", "^3", "^4")) })
             SmartKey("xⁿ", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("^") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
@@ -319,9 +314,10 @@ private fun TabAlgebra(
             SmartKey("eˣ", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("exp(") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("x = 0", Modifier.weight(1.5f), onClick = { onKeyPress(" = 0") })
-            SmartKey("f(x)", Modifier.weight(1.5f), onClick = { onKeyPress("f(x)") })
-            SmartKey("2x + 5 = 15", Modifier.weight(2f), onClick = { onKeyPress("2x + 5 = 15") })
+            SmartKey("= 0", Modifier.weight(1f), onClick = { onKeyPress(" = 0") })
+            SmartKey("f(x)=", Modifier.weight(1.2f), isFunction = true, onClick = { onKeyPress("f(x) = ") })
+            SmartKey("(x+2)³", Modifier.weight(1.3f), onClick = { onKeyPress("(x + 2)^3") })
+            SmartKey("2x+5=15", Modifier.weight(1.5f), onClick = { onKeyPress("2x + 5 = 15") })
         }
     }
 }
@@ -338,23 +334,23 @@ private fun TabCalculus(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KeypadSpacing)) {
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("d/dx", Modifier.weight(1f), isFunction = true, subSymbols = listOf("d/dx", "d²/dx²", "∂/∂x"), onClick = { onKeyPress("d/dx (") }, onLongClick = { onShowSub("d/dx", listOf("d/dx (", "d²/dx² (", "∂/∂x (")) })
-            SmartKey("∫ dx", Modifier.weight(1f), isFunction = true, subSymbols = listOf("integrate ", "∫_a^b"), onClick = { onKeyPress("integrate ") }, onLongClick = { onShowSub("∫", listOf("integrate ", "∫_a^b")) })
-            SmartKey("lim", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("lim x->0 (") })
+            SmartKey("d/dx", Modifier.weight(1f), isFunction = true, subSymbols = listOf("d/dx(", "d²/dx²(", "∂/∂x("), onClick = { onKeyPress("d/dx(") }, onLongClick = { onShowSub("d/dx", listOf("d/dx(", "d²/dx²(", "∂/∂x(")) })
+            SmartKey("∫ dx", Modifier.weight(1f), isFunction = true, subSymbols = listOf("integrate ", "∫_0^2 (x^2) dx"), onClick = { onKeyPress("integrate ") }, onLongClick = { onShowSub("∫", listOf("integrate ", "∫_0^2 (x^2) dx")) })
+            SmartKey("lim", Modifier.weight(1f), isFunction = true, subSymbols = listOf("lim x->0 (", "lim x->infinity ("), onClick = { onKeyPress("lim x->0 (") }, onLongClick = { onShowSub("lim", listOf("lim x->0 (", "lim x->infinity (")) })
             SmartKey("C", Modifier.weight(1f), isDestructive = true, onClick = onClear)
             SmartKey("⌫", Modifier.weight(1f), isAction = true, onClick = onBackspace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("Σ", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("sum(") })
-            SmartKey("Π", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("product(") })
-            SmartKey("dx", Modifier.weight(1f), onClick = { onKeyPress("dx") })
-            SmartKey("dy", Modifier.weight(1f), onClick = { onKeyPress("dy") })
+            SmartKey("Σ", Modifier.weight(1f), isFunction = true, subSymbols = listOf("sum(", "sum(k, k, 1, 5)"), onClick = { onKeyPress("sum(k, k, 1, 5)") }, onLongClick = { onShowSub("Σ", listOf("sum(", "sum(k, k, 1, 5)")) })
+            SmartKey("Π", Modifier.weight(1f), isFunction = true, subSymbols = listOf("product(", "product(k, k, 1, 5)"), onClick = { onKeyPress("product(k, k, 1, 5)") }, onLongClick = { onShowSub("Π", listOf("product(", "product(k, k, 1, 5)")) })
+            SmartKey("dx", Modifier.weight(1f), onClick = { onKeyPress(" dx") })
+            SmartKey(")", Modifier.weight(1f), onClick = { onKeyPress(")") })
             SmartKey("∞", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("infinity") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("d/dx(x²)", Modifier.weight(1.5f), onClick = { onKeyPress("d/dx(x^2)") })
-            SmartKey("∫(2x)dx", Modifier.weight(1.5f), onClick = { onKeyPress("integrate 2x dx") })
-            SmartKey("lim(sin x)/x", Modifier.weight(2f), onClick = { onKeyPress("lim x->0 (sin(x)/x)") })
+            SmartKey("d/dx(x·sinx)", Modifier.weight(1.7f), onClick = { onKeyPress("d/dx(x * sin(x))") })
+            SmartKey("∫₀² x²dx", Modifier.weight(1.4f), onClick = { onKeyPress("∫_0^2 (x^2) dx") })
+            SmartKey("lim sinx/x", Modifier.weight(1.6f), onClick = { onKeyPress("lim x->0 (sin(x)/x)") })
         }
     }
 }
@@ -386,19 +382,20 @@ private fun TabTrigonometry(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
             SmartKey("tan⁻¹", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("atan(") })
-            SmartKey("θ", Modifier.weight(1f), onClick = { onKeyPress("theta") })
+            SmartKey(")", Modifier.weight(1f), onClick = { onKeyPress(")") })
             SmartKey("π", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("pi") })
             SmartKey("deg", Modifier.weight(1f), onClick = { onKeyPress("°") })
-            SmartKey("rad", Modifier.weight(1f), onClick = { onKeyPress("rad") })
+            SmartKey("rad", Modifier.weight(1f), onClick = { onKeyPress(" rad") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("sin²x + cos²x", Modifier.weight(1f), onClick = { onKeyPress("sin(x)^2 + cos(x)^2 = 1") })
+            SmartKey("sin²45+cos²45", Modifier.weight(1f), onClick = { onKeyPress("sin(45)^2 + cos(45)^2") })
+            SmartKey("sin²x+cos²x=1", Modifier.weight(1f), onClick = { onKeyPress("sin(x)^2 + cos(x)^2 = 1") })
         }
     }
 }
 
 // ==========================================
-// 5. GREEK & CONSTANTS PAD
+// 5. CONSTANTS & ADVANCED OPS PAD
 // ==========================================
 @Composable
 private fun TabGreekAndConstants(
@@ -409,25 +406,25 @@ private fun TabGreekAndConstants(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(KeypadSpacing)) {
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("π", Modifier.weight(1f), isFunction = true, subSymbols = listOf("pi", "2*pi", "pi/2"), onClick = { onKeyPress("pi") }, onLongClick = { onShowSub("π", listOf("pi", "2*pi", "pi/2")) })
+            SmartKey("π", Modifier.weight(1f), isFunction = true, subSymbols = listOf("pi", "2*pi", "pi/2", "pi/3"), onClick = { onKeyPress("pi") }, onLongClick = { onShowSub("π", listOf("pi", "2*pi", "pi/2", "pi/3")) })
             SmartKey("e", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("e") })
-            SmartKey("θ", Modifier.weight(1f), onClick = { onKeyPress("theta") })
+            SmartKey("φ", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("phi") })
             SmartKey("C", Modifier.weight(1f), isDestructive = true, onClick = onClear)
             SmartKey("⌫", Modifier.weight(1f), isAction = true, onClick = onBackspace)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("α", Modifier.weight(1f), onClick = { onKeyPress("alpha") })
-            SmartKey("β", Modifier.weight(1f), onClick = { onKeyPress("beta") })
-            SmartKey("γ", Modifier.weight(1f), onClick = { onKeyPress("gamma") })
-            SmartKey("Δ", Modifier.weight(1f), onClick = { onKeyPress("Delta") })
-            SmartKey("λ", Modifier.weight(1f), onClick = { onKeyPress("lambda") })
+            SmartKey("log₂", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("log2(") })
+            SmartKey("log₁₀", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("log10(") })
+            SmartKey("∛x", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("cbrt(") })
+            SmartKey("mod", Modifier.weight(1f), isOperator = true, onClick = { onKeyPress(" mod ") })
+            SmartKey("θ", Modifier.weight(1f), onClick = { onKeyPress("theta") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
             SmartKey("∞", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("infinity") })
             SmartKey("√2", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("sqrt(2)") })
             SmartKey("√3", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("sqrt(3)") })
-            SmartKey("i", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("i") })
-            SmartKey("φ", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("phi") })
+            SmartKey("det()", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("det([1, 2; 3, 4])") })
+            SmartKey("nCr", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("nCr(5, 2)") })
         }
     }
 }
@@ -472,26 +469,21 @@ private fun SmartKey(
             .height(KeypadBtnHeight)
             .clip(RoundedCornerShape(10.dp))
             .combinedClickable(
-                onClick = {
-                    onClick()
-                },
-                onLongClick = {
-                    if (onLongClick != null) {
-                        onLongClick()
-                    }
-                }
+                onClick = onClick,
+                onLongClick = { onLongClick?.invoke() }
             )
             .testTag("key_$text")
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 2.dp)) {
             Text(
                 text = text,
-                fontSize = if (text.length > 5) 10.sp else if (text.length > 2) 12.sp else 15.sp,
+                fontSize = if (text.length > 7) 10.sp else if (text.length > 4) 11.sp else if (text.length > 2) 12.sp else 15.sp,
                 fontWeight = if (isOperator || isAction || isDestructive) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            // Tiny sub-symbol dot indicator if available
             if (subSymbols != null) {
                 Box(
                     modifier = Modifier

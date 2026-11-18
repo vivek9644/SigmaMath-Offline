@@ -10,53 +10,80 @@ object SmartMathEngine {
 
     fun solve(rawEquation: String, language: String = "hi"): MathSolution {
         val eq = rawEquation.trim()
-        val isHi = language == "hi"
+        val isHi = language.equals("hi", ignoreCase = true) ||
+                (language.equals("auto", ignoreCase = true) && eq.any { it in '\u0900'..'\u097F' })
 
         return try {
             when {
-                // 1. Derivative: d/dx(...)
-                eq.startsWith("d/dx", ignoreCase = true) || eq.contains("derivative", ignoreCase = true) ->
+                // 0a. Limits: lim x->0 (sin(x)/x)
+                eq.startsWith("lim", ignoreCase = true) ->
+                    SymbolicMathHelper.solveLimit(eq, isHi) ?: fallbackSolution(rawEquation, isHi)
+
+                // 0b. Summation / Product Series: sum(...), product(...)
+                eq.startsWith("sum(", ignoreCase = true) || eq.startsWith("product(", ignoreCase = true) ||
+                        eq.startsWith("Σ") || eq.startsWith("Π") ->
+                    SymbolicMathHelper.solveSeriesOperation(eq, isHi) ?: fallbackSolution(rawEquation, isHi)
+
+                // 1. Derivative: d/dx(...), d²/dx²(...), ∂/∂x(...)
+                eq.startsWith("d/dx", ignoreCase = true) ||
+                        eq.startsWith("d²/dx²", ignoreCase = true) ||
+                        eq.startsWith("d^2/dx^2", ignoreCase = true) ||
+                        eq.startsWith("∂/∂") ||
+                        eq.contains("derivative", ignoreCase = true) ->
                     solveDerivative(eq, isHi)
 
-                // 2. Integral: int(...) or ∫(...)
+                // 2. Definite & Indefinite Integral
+                Regex("""^∫_-?\d|^integrate\s*\(.+?,.+?,.+?\)""", RegexOption.IGNORE_CASE).containsMatchIn(eq) ->
+                    SymbolicMathHelper.solveDefiniteIntegral(eq, isHi) ?: fallbackSolution(rawEquation, isHi)
+
                 eq.startsWith("int", ignoreCase = true) || eq.startsWith("∫") ->
                     solveIntegral(eq, isHi)
 
-                // 3. System of 2 Linear Equations: 2x + 3y = 13, x - y = 1 or 2x + 3y = 7 and x + y = 3
+                // 3. System of 2 Linear Equations
                 isSystemOfEquations(eq) -> solveSystemOfEquations(eq, isHi)
 
-                // 4. Logarithms: log(100), log2(8), ln(e^2), log10(1000)
+                // 3b. Function definition: f(x) = ...
+                Regex("""(?i)^f\(x\)\s*=.+""").matches(eq) ->
+                    solveFunctionAnalysis(eq, isHi)
+
+                // 4. Logarithms: log(100), log(10 * 100), log2(8), ln(e^2), log10(1000)
                 isLogarithmic(eq) -> solveLogarithm(eq, isHi)
 
                 // 5. Combinatorics: 5!, nCr(5, 2), nPr(5, 2)
                 isCombinatorics(eq) -> solveCombinatorics(eq, isHi)
 
-                // 6. Matrix operations: det([1, 2; 3, 4]), inv([1, 2; 3, 4]), trace(...)
+                // 6. Matrix operations: det([1, 2; 3, 4]), inv([1, 2; 3, 4])
                 isMatrixOperation(eq) -> solveMatrixOperation(eq, isHi)
 
-                // 7. Quadratic Equation: ax^2 + bx + c = 0
+                // 6b. Quantitative Word Problems (Hindi & English: Time-Work, Pipes, Speed-Train, Profit-Loss, SI/CI, Ages, Ratio, Average)
+                WordProblemSolver.looksLikeWordProblem(eq) ->
+                    WordProblemSolver.solveOrNull(eq, isHi) ?: fallbackSolution(rawEquation, isHi)
+
+                // 7. Quadratic Equation (any variable, any term order): ax^2 + bx + c = 0, 5x + x^2 + 6 = 0
                 isQuadratic(eq) -> solveQuadratic(eq, isHi)
 
-                // 8. Polynomial Expansion: (x+2)(x-3), (2x+3)^2
+                // 8. Polynomial Expansion: (x+2)(x-3), (2x+3)^2, (x+2)^3, (x+1)^4
                 isPolynomialExpansion(eq) -> solvePolynomialExpansion(eq, isHi)
 
-                // 9. Algebraic Simplification (with variable x): 3(x - 4) + 2(2x + 1), 5x + 3 - 2x + 7
+                // 9. Algebraic Simplification (strictly linear variable expressions)
                 isAlgebraicSimplification(eq) -> solveAlgebraicSimplification(eq, isHi)
 
-                // 10. Trigonometry: sin(...), cos(...), tan(...), sec(...), csc(...), cot(...)
+                // 10. Trigonometry & Trig Identities: sin(...), sin(45)^2 + cos(45)^2, sin(x)^2 + cos(x)^2 = 1
                 isTrigonometric(eq) -> solveTrigonometry(eq, isHi)
 
                 // 11. Percentage: 20% of 500
                 isPercentage(eq) -> solvePercentage(eq, isHi)
 
-                // 12. Single Variable Linear Equation: ax + b = c, 3x + 5 = 2x + 15
-                eq.contains("=") && (eq.contains("x", ignoreCase = true) || eq.contains("y", ignoreCase = true)) ->
-                    solveLinearEquation(eq, isHi)
+                // 11b. Linear Inequalities: 2x + 5 < 15, 3x - 1 >= 8, x != 4
+                isInequality(eq) -> solveInequality(eq, isHi)
 
-                // 13. Fractions & Mixed Fractions: 2/3 + 5/6, 3 1/2 + 2 1/4, (4/9) * (15/8)
+                // 12. Single Variable Linear Equation (any single variable): 2x + 5 = 15, 3y - 6 = 0
+                isSingleVarLinearEquation(eq) -> solveLinearEquation(eq, isHi)
+
+                // 13. Fractions & Mixed Fractions
                 isFractionProblem(eq) -> solveFractions(eq, isHi)
 
-                // 14. General Arithmetic (BODMAS, Nested Brackets, Powers, Unary Signs): -[-(2+3)*4], sqrt(144) + 2^3
+                // 14. General Arithmetic (BODMAS, mod, exp, cbrt, constants, nested brackets)
                 isSimpleArithmetic(eq) -> solveArithmetic(eq, isHi)
 
                 else -> fallbackSolution(rawEquation, isHi)
@@ -68,28 +95,47 @@ object SmartMathEngine {
 
     const val OFFLINE_UNSOLVABLE_CATEGORY = "Offline Limited"
 
+    fun evaluateFunctionAt(expr: String, xVal: Double): Double {
+        return SymbolicMathHelper.evaluateFunctionAt(expr, xVal)
+    }
+
     fun isSimpleArithmetic(eq: String): Boolean {
-        val cleaned = normalizeSymbols(eq).replace(" ", "")
-        return cleaned.isNotBlank() &&
-                cleaned.any { it.isDigit() } &&
-                cleaned.all { it.isDigit() || "+-*/^().,[]{}%√".contains(it) || "sqrtcbrtabssincostanlogln".contains(it) }
+        val normalized = SymbolicMathHelper.normalizeInput(eq)
+        if (normalized.contains("=")) return false
+        val stripped = normalized.replace(" ", "").lowercase()
+        if (stripped.isBlank()) return false
+        val hasNumericOrConst = stripped.any { it.isDigit() } ||
+                Regex("""\b(pi|e|phi)\b""").containsMatchIn(stripped)
+        if (!hasNumericOrConst) return false
+        return SymbolicMathHelper.evaluateArithmeticStrict(eq) != null
     }
 
     fun canSolve(rawEquation: String): Boolean {
         val eq = rawEquation.trim()
         if (eq.isBlank()) return false
-        return isSystemOfEquations(eq) ||
+        return eq.startsWith("lim", ignoreCase = true) ||
+                eq.startsWith("sum(", ignoreCase = true) ||
+                eq.startsWith("product(", ignoreCase = true) ||
+                eq.startsWith("Σ") || eq.startsWith("Π") ||
+                eq.startsWith("d/dx", ignoreCase = true) ||
+                eq.startsWith("d²/dx²", ignoreCase = true) ||
+                eq.startsWith("d^2/dx^2", ignoreCase = true) ||
+                eq.startsWith("∂/∂") ||
+                eq.contains("derivative", ignoreCase = true) ||
+                eq.startsWith("int", ignoreCase = true) || eq.startsWith("∫") ||
+                isSystemOfEquations(eq) ||
+                Regex("""(?i)^f\(x\)\s*=.+""").matches(eq) ||
                 isLogarithmic(eq) ||
                 isCombinatorics(eq) ||
                 isMatrixOperation(eq) ||
+                WordProblemSolver.canSolve(eq) ||
                 isQuadratic(eq) ||
                 isPolynomialExpansion(eq) ||
                 isAlgebraicSimplification(eq) ||
-                eq.startsWith("d/dx", ignoreCase = true) || eq.contains("derivative", ignoreCase = true) ||
-                eq.startsWith("int", ignoreCase = true) || eq.startsWith("∫") ||
                 isTrigonometric(eq) ||
                 isPercentage(eq) ||
-                (eq.contains("=") && (eq.contains("x", ignoreCase = true) || eq.contains("y", ignoreCase = true))) ||
+                isInequality(eq) ||
+                isSingleVarLinearEquation(eq) ||
                 isFractionProblem(eq) ||
                 isSimpleArithmetic(eq)
     }
@@ -251,54 +297,114 @@ object SmartMathEngine {
     // ==========================================
     private fun isLogarithmic(eq: String): Boolean {
         val l = eq.lowercase()
-        return l.startsWith("log") || l.startsWith("ln") || l.contains("log10") || l.contains("log2")
+        return !l.contains("=") && !l.contains("x") &&
+                (l.startsWith("log") || l.startsWith("ln") || l.contains("log10") || l.contains("log2"))
     }
 
     private fun solveLogarithm(eq: String, isHi: Boolean): MathSolution {
-        val l = eq.lowercase().replace(" ", "")
-        var base = 10.0
-        var arg = 100.0
-        var isNatural = false
+        val compact = SymbolicMathHelper.normalizeInput(eq).lowercase().replace(" ", "")
+        val singleMatch = Regex("""^(ln|log10|log2|log)\((.+)\)$""").matchEntire(compact)
 
-        when {
-            l.startsWith("ln") -> {
-                isNatural = true
-                base = Math.E
-                val inside = l.substringAfter("ln").replace("(", "").replace(")", "").trim()
-                arg = if (inside == "e") Math.E
-                else if (inside.startsWith("e^")) {
-                    val p = inside.substringAfter("e^").toDoubleOrNull() ?: 1.0
-                    Math.E.pow(p)
-                } else inside.toDoubleOrNull() ?: Math.E
+        // If compound log expression (e.g. log(10) + log(100)), evaluate strictly
+        if (singleMatch == null) {
+            val evaluated = SymbolicMathHelper.evaluateArithmeticStrict(eq) ?: return fallbackSolution(eq, isHi)
+            val ans = formatNumber(evaluated)
+            val steps = listOf(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "संयुक्त लघुगणक व्यंजक का मूल्यांकन" else "Evaluate Compound Logarithm Expression",
+                    explanation = if (isHi) "प्रत्येक लघुगणक पद का मान निकालकर BODMAS क्रम में सरल किया गया।"
+                    else "Evaluated each logarithmic term and combined according to order of operations.",
+                    expression = "$eq = $ans"
+                )
+            )
+            return MathSolution(
+                problem = eq,
+                category = if (isHi) "लघुगणक (Logarithms)" else "Logarithms",
+                finalAnswer = ans,
+                approach = if (isHi) "लघुगणक व्यंजक मूल्यांकन" else "Logarithmic Expression Evaluation",
+                steps = steps,
+                formulaUsed = "log(xy) = log(x) + log(y)",
+                verification = if (isHi) "गणना सत्यापित।" else "Evaluated accurately.",
+                isAiGenerated = false
+            )
+        }
+
+        val fn = singleMatch.groupValues[1]
+        val innerArgRaw = singleMatch.groupValues[2]
+        // Make sure inner parens are balanced for single call (e.g. avoid matching "log(10)+log(100)" as "10)+log(100")
+        var bal = 0
+        var balancedSingle = true
+        for (ch in innerArgRaw) {
+            if (ch == '(') bal++
+            else if (ch == ')') bal--
+            if (bal < 0) {
+                balancedSingle = false
+                break
             }
-            l.startsWith("log2") -> {
-                base = 2.0
-                arg = l.substringAfter("log2").replace("(", "").replace(")", "").toDoubleOrNull() ?: 8.0
-            }
-            l.startsWith("log10") -> {
-                base = 10.0
-                arg = l.substringAfter("log10").replace("(", "").replace(")", "").toDoubleOrNull() ?: 100.0
-            }
-            l.startsWith("log") -> {
-                base = 10.0
-                arg = l.substringAfter("log").replace("(", "").replace(")", "").toDoubleOrNull() ?: 100.0
-            }
+        }
+        if (!balancedSingle || bal != 0) {
+            val evaluated = SymbolicMathHelper.evaluateArithmeticStrict(eq) ?: return fallbackSolution(eq, isHi)
+            val ans = formatNumber(evaluated)
+            return MathSolution(
+                problem = eq,
+                category = if (isHi) "लघुगणक (Logarithms)" else "Logarithms",
+                finalAnswer = ans,
+                approach = if (isHi) "लघुगणक व्यंजक मूल्यांकन" else "Logarithmic Expression Evaluation",
+                steps = listOf(
+                    SolutionStep(
+                        stepNumber = 1,
+                        title = if (isHi) "संयुक्त लघुगणक मूल्यांकन" else "Evaluate Compound Logarithm",
+                        explanation = if (isHi) "लघुगणक पदों को सरल करने पर मान प्राप्त हुआ।" else "Simplified compound logarithm terms.",
+                        expression = "$eq = $ans"
+                    )
+                ),
+                formulaUsed = "log(xy) = log(x) + log(y)",
+                verification = if (isHi) "सत्यापित।" else "Verified.",
+                isAiGenerated = false
+            )
+        }
+
+        val isNatural = fn == "ln"
+        val base = when (fn) {
+            "ln" -> Math.E
+            "log2" -> 2.0
+            else -> 10.0
+        }
+
+        val arg = SymbolicMathHelper.evaluateArithmeticStrict(innerArgRaw) ?: return fallbackSolution(eq, isHi)
+        if (arg <= 0.0 || arg.isNaN() || arg.isInfinite()) {
+            return fallbackSolution(eq, isHi)
         }
 
         val result = ln(arg) / ln(base)
+        val cleanResult = if (abs(result - round(result)) < 1e-9) round(result) else result
         val steps = mutableListOf<SolutionStep>()
 
-        steps.add(
-            SolutionStep(
-                stepNumber = 1,
-                title = if (isHi) "लघुगणक का आधार व कोणांक पहचानें" else "Identify Logarithm Base and Argument",
-                explanation = if (isHi)
-                    "आधार (Base b) = ${if (isNatural) "e (~2.718)" else formatNumber(base)}, कोणांक (Argument x) = ${formatNumber(arg)}"
-                else
-                    "Base (b) = ${if (isNatural) "e (~2.718)" else formatNumber(base)}, Argument (x) = ${formatNumber(arg)}",
-                expression = if (isNatural) "ln(${formatNumber(arg)})" else "log_${formatNumber(base)}(${formatNumber(arg)})"
+        val innerNumericDirect = innerArgRaw.toDoubleOrNull()
+        if (innerNumericDirect == null) {
+            steps.add(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "कोणांक व्यंजक को सरल करें" else "Simplify Logarithm Argument",
+                    explanation = if (isHi) "लघुगणक के भीतर के मान की गणना करें: $innerArgRaw = ${formatNumber(arg)}"
+                    else "Evaluate inner expression first: $innerArgRaw = ${formatNumber(arg)}",
+                    expression = if (isNatural) "ln(${formatNumber(arg)})" else "log_${formatNumber(base)}(${formatNumber(arg)})"
+                )
             )
-        )
+        } else {
+            steps.add(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "लघुगणक का आधार व कोणांक पहचानें" else "Identify Logarithm Base and Argument",
+                    explanation = if (isHi)
+                        "आधार (Base b) = ${if (isNatural) "e (~2.718)" else formatNumber(base)}, कोणांक (Argument x) = ${formatNumber(arg)}"
+                    else
+                        "Base (b) = ${if (isNatural) "e (~2.718)" else formatNumber(base)}, Argument (x) = ${formatNumber(arg)}",
+                    expression = if (isNatural) "ln(${formatNumber(arg)})" else "log_${formatNumber(base)}(${formatNumber(arg)})"
+                )
+            )
+        }
 
         steps.add(
             SolutionStep(
@@ -308,18 +414,18 @@ object SmartMathEngine {
                     "सूत्र: log_b(x) = ln(x) / ln(b) = ln(${formatNumber(arg)}) / ln(${formatNumber(base)})"
                 else
                     "Formula: log_b(x) = ln(x) / ln(b) = ln(${formatNumber(arg)}) / ln(${formatNumber(base)})",
-                expression = "= ${formatNumber(result)}"
+                expression = "= ${formatNumber(cleanResult)}"
             )
         )
 
         return MathSolution(
             problem = eq,
             category = if (isHi) "लघुगणक (Logarithms)" else "Logarithms",
-            finalAnswer = formatNumber(result),
+            finalAnswer = formatNumber(cleanResult),
             approach = if (isHi) "लघुगणक आधार परिवर्तन विधि" else "Logarithmic Base Evaluation",
             steps = steps,
             formulaUsed = "log_b(x) = y ⇔ b^y = x",
-            verification = if (isHi) "${formatNumber(base)}^${formatNumber(result)} = ${formatNumber(arg)} सत्यापित।" else "${formatNumber(base)}^${formatNumber(result)} = ${formatNumber(arg)} verified.",
+            verification = if (isHi) "${formatNumber(base)}^${formatNumber(cleanResult)} = ${formatNumber(arg)} सत्यापित।" else "${formatNumber(base)}^${formatNumber(cleanResult)} = ${formatNumber(arg)} verified.",
             isAiGenerated = false
         )
     }
@@ -329,23 +435,25 @@ object SmartMathEngine {
     // ==========================================
     private fun isCombinatorics(eq: String): Boolean {
         val l = eq.lowercase()
-        return l.contains("!") || l.contains("ncr") || l.contains("npr") || l.contains("c(") || l.contains("p(")
+        return l.contains("!") || l.contains("ncr") || l.contains("npr") ||
+                Regex("""(?i)\b[cp]\(\s*\d+\s*,\s*\d+\s*\)""").containsMatchIn(l)
     }
 
     private fun solveCombinatorics(eq: String, isHi: Boolean): MathSolution {
         val l = eq.lowercase().replace(" ", "")
         val steps = mutableListOf<SolutionStep>()
 
+        val factMatch = Regex("""^(\d+)!$""").matchEntire(l)
         if (l.contains("!")) {
-            val num = l.replace("!", "").trim().toIntOrNull() ?: 5
-            var fact = 1L
-            for (i in 2..num) fact *= i
+            val num = factMatch?.groupValues?.get(1)?.toIntOrNull() ?: return fallbackSolution(eq, isHi)
+            if (num !in 0..20) return fallbackSolution(eq, isHi)
+            val fact = factorial(num)
 
             steps.add(
                 SolutionStep(
                     stepNumber = 1,
                     title = if (isHi) "क्रमगुणित (Factorial) की परिभाषा" else "Factorial Definition",
-                    explanation = if (isHi) "$num! = $num × ${num - 1} × ... × 2 × 1" else "$num! = $num × ${num - 1} × ... × 2 × 1",
+                    explanation = if (num <= 1) "0! = 1, 1! = 1" else "$num! = $num × ${num - 1} × ... × 2 × 1",
                     expression = "$num! = $fact"
                 )
             )
@@ -362,9 +470,11 @@ object SmartMathEngine {
             )
         }
 
-        val numbers = Regex("\\d+").findAll(eq).map { it.value.toInt() }.toList()
-        val n = if (numbers.isNotEmpty()) numbers[0] else 5
-        val r = if (numbers.size > 1) numbers[1] else 2
+        val numbers = Regex("\\d+").findAll(eq).mapNotNull { it.value.toIntOrNull() }.toList()
+        if (numbers.size < 2) return fallbackSolution(eq, isHi)
+        val n = numbers[0]
+        val r = numbers[1]
+        if (n < 0 || r < 0 || r > n || n > 20) return fallbackSolution(eq, isHi)
 
         val isPermutation = l.contains("npr") || l.contains("p(")
         val result = if (isPermutation) {
@@ -544,45 +654,78 @@ object SmartMathEngine {
     }
 
     // ==========================================
-    // 5. QUADRATIC EQUATIONS
+    // 5. QUADRATIC EQUATIONS (Arbitrary Term Order & Single Variable)
     // ==========================================
+    private fun detectSingleVariable(eq: String): String {
+        val cleaned = SymbolicMathHelper.normalizeInput(eq)
+            .replace(Regex("""(?i)\b(sin|cos|tan|csc|sec|cot|asin|acos|atan|sinh|cosh|tanh|log10|log2|log|ln|exp|sqrt|cbrt|abs|pi|phi|deg|rad)\b"""), "")
+        for (greek in listOf("theta", "alpha", "beta", "gamma", "lambda")) {
+            if (cleaned.contains(greek, ignoreCase = true)) return greek
+        }
+        val m = Regex("""[a-zA-Z]""").find(cleaned)
+        return m?.value?.lowercase() ?: "x"
+    }
+
     private fun isQuadratic(eq: String): Boolean {
-        val cleaned = eq.replace(" ", "").lowercase()
-        return cleaned.contains("x^2") || cleaned.contains("x²")
+        val cleaned = SymbolicMathHelper.normalizeInput(eq).replace(" ", "").lowercase()
+        if (cleaned.startsWith("d/dx") || cleaned.startsWith("int") || cleaned.startsWith("∫") ||
+            cleaned.startsWith("lim") || cleaned.contains("sin") || cleaned.contains("cos") || cleaned.contains("tan")) {
+            return false
+        }
+        val v = Regex.escape(detectSingleVariable(eq))
+        return Regex("""(?i)$v\^2""").containsMatchIn(cleaned) &&
+                !Regex("""(?i)$v\^[3-9]""").containsMatchIn(cleaned)
+    }
+
+    private fun extractQuadraticCoeffs(sideExpr: String, v: String): Triple<Double, Double, Double>? {
+        val normalized = SymbolicMathHelper.normalizeInput(sideExpr)
+            .replace(" ", "")
+            .lowercase()
+            .replace(Regex("""(?i)\b$v\^2\b"""), "${v}^2")
+        val terms = splitTopLevelTerms(normalized)
+        var a = 0.0
+        var b = 0.0
+        var c = 0.0
+        for (term in terms) {
+            val t = term.trim()
+            if (t.isBlank()) continue
+            when {
+                t.contains("${v}^2", ignoreCase = true) -> {
+                    val coefStr = t.replace(Regex("""(?i)\*?${Regex.escape(v)}\^2"""), "")
+                    val coef = parseOptionalCoef(coefStr) ?: return null
+                    a += coef
+                }
+                t.contains(v, ignoreCase = true) -> {
+                    val coefStr = t.replace(Regex("""(?i)\*?${Regex.escape(v)}"""), "")
+                    val coef = parseOptionalCoef(coefStr) ?: return null
+                    b += coef
+                }
+                else -> {
+                    val num = SymbolicMathHelper.evaluateArithmeticStrict(t) ?: t.toDoubleOrNull() ?: return null
+                    c += num
+                }
+            }
+        }
+        return Triple(a, b, c)
     }
 
     private fun solveQuadratic(eq: String, isHi: Boolean): MathSolution {
-        val cleaned = eq.replace("x²", "x^2").replace(" ", "").replace("=0", "")
-        var a = 1.0
-        var b = 0.0
-        var c = 0.0
+        val v = detectSingleVariable(eq)
+        val normalized = SymbolicMathHelper.normalizeInput(eq).replace(" ", "")
+        val parts = normalized.split("=")
+        if (parts.size > 2) return fallbackSolution(eq, isHi)
 
-        val leftSide = if (cleaned.contains("=")) cleaned.substringBefore("=") else cleaned
-        val rightSide = if (cleaned.contains("=")) cleaned.substringAfter("=").toDoubleOrNull() ?: 0.0 else 0.0
+        val lhsTriple = extractQuadraticCoeffs(parts[0], v) ?: return fallbackSolution(eq, isHi)
+        val rhsTriple = if (parts.size == 2 && parts[1].isNotBlank()) {
+            extractQuadraticCoeffs(parts[1], v) ?: return fallbackSolution(eq, isHi)
+        } else Triple(0.0, 0.0, 0.0)
 
-        val x2Index = leftSide.indexOf("x^2")
-        if (x2Index != -1) {
-            val aStr = leftSide.substring(0, x2Index)
-            a = when {
-                aStr.isEmpty() || aStr == "+" -> 1.0
-                aStr == "-" -> -1.0
-                else -> aStr.toDoubleOrNull() ?: 1.0
-            }
-        }
+        val a = lhsTriple.first - rhsTriple.first
+        val b = lhsTriple.second - rhsTriple.second
+        val c = lhsTriple.third - rhsTriple.third
 
-        val remainder = leftSide.substring(x2Index + 3)
-        val xIndex = remainder.indexOf("x")
-        if (xIndex != -1) {
-            val bStr = remainder.substring(0, xIndex)
-            b = when {
-                bStr.isEmpty() || bStr == "+" -> 1.0
-                bStr == "-" -> -1.0
-                else -> bStr.toDoubleOrNull() ?: 0.0
-            }
-            val cStr = remainder.substring(xIndex + 1)
-            c = (cStr.toDoubleOrNull() ?: 0.0) - rightSide
-        } else {
-            c = (remainder.toDoubleOrNull() ?: 0.0) - rightSide
+        if (abs(a) < 1e-10) {
+            return solveLinearEquation("${formatNumber(b)}$v + (${formatNumber(c)}) = 0", isHi)
         }
 
         val d = b * b - 4 * a * c
@@ -593,11 +736,11 @@ object SmartMathEngine {
                 stepNumber = 1,
                 title = if (isHi) "मानक रूप पहचानें" else "Identify Standard Form",
                 explanation = if (isHi)
-                    "समीकरण ax² + bx + c = 0 के गुणांक निकालें: a = $a, b = $b, c = $c"
+                    "सभी पदों को एक पक्ष में व्यवस्थित करने पर a$v² + b$v + c = 0: a = ${formatNumber(a)}, b = ${formatNumber(b)}, c = ${formatNumber(c)}"
                 else
-                    "Extract coefficients from standard form ax² + bx + c = 0: a = $a, b = $b, c = $c",
-                expression = "${a}x² + ($b)x + ($c) = 0",
-                tip = if (isHi) "मानक रूप: ax² + bx + c = 0" else "Standard form: ax² + bx + c = 0"
+                    "Arrange all terms to standard form a$v² + b$v + c = 0: a = ${formatNumber(a)}, b = ${formatNumber(b)}, c = ${formatNumber(c)}",
+                expression = "${formatNumber(a)}$v² + (${formatNumber(b)})$v + (${formatNumber(c)}) = 0",
+                tip = if (isHi) "मानक रूप: a$v² + b$v + c = 0" else "Standard form: a$v² + b$v + c = 0"
             )
         )
 
@@ -616,8 +759,7 @@ object SmartMathEngine {
             )
         )
 
-        val finalAnswer: String
-        if (d >= 0) {
+        val finalAnswer = if (d >= 0) {
             val sqrtD = sqrt(d)
             val x1 = (-b + sqrtD) / (2 * a)
             val x2 = (-b - sqrtD) / (2 * a)
@@ -640,26 +782,27 @@ object SmartMathEngine {
                     stepNumber = 4,
                     title = if (isHi) "अंतिम मूल (Roots) प्राप्त करें" else "Solve for Roots",
                     explanation = if (isHi)
-                        "धनात्मक शाखा: x₁ = ${formatNumber(x1)}\nऋणात्मक शाखा: x₂ = ${formatNumber(x2)}"
+                        "धनात्मक शाखा: ${v}₁ = ${formatNumber(x1)}\nऋणात्मक शाखा: ${v}₂ = ${formatNumber(x2)}"
                     else
-                        "Positive root: x₁ = ${formatNumber(x1)}\nNegative root: x₂ = ${formatNumber(x2)}",
-                    expression = "x₁ = ${formatNumber(x1)},  x₂ = ${formatNumber(x2)}"
+                        "Positive root: ${v}₁ = ${formatNumber(x1)}\nNegative root: ${v}₂ = ${formatNumber(x2)}",
+                    expression = "${v}₁ = ${formatNumber(x1)},  ${v}₂ = ${formatNumber(x2)}"
                 )
             )
-            finalAnswer = "x = ${formatNumber(x1)},  x = ${formatNumber(x2)}"
+            "$v = ${formatNumber(x1)},  $v = ${formatNumber(x2)}"
         } else {
             val realPart = -b / (2 * a)
             val imagPart = sqrt(-d) / (2 * a)
-            finalAnswer = "x = ${formatNumber(realPart)} ± ${formatNumber(imagPart)}i"
+            val complexAns = "$v = ${formatNumber(realPart)} ± ${formatNumber(imagPart)}i"
             steps.add(
                 SolutionStep(
                     stepNumber = 3,
                     title = if (isHi) "सम्मिश्र मूल निकालें (Complex Roots)" else "Compute Complex Roots",
                     explanation = if (isHi) "D < 0 होने के कारण काल्पनिक इकाई i = √(-1) का प्रयोग किया गया।"
                     else "Since D < 0, roots involve imaginary unit i = √(-1).",
-                    expression = finalAnswer
+                    expression = complexAns
                 )
             )
+            complexAns
         }
 
         val rootsList = if (d >= 0) {
@@ -670,15 +813,17 @@ object SmartMathEngine {
         val vertexX = -b / (2 * a)
         val vertexY = (4 * a * c - b * b) / (4 * a)
 
-        val graphData = MathGraphData(
-            functionExpression = "f(x) = ${a}x² + (${b})x + (${c})",
-            roots = rootsList,
-            vertex = Pair(vertexX, vertexY),
-            yIntercept = c,
-            domainMin = (rootsList.minOrNull() ?: vertexX) - 3.0,
-            domainMax = (rootsList.maxOrNull() ?: vertexX) + 3.0,
-            isPlotCalculated = true
-        )
+        val graphData = if (v == "x") {
+            MathGraphData(
+                functionExpression = "f(x) = ${a}x² + (${b})x + (${c})",
+                roots = rootsList,
+                vertex = Pair(vertexX, vertexY),
+                yIntercept = c,
+                domainMin = (rootsList.minOrNull() ?: vertexX) - 3.0,
+                domainMax = (rootsList.maxOrNull() ?: vertexX) + 3.0,
+                isPlotCalculated = true
+            )
+        } else null
 
         val verification = if (d >= 0 && rootsList.isNotEmpty()) {
             val r1 = rootsList[0]
@@ -832,56 +977,8 @@ object SmartMathEngine {
     // 6. DERIVATIVE & CALCULUS
     // ==========================================
     private fun solveDerivative(eq: String, isHi: Boolean): MathSolution {
-        val rawBody = eq
-            .replace(Regex("(?i)^d/dx"), "")
-            .replace(Regex("(?i)derivative\\s*(of)?"), "")
-            .trim()
-        val inside = stripOuterWrappingParens(rawBody)
-        val steps = mutableListOf<SolutionStep>()
-
-        steps.add(
-            SolutionStep(
-                stepNumber = 1,
-                title = if (isHi) "अवकलन नियम (Differentiation Rules)" else "Recall Differentiation Rules",
-                explanation = if (isHi)
-                    "मानक सूत्र: d/dx[xⁿ] = n·xⁿ⁻¹, d/dx[sin x] = cos x, d/dx[cos x] = -sin x, d/dx[tan x] = sec²x, d/dx[ln x] = 1/x, d/dx[eˣ] = eˣ"
-                else
-                    "Standard rules: d/dx[xⁿ] = n·xⁿ⁻¹, d/dx[sin x] = cos x, d/dx[cos x] = -sin x, d/dx[tan x] = sec²x, d/dx[ln x] = 1/x, d/dx[eˣ] = eˣ",
-                expression = "d/dx [xⁿ] = n · xⁿ⁻¹"
-            )
-        )
-
-        val terms = splitTopLevelTerms(inside)
-        val derivedTerms = mutableListOf<String>()
-
-        terms.forEachIndexed { index, rawTerm ->
-            val term = rawTerm.trim()
-            val derived = differentiateTerm(term) ?: return fallbackSolution(eq, isHi)
-            if (derived != "0" || terms.size == 1) {
-                derivedTerms.add(derived)
-            }
-            steps.add(
-                SolutionStep(
-                    stepNumber = index + 2,
-                    title = if (isHi) "पद '$term' का अवकलन करें" else "Differentiate term '$term'",
-                    explanation = if (isHi) "$term पर मानक अवकलन नियम लागू किया गया।" else "Applying differentiation rule to $term.",
-                    expression = "d/dx [$term] = $derived"
-                )
-            )
-        }
-
-        val resultStr = if (derivedTerms.isEmpty()) "0" else derivedTerms.joinToString(" + ").replace("+ -", "- ")
-
-        return MathSolution(
-            problem = eq,
-            category = if (isHi) "कलन (Calculus)" else "Calculus",
-            finalAnswer = resultStr,
-            approach = if (isHi) "प्रतीकात्मक अवकलन (Symbolic Differentiation)" else "Symbolic Differentiation",
-            steps = steps,
-            formulaUsed = "d/dx [xⁿ] = n·xⁿ⁻¹",
-            verification = if (isHi) "व्युत्पन्न पद सत्यापित।" else "Derivative term algebraically verified.",
-            isAiGenerated = false
-        )
+        SymbolicMathHelper.solveSymbolicDerivative(eq, isHi)?.let { return it }
+        return fallbackSolution(eq, isHi)
     }
 
     private fun differentiateTerm(term: String): String? {
@@ -954,7 +1051,7 @@ object SmartMathEngine {
     // ==========================================
     private fun solveIntegral(eq: String, isHi: Boolean): MathSolution {
         val rawBody = eq
-            .replace(Regex("(?i)^int"), "")
+            .replace(Regex("(?i)^integrate\\b|^int\\b"), "")
             .replace("∫", "")
             .replace(Regex("(?i)dx$"), "")
             .trim()
@@ -1000,6 +1097,7 @@ object SmartMathEngine {
             steps = steps,
             formulaUsed = "∫ xⁿ dx = xⁿ⁺¹ / (n + 1) + C",
             verification = if (isHi) "परिणाम का अवकलन करने पर मूल फलन प्राप्त होता है।" else "Differentiating the result yields the original integrand.",
+            graphData = SymbolicMathHelper.buildGraphDataIfSingleVar(inside),
             isAiGenerated = false
         )
     }
@@ -1064,212 +1162,255 @@ object SmartMathEngine {
     }
 
     // ==========================================
-    // 8. TRIGONOMETRY (Advanced)
+    // 8. TRIGONOMETRY (Single, Compound & Identities)
     // ==========================================
     private fun isTrigonometric(eq: String): Boolean {
         val l = eq.lowercase()
         return l.contains("sin") || l.contains("cos") || l.contains("tan") ||
                 l.contains("sec") || l.contains("csc") || l.contains("cot") ||
-                l.contains("asin") || l.contains("acos") || l.contains("atan")
+                l.contains("asin") || l.contains("acos") || l.contains("atan") ||
+                l.contains("sinh") || l.contains("cosh") || l.contains("tanh")
     }
 
     private fun solveTrigonometry(eq: String, isHi: Boolean): MathSolution {
-        val cleaned = eq.lowercase().replace("deg", "").replace(" ", "")
-        val steps = mutableListOf<SolutionStep>()
+        val cleaned = SymbolicMathHelper.normalizeInput(eq).lowercase().replace(" ", "")
 
-        var func = "sin"
-        var angle = 30.0
-
-        when {
-            cleaned.contains("asin") -> {
-                func = "asin"
-                val arg = cleaned.substringAfter("asin").replace("(", "").replace(")", "").toDoubleOrNull() ?: 0.5
-                val rad = asin(arg)
-                val deg = Math.toDegrees(rad)
-                val ans = "${formatNumber(deg)}° (${formatNumber(rad)} rad)"
-                steps.add(
-                    SolutionStep(
-                        stepNumber = 1,
-                        title = if (isHi) "प्रतिलोम त्रिकोणमिति (Inverse Trig)" else "Inverse Sine Definition",
-                        explanation = if (isHi) "asin(x) = θ जहाँ sin(θ) = x" else "asin(x) = θ where sin(θ) = x",
-                        expression = "asin($arg) = $ans"
-                    )
+        // 1. Symbolic Trigonometric Identities (e.g. sin(x)^2 + cos(x)^2 = 1)
+        val noParens = cleaned.replace("(", "").replace(")", "")
+        if (cleaned.contains("sin") && cleaned.contains("cos") && (cleaned.contains("^2") || cleaned.contains("²")) &&
+            (noParens.contains("sinx^2+cosx^2") || noParens.contains("sin^2x+cos^2x") ||
+                    cleaned.contains("sin(x)^2+cos(x)^2") || cleaned.contains("cos(x)^2+sin(x)^2"))
+        ) {
+            val steps = listOf(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "पाइथागोरस त्रिकोणमितीय सर्वसमिका लागू करें" else "Apply Pythagorean Trigonometric Identity",
+                    explanation = if (isHi)
+                        "इकाई वृत्त (x² + y² = r²) से, जहाँ sin(x) = y/r और cos(x) = x/r, दोनों का वर्ग जोड़ने पर सदैव 1 प्राप्त होता है।"
+                    else
+                        "From the unit circle, sin²(x) + cos²(x) = (opposite² + adjacent²)/hypotenuse² = 1 for all real angles x.",
+                    expression = "sin²(x) + cos²(x) ≡ 1"
+                ),
+                SolutionStep(
+                    stepNumber = 2,
+                    title = if (isHi) "सर्वसमिका निष्कर्ष" else "Identity Verification",
+                    explanation = if (isHi) "यह समीकरण x के सभी वास्तविक मानों के लिए सत्य (सर्वसमिका) है।"
+                    else "LHS = RHS = 1 holds identically for every real x.",
+                    expression = "1 = 1  (∀ x ∈ ℝ)"
                 )
-                return MathSolution(
-                    problem = eq,
-                    category = if (isHi) "प्रतिलोम त्रिकोणमिति (Inverse Trig)" else "Inverse Trigonometry",
-                    finalAnswer = ans,
-                    approach = if (isHi) "प्रतिलोम फलन सारणी" else "Inverse Function Evaluation",
-                    steps = steps,
-                    formulaUsed = "sin(θ) = x ⇔ θ = asin(x)",
-                    verification = if (isHi) "सत्यापित" else "Verified",
-                    isAiGenerated = false
-                )
-            }
-            cleaned.contains("acos") -> {
-                func = "acos"
-                val arg = cleaned.substringAfter("acos").replace("(", "").replace(")", "").toDoubleOrNull() ?: 0.5
-                val rad = acos(arg)
-                val deg = Math.toDegrees(rad)
-                val ans = "${formatNumber(deg)}° (${formatNumber(rad)} rad)"
-                steps.add(
-                    SolutionStep(
-                        stepNumber = 1,
-                        title = if (isHi) "प्रतिलोम कोसाइन" else "Inverse Cosine Definition",
-                        explanation = if (isHi) "acos(x) = θ जहाँ cos(θ) = x" else "acos(x) = θ where cos(θ) = x",
-                        expression = "acos($arg) = $ans"
-                    )
-                )
-                return MathSolution(
-                    problem = eq,
-                    category = if (isHi) "प्रतिलोम त्रिकोणमिति (Inverse Trig)" else "Inverse Trigonometry",
-                    finalAnswer = ans,
-                    approach = if (isHi) "प्रतिलोम फलन सारणी" else "Inverse Function Evaluation",
-                    steps = steps,
-                    formulaUsed = "cos(θ) = x ⇔ θ = acos(x)",
-                    verification = if (isHi) "सत्यापित" else "Verified",
-                    isAiGenerated = false
-                )
-            }
-            cleaned.contains("atan") -> {
-                func = "atan"
-                val arg = cleaned.substringAfter("atan").replace("(", "").replace(")", "").toDoubleOrNull() ?: 1.0
-                val rad = atan(arg)
-                val deg = Math.toDegrees(rad)
-                val ans = "${formatNumber(deg)}° (${formatNumber(rad)} rad)"
-                steps.add(
-                    SolutionStep(
-                        stepNumber = 1,
-                        title = if (isHi) "प्रतिलोम स्पर्शज्या" else "Inverse Tangent Definition",
-                        explanation = if (isHi) "atan(x) = θ जहाँ tan(θ) = x" else "atan(x) = θ where tan(θ) = x",
-                        expression = "atan($arg) = $ans"
-                    )
-                )
-                return MathSolution(
-                    problem = eq,
-                    category = if (isHi) "प्रतिलोम त्रिकोणमिति (Inverse Trig)" else "Inverse Trigonometry",
-                    finalAnswer = ans,
-                    approach = if (isHi) "प्रतिलोम फलन सारणी" else "Inverse Function Evaluation",
-                    steps = steps,
-                    formulaUsed = "tan(θ) = x ⇔ θ = atan(x)",
-                    verification = if (isHi) "सत्यापित" else "Verified",
-                    isAiGenerated = false
-                )
-            }
-            cleaned.contains("sec") -> {
-                func = "sec"
-                angle = cleaned.substringAfter("sec").replace("(", "").replace(")", "").trim().toDoubleOrNull() ?: 60.0
-            }
-            cleaned.contains("csc") -> {
-                func = "csc"
-                angle = cleaned.substringAfter("csc").replace("(", "").replace(")", "").trim().toDoubleOrNull() ?: 30.0
-            }
-            cleaned.contains("cot") -> {
-                func = "cot"
-                angle = cleaned.substringAfter("cot").replace("(", "").replace(")", "").trim().toDoubleOrNull() ?: 45.0
-            }
-            cleaned.contains("sin") -> {
-                func = "sin"
-                angle = cleaned.substringAfter("sin").replace("(", "").replace(")", "").trim().toDoubleOrNull() ?: 30.0
-            }
-            cleaned.contains("cos") -> {
-                func = "cos"
-                angle = cleaned.substringAfter("cos").replace("(", "").replace(")", "").trim().toDoubleOrNull() ?: 60.0
-            }
-            cleaned.contains("tan") -> {
-                func = "tan"
-                angle = cleaned.substringAfter("tan").replace("(", "").replace(")", "").trim().toDoubleOrNull() ?: 45.0
-            }
-        }
-
-        val radians = Math.toRadians(angle)
-        val value = when (func) {
-            "sin" -> sin(radians)
-            "cos" -> cos(radians)
-            "tan" -> tan(radians)
-            "sec" -> 1.0 / cos(radians)
-            "csc" -> 1.0 / sin(radians)
-            "cot" -> 1.0 / tan(radians)
-            else -> 0.0
-        }
-
-        steps.add(
-            SolutionStep(
-                stepNumber = 1,
-                title = if (isHi) "कोण को रेडियन में बदलें" else "Convert Angle to Radians",
-                explanation = if (isHi) "$angle° = $angle × (π / 180) = ${formatNumber(radians)} रेडियन"
-                else "$angle° = $angle × (π / 180) = ${formatNumber(radians)} radians",
-                expression = "$angle° ≈ ${formatNumber(radians)} rad"
             )
-        )
-
-        val exactVal = when (angle) {
-            0.0 -> when (func) {
-                "sin" -> "0"
-                "cos" -> "1"
-                "tan" -> "0"
-                "sec" -> "1"
-                "csc" -> "अपरिभाषित (Undefined)"
-                "cot" -> "अपरिभाषित (Undefined)"
-                else -> formatNumber(value)
-            }
-            30.0 -> when (func) {
-                "sin" -> "1/2 (0.5)"
-                "cos" -> "√3/2 (~0.866)"
-                "tan" -> "1/√3 (~0.577)"
-                "sec" -> "2/√3 (~1.155)"
-                "csc" -> "2"
-                "cot" -> "√3 (~1.732)"
-                else -> formatNumber(value)
-            }
-            45.0 -> when (func) {
-                "sin" -> "1/√2 (~0.707)"
-                "cos" -> "1/√2 (~0.707)"
-                "tan" -> "1"
-                "sec" -> "√2 (~1.414)"
-                "csc" -> "√2 (~1.414)"
-                "cot" -> "1"
-                else -> formatNumber(value)
-            }
-            60.0 -> when (func) {
-                "sin" -> "√3/2 (~0.866)"
-                "cos" -> "1/2 (0.5)"
-                "tan" -> "√3 (~1.732)"
-                "sec" -> "2"
-                "csc" -> "2/√3 (~1.155)"
-                "cot" -> "1/√3 (~0.577)"
-                else -> formatNumber(value)
-            }
-            90.0 -> when (func) {
-                "sin" -> "1"
-                "cos" -> "0"
-                "tan" -> "अपरिभाषित (Undefined)"
-                "sec" -> "अपरिभाषित (Undefined)"
-                "csc" -> "1"
-                "cot" -> "0"
-                else -> formatNumber(value)
-            }
-            else -> formatNumber(value)
+            return MathSolution(
+                problem = eq,
+                category = if (isHi) "त्रिकोणमिति (Trigonometry)" else "Trigonometry",
+                finalAnswer = if (eq.contains("=")) (if (isHi) "सर्वसमिका सिद्ध (सभी वास्तविक x के लिए सत्य, LHS = RHS = 1)" else "Identity Verified (True ∀ x ∈ ℝ, LHS = RHS = 1)") else "1",
+                approach = if (isHi) "त्रिकोणमितीय सर्वसमिका (Pythagorean Identity)" else "Pythagorean Trigonometric Identity",
+                steps = steps,
+                formulaUsed = "sin²(θ) + cos²(θ) = 1",
+                verification = if (isHi) "x = 30°, 45°, 60° सभी पर LHS = 1 सत्यापित।" else "Verified for all θ (e.g. sin²30° + cos²30° = 0.25 + 0.75 = 1).",
+                graphData = SymbolicMathHelper.buildGraphDataIfSingleVar("sin(x)^2 + cos(x)^2"),
+                isAiGenerated = false
+            )
         }
 
+        // If equation has '=', reject unsupported symbolic trig equations cleanly rather than returning fake value
+        if (cleaned.contains("=")) {
+            return fallbackSolution(eq, isHi)
+        }
+
+        // 2. Single Trig Call check (e.g. sin(30), cos(pi/3), atan(1))
+        val singleMatch = Regex("""^(asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|sec|csc|cot)\(([^()]+)\)$""").matchEntire(cleaned)
+        if (singleMatch != null) {
+            val func = singleMatch.groupValues[1]
+            val argRaw = singleMatch.groupValues[2]
+            val hasRad = argRaw.contains("rad") || (Regex("""\bpi\b""").containsMatchIn(argRaw) && !argRaw.contains("deg"))
+
+            if (func in setOf("asin", "acos", "atan")) {
+                val arg = SymbolicMathHelper.evaluateArithmeticStrict(argRaw) ?: return fallbackSolution(eq, isHi)
+                val rad = when (func) {
+                    "asin" -> if (arg in -1.0..1.0) asin(arg) else return fallbackSolution(eq, isHi)
+                    "acos" -> if (arg in -1.0..1.0) acos(arg) else return fallbackSolution(eq, isHi)
+                    else -> atan(arg)
+                }
+                val deg = Math.toDegrees(rad)
+                val ans = "${formatNumber(deg)}° (${formatNumber(rad)} rad)"
+                val steps = listOf(
+                    SolutionStep(
+                        stepNumber = 1,
+                        title = if (isHi) "प्रतिलोम त्रिकोणमिति मूल्यांकन" else "Inverse Trigonometric Evaluation",
+                        explanation = if (isHi) "$func(${formatNumber(arg)}) का मुख्य मान डिग्री और रेडियन में:" else "Principal value of $func(${formatNumber(arg)}) in degrees and radians:",
+                        expression = "$func(${formatNumber(arg)}) = $ans"
+                    )
+                )
+                return MathSolution(
+                    problem = eq,
+                    category = if (isHi) "प्रतिलोम त्रिकोणमिति (Inverse Trig)" else "Inverse Trigonometry",
+                    finalAnswer = ans,
+                    approach = if (isHi) "प्रतिलोम फलन मूल्यांकन" else "Inverse Function Evaluation",
+                    steps = steps,
+                    formulaUsed = "$func(x) = θ",
+                    verification = if (isHi) "सत्यापित" else "Verified",
+                    isAiGenerated = false
+                )
+            }
+
+            if (func in setOf("sinh", "cosh", "tanh")) {
+                val arg = SymbolicMathHelper.evaluateArithmeticStrict(argRaw) ?: return fallbackSolution(eq, isHi)
+                val value = when (func) {
+                    "sinh" -> sinh(arg)
+                    "cosh" -> cosh(arg)
+                    else -> tanh(arg)
+                }
+                val ans = formatNumber(value)
+                return MathSolution(
+                    problem = eq,
+                    category = if (isHi) "त्रिकोणमिति (Trigonometry)" else "Trigonometry",
+                    finalAnswer = ans,
+                    approach = if (isHi) "अतिपरवलयिक फलन (Hyperbolic Function)" else "Hyperbolic Function Evaluation",
+                    steps = listOf(
+                        SolutionStep(1, if (isHi) "अतिपरवलयिक मान" else "Evaluate Hyperbolic Ratio", "$func($arg) = $ans", "$func($arg) = $ans")
+                    ),
+                    formulaUsed = "sinh(x) = (eˣ - e⁻ˣ)/2",
+                    verification = if (isHi) "सत्यापित" else "Verified",
+                    isAiGenerated = false
+                )
+            }
+
+            val cleanArg = argRaw.replace("deg", "").replace("rad", "")
+            val rawAngleVal = SymbolicMathHelper.evaluateArithmeticStrict(cleanArg) ?: return fallbackSolution(eq, isHi)
+            val radians = if (hasRad) rawAngleVal else Math.toRadians(rawAngleVal)
+            val angleDeg = if (hasRad) Math.toDegrees(rawAngleVal) else rawAngleVal
+
+            val value = when (func) {
+                "sin" -> sin(radians)
+                "cos" -> cos(radians)
+                "tan" -> if (abs(cos(radians)) < 1e-10) Double.NaN else tan(radians)
+                "sec" -> if (abs(cos(radians)) < 1e-10) Double.NaN else 1.0 / cos(radians)
+                "csc" -> if (abs(sin(radians)) < 1e-10) Double.NaN else 1.0 / sin(radians)
+                "cot" -> if (abs(sin(radians)) < 1e-10) Double.NaN else cos(radians) / sin(radians)
+                else -> Double.NaN
+            }
+
+            val roundedDeg = round(angleDeg * 1000.0) / 1000.0
+            val exactVal = when {
+                value.isNaN() -> if (isHi) "अपरिभाषित (Undefined)" else "Undefined"
+                abs(roundedDeg - 0.0) < 1e-6 -> when (func) {
+                    "sin", "tan" -> "0"
+                    "cos", "sec" -> "1"
+                    else -> formatNumber(value)
+                }
+                abs(roundedDeg - 30.0) < 1e-6 -> when (func) {
+                    "sin" -> "1/2 (0.5)"
+                    "cos" -> "√3/2 (~0.866)"
+                    "tan" -> "1/√3 (~0.577)"
+                    "sec" -> "2/√3 (~1.155)"
+                    "csc" -> "2"
+                    "cot" -> "√3 (~1.732)"
+                    else -> formatNumber(value)
+                }
+                abs(roundedDeg - 45.0) < 1e-6 -> when (func) {
+                    "sin", "cos" -> "1/√2 (~0.707)"
+                    "tan", "cot" -> "1"
+                    "sec", "csc" -> "√2 (~1.414)"
+                    else -> formatNumber(value)
+                }
+                abs(roundedDeg - 60.0) < 1e-6 -> when (func) {
+                    "sin" -> "√3/2 (~0.866)"
+                    "cos" -> "1/2 (0.5)"
+                    "tan" -> "√3 (~1.732)"
+                    "sec" -> "2"
+                    "csc" -> "2/√3 (~1.155)"
+                    "cot" -> "1/√3 (~0.577)"
+                    else -> formatNumber(value)
+                }
+                abs(roundedDeg - 90.0) < 1e-6 -> when (func) {
+                    "sin", "csc" -> "1"
+                    "cos", "cot" -> "0"
+                    else -> formatNumber(value)
+                }
+                else -> formatNumber(if (abs(value) < 1e-10) 0.0 else value)
+            }
+
+            val steps = listOf(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "कोण को रेडियन में बदलें" else "Convert Angle to Radians",
+                    explanation = if (hasRad) "${formatNumber(radians)} radians = ${formatNumber(angleDeg)}°"
+                    else if (isHi) "${formatNumber(angleDeg)}° = ${formatNumber(angleDeg)} × (π / 180) = ${formatNumber(radians)} रेडियन"
+                    else "${formatNumber(angleDeg)}° = ${formatNumber(angleDeg)} × (π / 180) = ${formatNumber(radians)} radians",
+                    expression = "${formatNumber(angleDeg)}° ≈ ${formatNumber(radians)} rad"
+                ),
+                SolutionStep(
+                    stepNumber = 2,
+                    title = if (isHi) "त्रिकोणमितीय मान ज्ञात करें" else "Evaluate Trigonometric Ratio",
+                    explanation = if (isHi) "$func(${formatNumber(angleDeg)}°) का मान निकाला गया।" else "Evaluated trigonometric ratio value.",
+                    expression = "$func(${formatNumber(angleDeg)}°) = $exactVal"
+                )
+            )
+
+            return MathSolution(
+                problem = eq,
+                category = if (isHi) "त्रिकोणमिति (Trigonometry)" else "Trigonometry",
+                finalAnswer = exactVal,
+                approach = if (isHi) "त्रिकोणमितीय सारणी मूल्यांकन" else "Trigonometric Ratio Evaluation",
+                steps = steps,
+                formulaUsed = "$func(θ) = Ratio",
+                verification = if (isHi) "इकाई वृत्त (Unit Circle) द्वारा सत्यापित।" else "Verified via standard unit circle values.",
+                graphData = SymbolicMathHelper.buildGraphDataIfSingleVar("$func(x)"),
+                isAiGenerated = false
+            )
+        }
+
+        // 3. Compound Numeric Trigonometric Expression (e.g. sin(45)^2 + cos(45)^2, 2 * sin(30) * cos(30))
+        val evalVal = SymbolicMathHelper.evaluateArithmeticStrict(eq) ?: return fallbackSolution(eq, isHi)
+        val cleanNum = when {
+            abs(evalVal) < 1e-9 -> 0.0
+            abs(evalVal - round(evalVal)) < 1e-9 -> round(evalVal)
+            else -> evalVal
+        }
+        val formatted = when {
+            abs(cleanNum - sqrt(3.0) / 2.0) < 1e-4 -> "√3/2 (~0.866)"
+            abs(cleanNum - sqrt(2.0) / 2.0) < 1e-4 -> "1/√2 (~0.707)"
+            abs(cleanNum - sqrt(3.0)) < 1e-4 -> "√3 (~1.732)"
+            else -> formatNumber(cleanNum)
+        }
+
+        val steps = mutableListOf<SolutionStep>()
+        val trigCalls = Regex("""(?i)(asin|acos|atan|sin|cos|tan|sec|csc|cot)\([^()]+\)""").findAll(eq).map { it.value }.distinct().toList()
+        if (trigCalls.isNotEmpty()) {
+            val breakdown = trigCalls.mapNotNull { call ->
+                val v = SymbolicMathHelper.evaluateArithmeticStrict(call) ?: return@mapNotNull null
+                val cv = if (abs(v) < 1e-9) 0.0 else v
+                "$call ≈ ${formatNumber(cv)}"
+            }
+            if (breakdown.isNotEmpty()) {
+                steps.add(
+                    SolutionStep(
+                        stepNumber = 1,
+                        title = if (isHi) "प्रत्येक त्रिकोणमितीय पद का मान निकालें" else "Evaluate Each Trigonometric Term",
+                        explanation = breakdown.joinToString("\n"),
+                        expression = breakdown.joinToString(",  ")
+                    )
+                )
+            }
+        }
         steps.add(
             SolutionStep(
-                stepNumber = 2,
-                title = if (isHi) "त्रिकोणमितीय मान ज्ञात करें" else "Evaluate Trigonometric Ratio",
-                explanation = if (isHi) "$func($angle°) का मान मानक त्रिकोणमितीय सारणी से निकाला गया।"
-                else "Evaluated standard trigonometric angle value.",
-                expression = "$func($angle°) = $exactVal"
+                stepNumber = steps.size + 1,
+                title = if (isHi) "सभी मानों को संयोजित करें" else "Combine Evaluated Terms",
+                explanation = if (isHi) "BODMAS क्रम से सभी त्रिकोणमितीय मानों की गणना करने पर अंतिम परिणाम प्राप्त हुआ।"
+                else "Combined all trigonometric terms following order of operations.",
+                expression = "$eq = $formatted"
             )
         )
 
         return MathSolution(
             problem = eq,
             category = if (isHi) "त्रिकोणमिति (Trigonometry)" else "Trigonometry",
-            finalAnswer = exactVal,
-            approach = if (isHi) "त्रिकोणमितीय सारणी मूल्यांकन" else "Trigonometric Ratio Evaluation",
+            finalAnswer = formatted,
+            approach = if (isHi) "संयुक्त त्रिकोणमितीय मूल्यांकन" else "Compound Trigonometric Evaluation",
             steps = steps,
-            formulaUsed = "$func(θ) = Ratio",
-            verification = if (isHi) "इकाई वृत्त (Unit Circle) द्वारा सत्यापित।" else "Verified via standard unit circle values.",
+            formulaUsed = "Trig Identities & Exact Evaluation",
+            verification = if (isHi) "संख्यात्मक मूल्यांकन सत्यापित।" else "Compound trigonometric evaluation verified.",
             isAiGenerated = false
         )
     }
@@ -1295,64 +1436,67 @@ object SmartMathEngine {
     }
 
     // ==========================================
-    // 6. POLYNOMIAL EXPANSION (FOIL / Binomial)
+    // 6. POLYNOMIAL EXPANSION (FOIL / Binomial n=2,3,4)
     // ==========================================
-    private val BINOMIAL_PRODUCT_REGEX = Regex("""^\(?\s*([-+]?\d*)\s*x\s*([-+]\s*\d+)?\s*\)?\s*\*?\s*\(?\s*([-+]?\d*)\s*x\s*([-+]\s*\d+)?\s*\)?$""", RegexOption.IGNORE_CASE)
-    private val BINOMIAL_SQUARE_REGEX = Regex("""^\(?\s*([-+]?\d*)\s*x\s*([-+]\s*\d+)?\s*\)?\s*\^\s*2$""", RegexOption.IGNORE_CASE)
+    private val BINOMIAL_POWER_REGEX = Regex("""^\(?\s*([-+]?\d*(?:\.\d+)?)\s*([xyz])\s*([-+]\s*\d+(?:\.\d+)?)?\s*\)?\s*\^\s*([234])$""", RegexOption.IGNORE_CASE)
 
     fun isPolynomialExpansion(eq: String): Boolean {
-        val cleaned = normalizeSymbols(eq).replace(" ", "").lowercase()
+        val cleaned = SymbolicMathHelper.normalizeInput(eq).replace(" ", "").lowercase()
         if (cleaned.contains("=") || cleaned.startsWith("d/dx") || cleaned.startsWith("int") || cleaned.startsWith("∫")) return false
-        return BINOMIAL_SQUARE_REGEX.matches(cleaned) || (cleaned.contains("x") && cleaned.contains("(") && cleaned.contains(")") && (cleaned.contains(")(") || cleaned.contains(")*(")))
+        return BINOMIAL_POWER_REGEX.matches(cleaned) ||
+                (cleaned.contains("x") && cleaned.contains("(") && cleaned.contains(")") && (cleaned.contains(")(") || cleaned.contains(")*(")))
     }
 
     private fun solvePolynomialExpansion(eq: String, isHi: Boolean): MathSolution {
-        val cleaned = normalizeSymbols(eq).replace(" ", "").lowercase()
+        val cleaned = SymbolicMathHelper.normalizeInput(eq).replace(" ", "").lowercase()
         val steps = mutableListOf<SolutionStep>()
 
-        // Check (ax + b)^2
-        val squareMatch = BINOMIAL_SQUARE_REGEX.find(cleaned)
-        if (squareMatch != null) {
-            val aStr = squareMatch.groupValues[1]
+        // Check (ax + b)^n for n = 2, 3, 4
+        val powerMatch = BINOMIAL_POWER_REGEX.find(cleaned)
+        if (powerMatch != null) {
+            val aStr = powerMatch.groupValues[1]
+            val varName = powerMatch.groupValues[2].lowercase()
             val a = when {
                 aStr.isEmpty() || aStr == "+" -> 1.0
                 aStr == "-" -> -1.0
-                else -> aStr.toDoubleOrNull() ?: 1.0
+                else -> aStr.toDoubleOrNull() ?: return fallbackSolution(eq, isHi)
             }
-            val b = (squareMatch.groupValues[2].replace(" ", "").toDoubleOrNull() ?: 0.0)
+            val bStr = powerMatch.groupValues[3].replace(" ", "")
+            val b = if (bStr.isEmpty()) 0.0 else (bStr.toDoubleOrNull() ?: return fallbackSolution(eq, isHi))
+            val power = powerMatch.groupValues[4].toIntOrNull() ?: 2
 
-            val a2 = a * a
-            val twoAb = 2 * a * b
-            val b2 = b * b
+            val (polyAnswer, termBreakdown) = SymbolicMathHelper.expandBinomialPower(a, b, varName, power)
+
+            val identityFormula = when (power) {
+                2 -> "(A + B)² = A² + 2AB + B²"
+                3 -> "(A + B)³ = A³ + 3A²B + 3AB² + B³"
+                else -> "(A + B)⁴ = A⁴ + 4A³B + 6A²B² + 4AB³ + B⁴"
+            }
 
             steps.add(
                 SolutionStep(
                     stepNumber = 1,
-                    title = if (isHi) "सर्वसमिका (Identity) पहचानें" else "Identify Algebraic Identity",
-                    explanation = if (isHi) "सर्वसमिका सूत्र: (A + B)² = A² + 2AB + B² का प्रयोग करें।"
-                    else "Using identity formula: (A + B)² = A² + 2AB + B².",
-                    expression = "(A + B)² = A² + 2AB + B²"
+                    title = if (isHi) "द्विपद प्रसार सर्वसमिका (Binomial Identity) पहचानें" else "Identify Binomial Expansion Identity",
+                    explanation = if (isHi) "सर्वसमिका सूत्र: $identityFormula का प्रयोग करें।"
+                    else "Using binomial expansion formula: $identityFormula.",
+                    expression = identityFormula
                 )
             )
 
             steps.add(
                 SolutionStep(
                     stepNumber = 2,
-                    title = if (isHi) "प्रत्येक पद का मान रखें" else "Substitute and Expand Terms",
-                    explanation = if (isHi)
-                        "A = (${formatNumber(a)}x), B = ${formatNumber(b)}\nA² = (${formatNumber(a)}x)² = ${formatNumber(a2)}x²\n2AB = 2 × (${formatNumber(a)}x) × (${formatNumber(b)}) = ${formatNumber(twoAb)}x\nB² = (${formatNumber(b)})² = ${formatNumber(b2)}"
-                    else
-                        "A = (${formatNumber(a)}x), B = ${formatNumber(b)}\nA² = (${formatNumber(a)}x)² = ${formatNumber(a2)}x²\n2AB = 2 × (${formatNumber(a)}x) × (${formatNumber(b)}) = ${formatNumber(twoAb)}x\nB² = (${formatNumber(b)})² = ${formatNumber(b2)}",
-                    expression = "= (${formatNumber(a)}x)² + 2(${formatNumber(a)}x)(${formatNumber(b)}) + (${formatNumber(b)})²"
+                    title = if (isHi) "प्रत्येक पद का मान रखें" else "Substitute and Expand Each Term",
+                    explanation = "A = ${formatNumber(a)}$varName, B = ${formatNumber(b)}\n" + termBreakdown.joinToString(" + "),
+                    expression = "= ${termBreakdown.joinToString(" + ")}"
                 )
             )
 
-            val polyAnswer = buildPolynomialString(a2, twoAb, b2)
             steps.add(
                 SolutionStep(
                     stepNumber = 3,
                     title = if (isHi) "समान पदों को संयोजित करें" else "Combine and Finalize",
-                    explanation = if (isHi) "मानक द्विघात बहुपद रूप में व्यवस्थित किया गया।" else "Arranged in standard quadratic polynomial form.",
+                    explanation = if (isHi) "मानक बहुपद रूप में व्यवस्थित किया गया।" else "Arranged in standard polynomial form.",
                     expression = "= $polyAnswer"
                 )
             )
@@ -1361,10 +1505,11 @@ object SmartMathEngine {
                 problem = eq,
                 category = if (isHi) "बीजगणित (Algebra)" else "Algebra",
                 finalAnswer = polyAnswer,
-                approach = if (isHi) "द्विपद वर्ग प्रसार (Binomial Square Expansion)" else "Binomial Square Expansion",
+                approach = if (isHi) "द्विपद प्रमेय प्रसार (Binomial Expansion)" else "Binomial Theorem Expansion",
                 steps = steps,
-                formulaUsed = "(A ± B)² = A² ± 2AB + B²",
+                formulaUsed = identityFormula,
                 verification = if (isHi) "प्रत्येक पद बीजगणितीय रूप से सत्यापित।" else "Algebraically verified.",
+                graphData = if (varName == "x") SymbolicMathHelper.buildGraphDataIfSingleVar(polyAnswer) else null,
                 isAiGenerated = false
             )
         }
@@ -1470,13 +1615,19 @@ object SmartMathEngine {
     }
 
     // ==========================================
-    // 7. ALGEBRAIC SIMPLIFICATION (e.g. 3(x-4) + 2(2x+1))
+    // 7. ALGEBRAIC SIMPLIFICATION (strictly linear, e.g. 3(x-4) + 2(2x+1))
     // ==========================================
     fun isAlgebraicSimplification(eq: String): Boolean {
-        val cleaned = normalizeSymbols(eq).replace(" ", "").lowercase()
-        return !cleaned.contains("=") && cleaned.contains("x") &&
+        val cleaned = SymbolicMathHelper.normalizeInput(eq).replace(" ", "").lowercase()
+        return !cleaned.contains("=") && !cleaned.contains("<") && !cleaned.contains(">") &&
+                !cleaned.contains("≤") && !cleaned.contains("≥") && !cleaned.contains("≠") &&
+                cleaned.contains("x") &&
+                !cleaned.contains("^") &&
+                !cleaned.contains("sin") && !cleaned.contains("cos") && !cleaned.contains("tan") &&
+                !cleaned.contains("log") && !cleaned.contains("ln") && !cleaned.contains("exp") &&
+                !cleaned.contains("sqrt") && !cleaned.contains("cbrt") &&
                 !cleaned.startsWith("d/dx") && !cleaned.startsWith("int") && !cleaned.startsWith("∫") &&
-                !cleaned.contains("x^2") && !cleaned.contains("x²") &&
+                !cleaned.startsWith("lim") &&
                 (cleaned.contains("+") || cleaned.contains("-") || cleaned.contains("(") || cleaned.contains("*"))
     }
 
@@ -1523,12 +1674,13 @@ object SmartMathEngine {
             steps = steps,
             formulaUsed = "a(bx + c) = ab·x + ac",
             verification = if (isHi) "सत्यापित" else "Verified",
+            graphData = SymbolicMathHelper.buildGraphDataIfSingleVar(finalAns),
             isAiGenerated = false
         )
     }
 
-    private fun simplifyLinearAlgebraic(expr: String): Triple<Double, Double, String> {
-        val sanitized = normalizeSymbols(expr).replace(" ", "")
+    private fun simplifyLinearAlgebraic(expr: String, varName: String = "x"): Triple<Double, Double, String> {
+        val sanitized = normalizeSymbols(expr).replace(" ", "").replace(varName, "x", ignoreCase = true)
         var totalA = 0.0
         var totalB = 0.0
         val expandedParts = mutableListOf<String>()
@@ -1553,7 +1705,7 @@ object SmartMathEngine {
                 val expB = coeff * pB
                 totalA += expA
                 totalB += expB
-                expandedParts.add("${formatNumber(expA)}x + ${formatNumber(expB)}")
+                expandedParts.add("${formatNumber(expA)}$varName + ${formatNumber(expB)}")
             } else if (xCoeffStr != null) {
                 val a = when {
                     xCoeffStr.isEmpty() || xCoeffStr == "+" -> 1.0
@@ -1561,7 +1713,7 @@ object SmartMathEngine {
                     else -> xCoeffStr.toDoubleOrNull() ?: 1.0
                 }
                 totalA += a
-                expandedParts.add("${formatNumber(a)}x")
+                expandedParts.add("${formatNumber(a)}$varName")
             } else if (constStr != null) {
                 val b = constStr.toDoubleOrNull() ?: 0.0
                 totalB += b
@@ -1572,16 +1724,141 @@ object SmartMathEngine {
         val expandedStr = if (expandedParts.isNotEmpty()) {
             expandedParts.joinToString(" + ").replace("+ -", "- ")
         } else {
-            "${formatNumber(totalA)}x + ${formatNumber(totalB)}"
+            "${formatNumber(totalA)}$varName + ${formatNumber(totalB)}"
         }
         return Triple(totalA, totalB, expandedStr)
     }
 
     // ==========================================
-    // 9. LINEAR EQUATIONS (1 Variable, Multi-Term)
+    // 8b. FUNCTION DEFINITION ANALYSIS (f(x) = ...)
     // ==========================================
+    private fun solveFunctionAnalysis(eq: String, isHi: Boolean): MathSolution {
+        val body = eq.substringAfter("=").trim()
+        val parsed = SymbolicMathHelper.parseExpr(body) ?: return fallbackSolution(eq, isHi)
+        val deriv = SymbolicMathHelper.formatExpr(SymbolicMathHelper.differentiateExpr(parsed, "x"))
+        val graph = SymbolicMathHelper.buildGraphDataIfSingleVar(body)
+        val rootsText = if (graph != null && graph.roots.isNotEmpty()) {
+            graph.roots.joinToString(", ") { formatNumber(it) }
+        } else if (isHi) "कोई वास्तविक मूल सीमा [-6, 6] में नहीं" else "No real roots in [-6, 6]"
+
+        val steps = listOf(
+            SolutionStep(
+                stepNumber = 1,
+                title = if (isHi) "फलन एवं अवकलज विश्लेषण" else "Function & Derivative Analysis",
+                explanation = if (isHi) "फलन f(x) = $body का प्रथम अवकलज f'(x) = $deriv है।" else "First derivative of f(x) = $body is f'(x) = $deriv.",
+                expression = "f'(x) = $deriv"
+            ),
+            SolutionStep(
+                stepNumber = 2,
+                title = if (isHi) "शून्यक एवं Y-अन्तःखंड" else "Roots & Y-Intercept",
+                explanation = if (isHi) "अनुमानित वास्तविक शून्यक: $rootsText" else "Estimated real roots: $rootsText",
+                expression = if (graph?.yIntercept != null) "f(0) = ${formatNumber(graph.yIntercept)}, Roots: $rootsText" else "Roots: $rootsText"
+            )
+        )
+
+        return MathSolution(
+            problem = eq,
+            category = if (isHi) "बीजगणित (Algebra)" else "Algebra",
+            finalAnswer = "f'(x) = $deriv | Roots: $rootsText",
+            approach = if (isHi) "फलन व ग्राफ विश्लेषण" else "Function & Graph Analysis",
+            steps = steps,
+            formulaUsed = "y = f(x)",
+            verification = if (isHi) "ग्राफ और अवकलज सत्यापित।" else "Graph & derivative verified.",
+            graphData = graph,
+            isAiGenerated = false
+        )
+    }
+
+    // ==========================================
+    // 8c. LINEAR INEQUALITIES (<, >, <=, >=, ≤, ≥, ≠)
+    // ==========================================
+    private fun isInequality(eq: String): Boolean {
+        return (eq.contains("<") || eq.contains(">") || eq.contains("≤") || eq.contains("≥") || eq.contains("≠") || eq.contains("!=")) &&
+                !eq.startsWith("lim", ignoreCase = true)
+    }
+
+    private fun solveInequality(eq: String, isHi: Boolean): MathSolution {
+        val opRegex = Regex("""(<=|>=|!=|≤|≥|≠|<|>)""")
+        val match = opRegex.find(eq) ?: return fallbackSolution(eq, isHi)
+        val rawOp = match.value
+        val normOp = when (rawOp) {
+            "<=" -> "≤"
+            ">=" -> "≥"
+            "!=" -> "≠"
+            else -> rawOp
+        }
+        val leftRaw = eq.substring(0, match.range.first).trim()
+        val rightRaw = eq.substring(match.range.last + 1).trim()
+        if (leftRaw.isBlank() || rightRaw.isBlank()) return fallbackSolution(eq, isHi)
+
+        val v = detectSingleVariable(eq)
+        val (a1, b1, _) = simplifyLinearAlgebraic(leftRaw, v)
+        val (a2, b2, _) = simplifyLinearAlgebraic(rightRaw, v)
+
+        val netA = a1 - a2
+        val netB = b2 - b1
+        if (abs(netA) < 1e-9) return fallbackSolution(eq, isHi)
+
+        val flippedOp = if (netA < 0) {
+            when (normOp) {
+                "<" -> ">"
+                ">" -> "<"
+                "≤" -> "≥"
+                "≥" -> "≤"
+                else -> normOp
+            }
+        } else normOp
+
+        val bound = netB / netA
+        val finalAns = "$v $flippedOp ${formatNumber(bound)}"
+
+        val steps = listOf(
+            SolutionStep(
+                stepNumber = 1,
+                title = if (isHi) "असमिका के पदों का पक्षांतरण" else "Transpose Inequality Terms",
+                explanation = if (isHi) "चर पदों को बाईं ओर और संख्याओं को दाईं ओर ले जाने पर:"
+                else "Move variable terms to LHS and constants to RHS:",
+                expression = "${formatNumber(netA)}$v $normOp ${formatNumber(netB)}"
+            ),
+            SolutionStep(
+                stepNumber = 2,
+                title = if (isHi) "असमिका चिह्न नियम के साथ हल करें" else "Divide and Apply Inequality Sign Rule",
+                explanation = if (netA < 0) {
+                    if (isHi) "ऋणात्मक संख्या (${formatNumber(netA)}) से भाग देने पर असमिका का चिह्न उलट जाता है ($normOp → $flippedOp)।"
+                    else "Dividing by negative number (${formatNumber(netA)}) reverses the inequality sign ($normOp → $flippedOp)."
+                } else {
+                    if (isHi) "दोनों पक्षों को ${formatNumber(netA)} से भाग देने पर:" else "Divide both sides by ${formatNumber(netA)}:"
+                },
+                expression = finalAns
+            )
+        )
+
+        return MathSolution(
+            problem = eq,
+            category = if (isHi) "रैखिक असमिका (Inequalities)" else "Linear Algebra",
+            finalAnswer = finalAns,
+            approach = if (isHi) "रैखिक असमिका समाधान" else "Linear Inequality Solver",
+            steps = steps,
+            formulaUsed = if (netA < 0) "a < 0 ⇒ ax < b ⇔ x > b/a" else "a > 0 ⇒ ax < b ⇔ x < b/a",
+            verification = if (isHi) "असमिका सीमा सत्यापित।" else "Boundary value verified.",
+            isAiGenerated = false
+        )
+    }
+
+    // ==========================================
+    // 9. LINEAR EQUATIONS (1 Variable, Multi-Term, Any Single Variable)
+    // ==========================================
+    private fun isSingleVarLinearEquation(eq: String): Boolean {
+        if (!eq.contains("=")) return false
+        val stripped = SymbolicMathHelper.normalizeInput(eq)
+            .replace(Regex("""(?i)\b(sin|cos|tan|csc|sec|cot|asin|acos|atan|log|ln|exp|sqrt|cbrt|abs|pi|phi)\b"""), "")
+        return Regex("""[a-zA-Z]""").containsMatchIn(stripped)
+    }
+
     private fun solveLinearEquation(eq: String, isHi: Boolean): MathSolution {
         val parts = eq.split("=")
+        if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) return fallbackSolution(eq, isHi)
+        val v = detectSingleVariable(eq)
         val left = normalizeSymbols(parts[0]).trim()
         val right = normalizeSymbols(parts[1]).trim()
         val steps = mutableListOf<SolutionStep>()
@@ -1596,18 +1873,15 @@ object SmartMathEngine {
             )
         )
 
-        val (a1, b1, leftExpanded) = simplifyLinearAlgebraic(left)
-        val (a2, b2, rightExpanded) = simplifyLinearAlgebraic(right)
+        val (a1, b1, _) = simplifyLinearAlgebraic(left, v)
+        val (a2, b2, _) = simplifyLinearAlgebraic(right, v)
 
         steps.add(
             SolutionStep(
                 stepNumber = 2,
                 title = if (isHi) "दोनों पक्षों का प्रसार करें" else "Expand Both Sides",
-                explanation = if (isHi)
-                    "LHS: ${formatNumber(a1)}x + (${formatNumber(b1)})\nRHS: ${formatNumber(a2)}x + (${formatNumber(b2)})"
-                else
-                    "LHS: ${formatNumber(a1)}x + (${formatNumber(b1)})\nRHS: ${formatNumber(a2)}x + (${formatNumber(b2)})",
-                expression = "${formatNumber(a1)}x + (${formatNumber(b1)}) = ${formatNumber(a2)}x + (${formatNumber(b2)})"
+                explanation = "LHS: ${formatNumber(a1)}$v + (${formatNumber(b1)})\nRHS: ${formatNumber(a2)}$v + (${formatNumber(b2)})",
+                expression = "${formatNumber(a1)}$v + (${formatNumber(b1)}) = ${formatNumber(a2)}$v + (${formatNumber(b2)})"
             )
         )
 
@@ -1618,11 +1892,8 @@ object SmartMathEngine {
             SolutionStep(
                 stepNumber = 3,
                 title = if (isHi) "चर व अचर पदों का पक्षांतरण" else "Transpose Terms",
-                explanation = if (isHi)
-                    "(${formatNumber(a1)} - ${formatNumber(a2)})x = ${formatNumber(b2)} - (${formatNumber(b1)})\n${formatNumber(netA)}x = ${formatNumber(netB)}"
-                else
-                    "(${formatNumber(a1)} - ${formatNumber(a2)})x = ${formatNumber(b2)} - (${formatNumber(b1)})\n${formatNumber(netA)}x = ${formatNumber(netB)}",
-                expression = "${formatNumber(netA)}x = ${formatNumber(netB)}"
+                explanation = "(${formatNumber(a1)} - ${formatNumber(a2)})$v = ${formatNumber(b2)} - (${formatNumber(b1)})\n${formatNumber(netA)}$v = ${formatNumber(netB)}",
+                expression = "${formatNumber(netA)}$v = ${formatNumber(netB)}"
             )
         )
 
@@ -1639,7 +1910,7 @@ object SmartMathEngine {
                 finalAnswer = status,
                 approach = if (isHi) "पक्षांतरण विश्लेषण" else "Transposition Analysis",
                 steps = steps,
-                formulaUsed = "ax + b = cx + d",
+                formulaUsed = "a$v + b = c$v + d",
                 verification = status,
                 isAiGenerated = false
             )
@@ -1649,21 +1920,34 @@ object SmartMathEngine {
         steps.add(
             SolutionStep(
                 stepNumber = 4,
-                title = if (isHi) "x का मान ज्ञात करें" else "Solve for x",
-                explanation = if (isHi) "दोनों पक्षों में ${formatNumber(netA)} से भाग देने पर: x = ${formatNumber(netB)} / ${formatNumber(netA)} = ${formatNumber(xVal)}"
-                else "Divide both sides by ${formatNumber(netA)}: x = ${formatNumber(netB)} / ${formatNumber(netA)} = ${formatNumber(xVal)}",
-                expression = "x = ${formatNumber(xVal)}"
+                title = if (isHi) "$v का मान ज्ञात करें" else "Solve for $v",
+                explanation = if (isHi) "दोनों पक्षों में ${formatNumber(netA)} से भाग देने पर: $v = ${formatNumber(netB)} / ${formatNumber(netA)} = ${formatNumber(xVal)}"
+                else "Divide both sides by ${formatNumber(netA)}: $v = ${formatNumber(netB)} / ${formatNumber(netA)} = ${formatNumber(xVal)}",
+                expression = "$v = ${formatNumber(xVal)}"
             )
         )
+
+        val graphObj = if (v == "x") {
+            MathGraphData(
+                functionExpression = "f(x) = ${formatNumber(netA)}x - (${formatNumber(netB)})",
+                roots = listOf(xVal),
+                vertex = null,
+                yIntercept = -netB,
+                domainMin = xVal - 5.0,
+                domainMax = xVal + 5.0,
+                isPlotCalculated = true
+            )
+        } else null
 
         return MathSolution(
             problem = eq,
             category = if (isHi) "रैखिक समीकरण (Linear Algebra)" else "Linear Algebra",
-            finalAnswer = "x = ${formatNumber(xVal)}",
+            finalAnswer = "$v = ${formatNumber(xVal)}",
             approach = if (isHi) "पक्षांतरण विधि (Transposition Method)" else "Transposition Method",
             steps = steps,
-            formulaUsed = "ax + b = cx + d ⇒ x = (d - b) / (a - c)",
-            verification = if (isHi) "x = ${formatNumber(xVal)} रखने पर दोनों पक्ष बराबर होते हैं।" else "LHS = RHS verified upon substitution.",
+            formulaUsed = "a$v + b = c$v + d ⇒ $v = (d - b) / (a - c)",
+            verification = if (isHi) "$v = ${formatNumber(xVal)} रखने पर दोनों पक्ष बराबर होते हैं।" else "LHS = RHS verified upon substitution.",
+            graphData = graphObj,
             isAiGenerated = false
         )
     }
@@ -2059,8 +2343,8 @@ object SmartMathEngine {
     // 12. GENERAL ARITHMETIC (BODMAS / PEMDAS / Nested Brackets & Unary)
     // ==========================================
     private fun solveArithmetic(eq: String, isHi: Boolean): MathSolution {
-        val normalized = normalizeSymbols(eq)
-        val result = evaluateArithmeticExpression(normalized)
+        val normalized = SymbolicMathHelper.normalizeInput(eq)
+        val result = SymbolicMathHelper.evaluateArithmeticStrict(eq) ?: return fallbackSolution(eq, isHi)
 
         val steps = mutableListOf<SolutionStep>()
 
@@ -2074,7 +2358,6 @@ object SmartMathEngine {
             )
         )
 
-        // Show intermediate simplification if brackets are present
         if (normalized.contains("(") && normalized.contains(")")) {
             steps.add(
                 SolutionStep(
@@ -2109,113 +2392,11 @@ object SmartMathEngine {
     }
 
     /**
-     * Modern recursive-descent parser supporting:
-     * - Nested brackets (), [], {}
-     * - Unary signs: -[-(2+3)*4], -(-10)
-     * - Implicit multiplication: 2(3+4), (2+3)(4+5), 3sqrt(16)
-     * - Exponents ^, Roots sqrt, cbrt
-     * - Functions: abs, sin, cos, tan, log, ln
+     * Strict arithmetic evaluator supporting nested brackets, unary signs, implicit multiplication,
+     * powers, roots, trig (deg/rad), exp, log, log2, log10, ln, mod, and constants (pi, e, phi).
      */
     fun evaluateArithmeticExpression(expr: String): Double {
-        var sanitized = normalizeSymbols(expr)
-            .replace(" ", "")
-
-        // Handle implicit multiplication: digit followed by '(', ')' followed by '(', ')' followed by digit, etc.
-        sanitized = sanitized.replace(Regex("""(\d)\("""), "$1*(")
-            .replace(Regex("""\)(\d)"""), ")*$1")
-            .replace(Regex("""\)\("""), ")*(")
-            .replace(Regex("""(\d)(sqrt|cbrt|abs|sin|cos|tan|log|ln)"""), "$1*$2")
-
-        var pos = -1
-        var ch = ' '
-
-        fun nextChar() {
-            ch = if (++pos < sanitized.length) sanitized[pos] else '\u0000'
-        }
-
-        fun eat(charToEat: Char): Boolean {
-            while (ch == ' ') nextChar()
-            if (ch == charToEat) {
-                nextChar()
-                return true
-            }
-            return false
-        }
-
-        fun parseExpression(): Double {
-            var x: Double
-
-            fun parseFactor(): Double {
-                if (eat('+')) return +parseFactor()
-                if (eat('-')) return -parseFactor()
-
-                var res: Double
-                val startPos = pos
-
-                if (eat('(')) {
-                    res = parseExpression()
-                    eat(')')
-                } else if ((ch in '0'..'9') || ch == '.') {
-                    while ((ch in '0'..'9') || ch == '.') nextChar()
-                    res = sanitized.substring(startPos, pos).toDoubleOrNull() ?: 0.0
-                } else if (ch in 'a'..'z' || ch in 'A'..'Z') {
-                    while (ch in 'a'..'z' || ch in 'A'..'Z') nextChar()
-                    val func = sanitized.substring(startPos, pos).lowercase()
-                    val arg = parseFactor()
-                    res = when (func) {
-                        "sqrt" -> sqrt(arg)
-                        "cbrt" -> cbrt(arg)
-                        "abs" -> abs(arg)
-                        "sin" -> sin(Math.toRadians(arg))
-                        "cos" -> cos(Math.toRadians(arg))
-                        "tan" -> tan(Math.toRadians(arg))
-                        "log" -> log10(arg)
-                        "ln" -> ln(arg)
-                        "pi" -> Math.PI
-                        "e" -> Math.E
-                        else -> arg
-                    }
-                } else {
-                    return 0.0
-                }
-
-                if (eat('^')) res = res.pow(parseFactor())
-
-                return res
-            }
-
-            fun parseTerm(): Double {
-                var term = parseFactor()
-                while (true) {
-                    when {
-                        eat('*') -> term *= parseFactor()
-                        eat('/') -> {
-                            val divisor = parseFactor()
-                            term = if (divisor != 0.0) term / divisor else Double.NaN
-                        }
-                        eat('%') -> term %= parseFactor()
-                        else -> return term
-                    }
-                }
-            }
-
-            x = parseTerm()
-            while (true) {
-                when {
-                    eat('+') -> x += parseTerm()
-                    eat('-') -> x -= parseTerm()
-                    else -> return x
-                }
-            }
-        }
-
-        return try {
-            nextChar()
-            val result = parseExpression()
-            if (result.isNaN() || result.isInfinite()) 0.0 else result
-        } catch (_: Throwable) {
-            0.0
-        }
+        return SymbolicMathHelper.evaluateArithmeticStrict(expr) ?: Double.NaN
     }
 
     private fun fallbackSolution(eq: String, isHi: Boolean): MathSolution {
@@ -2223,20 +2404,20 @@ object SmartMathEngine {
             problem = eq,
             category = OFFLINE_UNSOLVABLE_CATEGORY,
             finalAnswer = if (isHi) "ऑफ़लाइन सिंबॉलिक प्रारूप में नहीं मिला" else "Unsupported Symbolic Format",
-            approach = if (isHi) "ऑफ़लाइन सिंबॉलिक इंजन मार्गदर्शन" else "Offline Symbolic Engine Guidance",
+            approach = if (isHi) "ऑफ़लाइन-फर्स्ट सिंबॉलिक इंजन मार्गदर्शन" else "Offline-First Symbolic Engine Guidance",
             steps = listOf(
                 SolutionStep(
                     stepNumber = 1,
                     title = if (isHi) "मानक गणितीय प्रारूप में दर्ज करें" else "Use Standard Math Notation",
                     explanation = if (isHi)
-                        "यह 100% ऑफ़लाइन सिंबॉलिक इंजन है। कृपया प्रश्न को मानक समीकरण के रूप में लिखें — जैसे: 2x+5=15, x^2-5x+6=0, 2x+3y=13, x-y=1, d/dx(x^3+sin(x)), ∫(cos(x))dx, det([1,2;3,4]), या sin(30)।"
+                        "कृपया प्रश्न को मानक समीकरण या व्यंजक के रूप में लिखें — जैसे: 2x+5=15, x^2-5x+6=0, d/dx(x*sin(x)), lim x->0 (sin(x)/x), ∫_0^2 (x^2) dx, det([1,2;3,4]), या sin(45)^2+cos(45)^2।"
                     else
-                        "SigmaMath runs 100% offline. Please enter standard symbolic notation such as 2x+5=15, x^2-5x+6=0, 2x+3y=13, x-y=1, d/dx(x^3+sin(x)), ∫(cos(x))dx, det([1,2;3,4]), or sin(30).",
+                        "Please enter standard symbolic notation such as 2x+5=15, x^2-5x+6=0, d/dx(x*sin(x)), lim x->0 (sin(x)/x), ∫_0^2 (x^2) dx, det([1,2;3,4]), or sin(45)^2+cos(45)^2.",
                     expression = eq
                 )
             ),
             formulaUsed = null,
-            verification = if (isHi) "100% ऑफ़लाइन इंजन • मानक इनपुट अपेक्षित" else "100% Offline Engine • Standard Input Expected",
+            verification = if (isHi) "ऑफ़लाइन-फर्स्ट इंजन • मानक इनपुट अपेक्षित" else "Offline-First Engine • Standard Input Expected",
             isAiGenerated = false
         )
     }

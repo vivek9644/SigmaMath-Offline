@@ -422,7 +422,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isHindi) "ऑन-डिवाइस सिंबॉलिक इंजन (100% Offline)" else "On-Device Symbolic Engine (100% Offline)",
+                                text = if (isHindi) "ऑन-डिवाइस सिंबॉलिक इंजन (Offline-First)" else "On-Device Symbolic Engine (Offline-First)",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -461,7 +461,7 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (isHindi)
-                                        "ऑफ़लाइन सिंबॉलिक इंजन • ऑन-डिवाइस ML Kit OCR • शून्य विज्ञापन/ट्रैकिंग"
+                                        "ऑफ़लाइन-फर्स्ट सिंबॉलिक इंजन • ऑन-डिवाइस ML Kit OCR • शून्य विज्ञापन/ट्रैकिंग"
                                     else
                                         "Offline-First Symbolic Engine • On-Device ML Kit OCR • Zero Ads or Tracking",
                                     style = MaterialTheme.typography.bodySmall,
@@ -846,7 +846,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = if (isHindi) "1. ऑन-डिवाइस ऑफ़लाइन सिंबॉलिक इंजन (100% Offline)" else "1. On-Device Symbolic Math Engine (100% Offline)",
+                                text = if (isHindi) "1. ऑन-डिवाइस ऑफ़लाइन-फर्स्ट सिंबॉलिक इंजन" else "1. On-Device Offline-First Symbolic Engine",
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -936,15 +936,17 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = if (isHindi)
-                                "• ऑफ़लाइन समाधान व अपडेट अनुमति: सभी गणितीय हल और OCR डिवाइस पर ही चलते हैं। इंटरनेट अनुमति केवल आवश्यक सिस्टम/मॉड्यूल अपडेट या नेटवर्क-लिंक्ड सेवाओं के लिए दी गई है — आपका कोई डेटा बाहर नहीं भेजा जाता।\n\n" +
+                                "• ऑफ़लाइन समाधान व अपडेट अनुमति: सभी गणितीय हल और OCR डिवाइस पर ही चलते हैं। इंटरनेट अनुमति केवल ऑन-डिवाइस ML Kit (जैसे पहली बार हैंडराइटिंग मॉडल) या सिस्टम मॉड्यूल अपडेट के लिए है — आपका कोई डेटा बाहर नहीं भेजा जाता।\n\n" +
                                 "• लोकल-फ़र्स्ट डेटाबेस: सभी इतिहास और समाधान केवल आपके डिवाइस में Room SQLite में रहते हैं जिन्हें आप कभी भी 'Clear All' कर सकते हैं।\n\n" +
                                 "• सुरक्षित स्मार्ट लेंस: बैंकिंग व वित्तीय ऐप्स में फ़्लोटिंग लेंस स्वतः छिप जाता है।\n\n" +
-                                "• कोई विज्ञापन ट्रैकिंग नहीं: हम किसी भी प्रकार का एनालिटिक्स, विज्ञापन SDK या डेटा संग्रह उपयोग नहीं करते।"
+                                "• कोई विज्ञापन ट्रैकिंग नहीं: हम किसी भी प्रकार का एनालिटिक्स, विज्ञापन SDK या डेटा संग्रह उपयोग नहीं करते।\n\n" +
+                                "• गोपनीयता संपर्क (Support): ramlalkapur420@gmail.com"
                             else
-                                "• Offline-First & Service Updates: All math solving and OCR run locally on your device. Internet access is permitted solely for system/module updates or network-linked service components—never to upload your equations or scans.\n\n" +
+                                "• Offline-First & Service Updates: All math solving and OCR run locally on your device. Internet access is permitted solely for downloading/updating on-device ML Kit models (such as Digital Ink handwriting packs) or system service components—never to upload your equations or scans.\n\n" +
                                 "• Local-First Storage: All solution history resides exclusively in your on-device Room SQLite database with one-click erasure.\n\n" +
                                 "• Safe Smart Lens: Floating lens automatically shields financial & banking apps.\n\n" +
-                                "• No Ad Tracking: Zero analytics, tracking SDKs, or external data sharing.",
+                                "• No Ad Tracking: Zero analytics, tracking SDKs, or external data sharing.\n\n" +
+                                "• Privacy & Support Contact: ramlalkapur420@gmail.com",
                             style = MaterialTheme.typography.bodyMedium,
                             lineHeight = 20.sp
                         )

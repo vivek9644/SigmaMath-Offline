@@ -1,6 +1,12 @@
 package com.sigmamath.solver.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
@@ -95,6 +101,23 @@ fun SmartLensScreen(
         SmartLensManager.refreshPermissionState(context)
     }
 
+    val startLensWithToast: () -> Unit = {
+        val started = SmartLensManager.startLensService(context)
+        if (started) {
+            Toast.makeText(
+                context,
+                if (isHindi) "स्मार्ट लेंस सक्रिय! फ़्लोटिंग बबल देखें" else "Smart Lens is active! Floating bubble is ready",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        startLensWithToast()
+    }
+
     val toggleLensAction: () -> Unit = {
         if (isLensActive) {
             SmartLensManager.stopLensService(context)
@@ -113,15 +136,12 @@ fun SmartLensScreen(
                 SmartLensManager.openOverlaySettings(context)
             } else if (!permissionState.hasAccessibility) {
                 modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                val started = SmartLensManager.startLensService(context)
-                if (started) {
-                    Toast.makeText(
-                        context,
-                        if (isHindi) "स्मार्ट लेंस सक्रिय! फ़्लोटिंग बबल देखें" else "Smart Lens is active! Floating bubble is ready",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                startLensWithToast()
             }
         }
     }
@@ -324,7 +344,7 @@ fun SmartLensScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = if (isHindi) "100% ऑफ़लाइन गणित सॉल्वर" else "100% Offline Math Solver",
+                            text = if (isHindi) "ऑफ़लाइन-फर्स्ट गणित सॉल्वर" else "Offline-First Math Solver",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

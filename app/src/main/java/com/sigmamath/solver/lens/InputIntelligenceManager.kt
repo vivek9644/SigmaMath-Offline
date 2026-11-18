@@ -138,16 +138,16 @@ object InputIntelligenceManager {
             val clip = clipboardManager.primaryClip ?: return null
             if (clip.itemCount == 0) return null
 
-            // 1. Android 11+ (API 33+) EXTRA_IS_SENSITIVE check
+            // 1. Android 13+ (API 33+) EXTRA_IS_SENSITIVE check
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val description: ClipDescription? = clip.description
                 if (description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) {
-                    Logger.d(TAG, "Skipping clipboard item marked as EXTRA_IS_SENSITIVE")
+                    Logger.d("Skipping clipboard item marked as EXTRA_IS_SENSITIVE", TAG)
                     return null
                 }
             }
 
-            val rawText = clip.getItemAt(0).coerceToText(null)?.toString()?.trim() ?: return null
+            val rawText = clip.getItemAt(0).text?.toString()?.trim() ?: return null
             return if (isSafeMathExpression(rawText)) rawText else null
         }
 

@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Hi-Translate & Circle-to-Search Style Live Drag HUD Magnifier Tooltip:
+ * Live Drag HUD Magnifier Tooltip for Smart Lens:
  * Floats directly above the moving hover lens during drag movements,
  * providing real-time visual feedback of the text detected under the cursor
  * with deterministic show/hide animation cancellation (zero ghost windows).

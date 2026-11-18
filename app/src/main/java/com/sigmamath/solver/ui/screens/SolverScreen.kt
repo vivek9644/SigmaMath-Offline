@@ -22,6 +22,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
@@ -44,14 +44,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
+import com.sigmamath.solver.core.util.MathOcrProcessor
 import com.sigmamath.solver.data.model.SolverUiState
+import com.sigmamath.solver.lens.FloatingGraphEngine
 import com.sigmamath.solver.ui.components.MathKeypad
+import com.sigmamath.solver.ui.components.MathScratchpadBoard
 import com.sigmamath.solver.ui.components.SolutionCard
 import com.sigmamath.solver.ui.components.SolverErrorCard
 import com.sigmamath.solver.ui.components.SolvingProgressCard
@@ -81,7 +84,6 @@ fun SolverScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
 
     val uiState by viewModel.uiState.collectAsState()
     val equation by viewModel.inputEquation.collectAsState()
@@ -118,6 +120,8 @@ fun SolverScreen(
 
     val voiceRecognizer = remember { com.sigmamath.solver.lens.FloatingVoiceRecognizer(context) }
     val voiceState by voiceRecognizer.voiceState.collectAsState()
+    val voiceRms by voiceRecognizer.rmsLevel.collectAsState()
+    val voicePartial by voiceRecognizer.partialText.collectAsState()
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -210,6 +214,8 @@ fun SolverScreen(
     }
 
     var showKeypad by remember { mutableStateOf(true) }
+    var showDrawPadDialog by remember { mutableStateOf(false) }
+    var showGraphExplorerDialog by remember { mutableStateOf(false) }
     var activeSubScreen by remember { mutableStateOf(SolverSubScreen.MAIN) }
 
     LaunchedEffect(initialScanOpen, initialLibraryOpen) {
@@ -229,7 +235,7 @@ fun SolverScreen(
         activeSubScreen = SolverSubScreen.MAIN
     }
 
-    // Gallery Photo Picker (100% On-Device ML Kit OCR)
+    // Gallery Photo Picker (On-Device Dual-Script ML Kit OCR + 2D Geometric Math)
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -238,8 +244,7 @@ fun SolverScreen(
                 try {
                     val (loaded, detectedText) = withContext(Dispatchers.IO) {
                         var bitmap: Bitmap? = null
-                        var enhanced: Bitmap? = null
-                        var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
+                        val ocrProcessor = MathOcrProcessor()
                         try {
                             bitmap = ImageOptimizationUtil.decodeSampledBitmapFromUri(
                                 context = context,
@@ -250,40 +255,18 @@ fun SolverScreen(
                             if (bitmap == null) {
                                 Pair(false, "")
                             } else {
-                                val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                                recognizer = textRecognizer
-                                var ocrText = ""
-                                try {
-                                    val result = com.google.android.gms.tasks.Tasks.await(
-                                        textRecognizer.process(InputImage.fromBitmap(bitmap, 0))
-                                    )
-                                    ocrText = result.text.trim()
-                                } catch (_: Exception) {}
-
-                                if (ocrText.isBlank() || ImageOptimizationUtil.isLikelyGarbledOcr(ocrText)) {
-                                    enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
-                                    try {
-                                        val retryResult = com.google.android.gms.tasks.Tasks.await(
-                                            textRecognizer.process(InputImage.fromBitmap(enhanced, 0))
-                                        )
-                                        val retryText = retryResult.text.trim()
-                                        if (retryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(retryText)) {
-                                            ocrText = retryText
-                                        }
-                                    } catch (_: Exception) {}
-                                }
-
-                                val cleanOcr = if (ImageOptimizationUtil.isLikelyGarbledOcr(ocrText)) "" else ocrText
-                                Pair(true, cleanOcr)
+                                val ocrText = ocrProcessor.recognizeBitmap(
+                                    bitmap = bitmap,
+                                    forceHighContrastFallback = true,
+                                    preferDevanagariIfPresent = true
+                                )
+                                Pair(true, ocrText)
                             }
                         } finally {
                             try {
-                                recognizer?.close()
+                                ocrProcessor.close()
                             } catch (_: Exception) {}
                             try {
-                                if (enhanced != null && enhanced !== bitmap && !enhanced.isRecycled) {
-                                    enhanced.recycle()
-                                }
                                 if (bitmap != null && !bitmap.isRecycled) {
                                     bitmap.recycle()
                                 }
@@ -403,7 +386,7 @@ fun SolverScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = if (isHindi) "100% ऑफ़लाइन गणित सॉल्वर" else "100% Offline Math Solver",
+                                text = if (isHindi) "ऑफ़लाइन-फर्स्ट गणित सॉल्वर" else "Offline-First Math Solver",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -508,7 +491,7 @@ fun SolverScreen(
                             },
                             label = {
                                 Text(
-                                    text = if (isHindi) "📚 लाइब्रेरी (सहेजे गए)" else "📚 Library (Saved)",
+                                    text = if (isHindi) "लाइब्रेरी" else "Library",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.primary
@@ -521,6 +504,60 @@ fun SolverScreen(
                             ),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.testTag("quick_chip_library")
+                        )
+
+                        AssistChip(
+                            onClick = onNavigateToFormulas,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.MenuBook,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.tertiary
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isHindi) "सूत्र सूची" else "Formulas",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.tertiary,
+                                leadingIconContentColor = MaterialTheme.colorScheme.tertiary
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.testTag("quick_chip_formulas")
+                        )
+
+                        AssistChip(
+                            onClick = { showGraphExplorerDialog = true },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.AutoGraph,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isHindi) "2D/3D ग्राफ़" else "2D/3D Graph",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.secondary,
+                                leadingIconContentColor = MaterialTheme.colorScheme.secondary
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.testTag("quick_chip_graph_2d_3d")
                         )
 
                         quickPills.forEach { pill ->
@@ -666,11 +703,77 @@ fun SolverScreen(
                                 )
                             )
 
+                            // Live Voice Waveform & Partial Speech Bar
+                            val isVoiceListeningNow = voiceState is com.sigmamath.solver.lens.VoiceState.Listening ||
+                                voiceState is com.sigmamath.solver.lens.VoiceState.Starting
+                            AnimatedVisibility(visible = isVoiceListeningNow) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                        .testTag("solver_voice_waveform_bar")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.height(22.dp)
+                                        ) {
+                                            val multipliers = listOf(0.45f, 0.75f, 1.0f, 0.8f, 0.5f)
+                                            multipliers.forEach { mul ->
+                                                val barHeight = (6f + voiceRms * 16f * mul).coerceIn(5f, 22f).dp
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(4.dp)
+                                                        .height(barHeight)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (voiceState is com.sigmamath.solver.lens.VoiceState.Starting) {
+                                                    if (isHindi) "माइक्रोफ़ोन तैयार हो रहा है..." else "Starting microphone..."
+                                                } else if (voicePartial.isNotBlank()) {
+                                                    voicePartial
+                                                } else {
+                                                    if (isHindi) "सुन रहा हूँ... अपना प्रश्न बोलें" else "Listening... Speak your math problem"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { voiceRecognizer.stopListening() },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                            modifier = Modifier.heightIn(min = 36.dp)
+                                        ) {
+                                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (isHindi) "रोकें" else "Stop", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 FilledTonalButton(
                                     onClick = {
@@ -678,6 +781,7 @@ fun SolverScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                                         .testTag("btn_camera_scan_solver"),
                                     shape = RoundedCornerShape(12.dp),
@@ -685,18 +789,19 @@ fun SolverScreen(
                                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                         contentColor = MaterialTheme.colorScheme.tertiary
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.CameraEnhance,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
                                         text = if (isHindi) "कैमरा" else "Camera",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1
                                     )
                                 }
 
@@ -708,6 +813,7 @@ fun SolverScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                                         .testTag("btn_gallery_picker_solver"),
                                     shape = RoundedCornerShape(12.dp),
@@ -715,43 +821,74 @@ fun SolverScreen(
                                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                         contentColor = MaterialTheme.colorScheme.primary
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.PhotoLibrary,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
                                         text = if (isHindi) "गैलरी" else "Gallery",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+
+                                FilledTonalButton(
+                                    onClick = { showDrawPadDialog = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                        .testTag("btn_draw_math_solver"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.secondary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Draw,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = if (isHindi) "लिखें" else "Draw",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
                                     )
                                 }
 
                                 Button(
                                     onClick = { viewModel.solve() },
                                     modifier = Modifier
-                                        .weight(1.2f)
+                                        .weight(1.15f)
+                                        .heightIn(min = 48.dp)
                                         .testTag("btn_solve_now"),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = MaterialTheme.colorScheme.onPrimary
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.Calculate,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = if (isHindi) "हल करें" else "Solve",
+                                        text = if (isHindi) "हल" else "Solve",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
+                                        fontSize = 12.sp,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -775,11 +912,11 @@ fun SolverScreen(
                             solution = state.solution,
                             isHindi = isHindi,
                             isSpeaking = isSpeaking,
-                            onToggleAudio = {
+                            onToggleAudio = { activeSolution ->
                                 if (isSpeaking) {
                                     viewModel.stopAudioSolution()
                                 } else {
-                                    viewModel.playAudioSolution(state.solution)
+                                    viewModel.playAudioSolution(activeSolution)
                                 }
                             },
                             onSpeakStep = { stepSpeech, onDone ->
@@ -834,6 +971,136 @@ fun SolverScreen(
                 isHindi = isHindi
             )
         }
+            }
+
+            if (showDrawPadDialog) {
+                Dialog(
+                    onDismissRequest = { showDrawPadDialog = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .fillMaxWidth(0.94f)
+                            .fillMaxHeight(0.68f)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Draw,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isHindi) "हस्तलेखन से गणित हल करें (Digital Ink)" else "Handwriting Math Pad (Digital Ink)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showDrawPadDialog = false },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = if (isHindi) "बंद करें" else "Close"
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                            MathScratchpadBoard(
+                                onSolveEquation = { drawnEquation ->
+                                    showDrawPadDialog = false
+                                    viewModel.setEquation(drawnEquation)
+                                    viewModel.solveMath(drawnEquation)
+                                },
+                                isHindi = isHindi,
+                                darkSurfaceStyle = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showGraphExplorerDialog) {
+                val solvedGraphExpr = (uiState as? SolverUiState.Solved)?.solution?.graphData?.functionExpression
+                val initialGraphExpr = when {
+                    !solvedGraphExpr.isNullOrBlank() -> solvedGraphExpr
+                    equation.contains("x", ignoreCase = true) && !equation.contains("=") -> equation.trim()
+                    else -> "x^2 - 4"
+                }
+                Dialog(
+                    onDismissRequest = { showGraphExplorerDialog = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .fillMaxWidth(0.95f)
+                            .fillMaxHeight(0.78f)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.AutoGraph,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isHindi) "इंटरैक्टिव 2D/3D ग्राफ़ एक्सप्लोरर" else "Interactive 2D/3D Graph Explorer",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showGraphExplorerDialog = false },
+                                    modifier = Modifier.testTag("btn_close_solver_graph_dialog")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = if (isHindi) "बंद करें" else "Close"
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                            FloatingGraphEngine(
+                                initialFunction = initialGraphExpr,
+                                isHindi = isHindi,
+                                darkSurfaceStyle = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+                        }
+                    }
+                }
             }
         }
     }

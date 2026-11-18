@@ -97,11 +97,34 @@ open class MathViewModel(
             val matchesCategory = when (category) {
                 "All" -> true
                 "Favorites" -> item.isFavorite
-                else -> item.category.contains(category, ignoreCase = true)
+                else -> matchesHistoryCategory(item.category, category)
             }
             matchesQuery && matchesCategory
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    companion object {
+        fun matchesHistoryCategory(itemCategory: String, selectedFilter: String): Boolean {
+            if (selectedFilter == "All") return true
+            val c = itemCategory.lowercase()
+            return when (selectedFilter) {
+                "Matrices" -> c.contains("matrix") || c.contains("matrices") || c.contains("आव्यूह")
+                "Logarithms" -> c.contains("log") || c.contains("लघुगणक")
+                "Combinatorics" -> c.contains("combinat") || c.contains("क्रमचय") || c.contains("संचय")
+                "Fractions" -> c.contains("fraction") || c.contains("भिन्न")
+                "Linear Systems" -> c.contains("linear system") || c.contains("युग्म")
+                "Word Problems" -> c.contains("word problem") || c.contains("इबारती")
+                "Algebra" -> (c.contains("algebra") || c.contains("polynomial") || c.contains("quadratic") || c.contains("inequal") ||
+                        c.contains("linear equation") || c.contains("बीजगणित") || c.contains("द्विघात") || c.contains("रैखिक") || c.contains("असमिका")) &&
+                        !c.contains("linear system") && !c.contains("युग्म") && !c.contains("matrix")
+                "Calculus" -> c.contains("calculus") || c.contains("derivative") || c.contains("integral") || c.contains("limit") ||
+                        c.contains("series") || c.contains("कलन") || c.contains("अवकलन") || c.contains("समाकलन") || c.contains("सीमा") || c.contains("श्रेणी")
+                "Trigonometry" -> c.contains("trig") || c.contains("त्रिकोणमिति")
+                "Arithmetic" -> c.contains("arithmetic") || c.contains("percent") || c.contains("अंकगणित") || c.contains("प्रतिशत")
+                else -> c.contains(selectedFilter.lowercase())
+            }
+        }
+    }
 
     fun onEquationChange(newEquation: String) {
         if (_inputEquation.value != newEquation) {
@@ -162,6 +185,18 @@ open class MathViewModel(
         )
     }
 
+    private fun resolveEffectiveSolutionLanguage(equation: String): String {
+        val prefLang = _userPreferences.value.solutionLanguage
+        val hasDevanagari = equation.any { it in '\u0900'..'\u097F' }
+        val appUiLang = if (language.value.equals("hi", ignoreCase = true)) "hi" else "en"
+        return when {
+            prefLang.equals("hi", ignoreCase = true) || prefLang.equals("hindi", ignoreCase = true) -> "hi"
+            prefLang.equals("en", ignoreCase = true) || prefLang.equals("english", ignoreCase = true) -> "en"
+            hasDevanagari -> "hi"
+            else -> appUiLang
+        }
+    }
+
     fun solveMath(
         equation: String,
         forceRefresh: Boolean = false,
@@ -186,14 +221,7 @@ open class MathViewModel(
 
         activeSolveJob = viewModelScope.launch {
             try {
-                val prefLang = _userPreferences.value.solutionLanguage
-                val hasDevanagari = eq.any { it in '\u0900'..'\u097F' }
-                val targetLang = when {
-                    prefLang.equals("hi", ignoreCase = true) || prefLang.equals("hindi", ignoreCase = true) -> "hi"
-                    prefLang.equals("en", ignoreCase = true) || prefLang.equals("english", ignoreCase = true) -> "en"
-                    hasDevanagari -> "hi"
-                    else -> "auto"
-                }
+                val targetLang = resolveEffectiveSolutionLanguage(eq)
 
                 val result = solveMathUseCase(
                     equation = eq,
@@ -286,7 +314,7 @@ open class MathViewModel(
 
         activeSolveJob = viewModelScope.launch {
             try {
-                val targetLang = _userPreferences.value.solutionLanguage.ifBlank { "auto" }
+                val targetLang = resolveEffectiveSolutionLanguage(eq)
                 val localSolution = withContext(Dispatchers.Default) {
                     SmartMathEngine.solve(eq, targetLang)
                 }

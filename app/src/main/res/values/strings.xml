@@ -23,7 +23,7 @@
     <string name="app_name_display">SigmaMath</string>
     <string name="home_greeting_hi">नमस्ते, आज क्या हल करें?</string>
     <string name="home_greeting_en">Hello, what shall we solve today?</string>
-    <string name="home_subtitle">100% Offline Mathematics Assistant</string>
+    <string name="home_subtitle">Offline-First Mathematics Assistant</string>
     <string name="input_placeholder">Enter equation e.g. 2x² + 5x - 12 = 0</string>
     <string name="btn_solve">Solve Now</string>
     <string name="btn_camera">Camera</string>
@@ -59,7 +59,7 @@
     <string name="lens_hero_active_title">Smart Lens is Active!</string>
     <string name="lens_hero_inactive_title">Smart Lens is Inactive</string>
     <string name="lens_hero_active_desc">Floating bubble is visible on your screen. Switch to any app and solve equations instantly!</string>
-    <string name="lens_hero_inactive_desc">Turn on floating lens to solve math problems anywhere on your phone like Hi Translate.</string>
+    <string name="lens_hero_inactive_desc">Turn on floating lens to solve math problems anywhere on your screen.</string>
     <string name="btn_stop_lens">Stop Floating Lens</string>
     <string name="btn_launch_lens">Launch Floating Lens</string>
     <string name="status_ready">Ready</string>

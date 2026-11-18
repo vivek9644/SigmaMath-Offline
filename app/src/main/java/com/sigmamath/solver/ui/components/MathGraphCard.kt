@@ -9,13 +9,22 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoGraph
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,16 +33,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.sigmamath.solver.data.engine.SmartMathEngine
 import com.sigmamath.solver.data.model.MathGraphData
+import com.sigmamath.solver.lens.FloatingGraphEngine
+import com.sigmamath.solver.lens.evaluate3DSurface
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 @Composable
 fun MathGraphCard(
@@ -42,6 +67,8 @@ fun MathGraphCard(
     modifier: Modifier = Modifier
 ) {
     var isExpanded by remember { mutableStateOf(true) }
+    var is3DMode by remember(graphData.functionExpression) { mutableStateOf(false) }
+    var showFullGraphExplorer by remember { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -60,7 +87,7 @@ fun MathGraphCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
@@ -78,7 +105,7 @@ fun MathGraphCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isHindi) "📊 2D फलन ग्राफ़ (Function Graph)" else "📊 2D Function Graph",
+                            text = if (isHindi) "📊 इंटरैक्टिव 2D/3D ग्राफ़" else "📊 Interactive 2D/3D Graph",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -88,17 +115,31 @@ fun MathGraphCard(
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }
 
-                IconButton(onClick = { isExpanded = !isExpanded }) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Toggle Graph",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showFullGraphExplorer = true },
+                        modifier = Modifier.testTag("btn_expand_graph_explorer")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInFull,
+                            contentDescription = if (isHindi) "फुल 2D/3D ग्राफ़ खोलें" else "Open Full 2D/3D Graph",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(onClick = { isExpanded = !isExpanded }) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Toggle Graph",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -107,97 +148,477 @@ fun MathGraphCard(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Canvas Graph View
-                    Box(
+                InteractiveGraphSection(
+                    graphData = graphData,
+                    isHindi = isHindi,
+                    is3DMode = is3DMode,
+                    onModeChange = { is3DMode = it }
+                )
+            }
+        }
+    }
+
+    if (showFullGraphExplorer) {
+        Dialog(
+            onDismissRequest = { showFullGraphExplorer = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth(0.95f)
+                    .fillMaxHeight(0.78f)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(200.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        InteractiveGraphCanvas(graphData = graphData)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.AutoGraph,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isHindi) "इंटरैक्टिव 2D/3D ग्राफ़ एक्सप्लोरर" else "Interactive 2D/3D Graph Explorer",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = { showFullGraphExplorer = false },
+                            modifier = Modifier.testTag("btn_close_graph_explorer")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = if (isHindi) "बंद करें" else "Close")
+                        }
+                    }
+                    HorizontalDivider()
+                    FloatingGraphEngine(
+                        initialFunction = graphData.functionExpression.ifBlank { "x^2 - 4" },
+                        isHindi = isHindi,
+                        initial3DMode = is3DMode,
+                        darkSurfaceStyle = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InteractiveGraphSection(
+    graphData: MathGraphData,
+    isHindi: Boolean,
+    is3DMode: Boolean,
+    onModeChange: (Boolean) -> Unit
+) {
+    val expr = graphData.functionExpression.ifBlank { "x" }
+    val baseHalfSpan = remember(graphData) {
+        max(4.0, max(abs(graphData.domainMin), abs(graphData.domainMax)) + 1.0)
+    }
+    var zoomScale by remember(expr) { mutableFloatStateOf(1f) }
+    var panX by remember(expr) { mutableFloatStateOf(0f) }
+    var panY by remember(expr) { mutableFloatStateOf(0f) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    var tappedX by remember(expr) { mutableStateOf<Double?>(null) }
+    var showTangent by remember(expr) { mutableStateOf(false) }
+    var tangentX0 by remember(expr) { mutableFloatStateOf(1f) }
+
+    // 3D Surface state
+    var surface3DExpr by remember(expr) { mutableStateOf(expr) }
+    var pitch3D by remember(expr) { mutableFloatStateOf(35f) }
+    var yaw3D by remember(expr) { mutableFloatStateOf(45f) }
+    var scale3D by remember(expr) { mutableFloatStateOf(46f) }
+
+    // Estimate a clean initial Y span from actual evaluated samples so trig & large quadratics both look well-proportioned
+    val autoYHalfSpan = remember(expr, baseHalfSpan) {
+        val sampleVals = mutableListOf<Double>()
+        val n = 60
+        for (i in 0..n) {
+            val x = -baseHalfSpan + (2.0 * baseHalfSpan * i) / n
+            val y = SmartMathEngine.evaluateFunctionAt(expr, x)
+            if (!y.isNaN() && !y.isInfinite() && abs(y) < 1e4) {
+                sampleVals.add(abs(y))
+            }
+        }
+        graphData.vertex?.second?.let { if (!it.isNaN()) sampleVals.add(abs(it)) }
+        graphData.yIntercept?.let { if (!it.isNaN()) sampleVals.add(abs(it)) }
+        val sorted = sampleVals.sorted()
+        val p85 = if (sorted.isNotEmpty()) sorted[(sorted.size * 0.85).toInt().coerceAtMost(sorted.lastIndex)] else 6.0
+        max(2.0, min(60.0, p85 * 1.35))
+    }
+
+    val tappedY = remember(tappedX, expr) {
+        tappedX?.let { SmartMathEngine.evaluateFunctionAt(expr, it) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Mode Switcher (2D Plot vs 3D Surface) + Zoom/Reset/dy/dx controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = !is3DMode,
+                    onClick = { onModeChange(false) },
+                    label = { Text(if (isHindi) "2D ग्राफ़" else "2D Plot", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("graph_card_mode_2d")
+                )
+                FilterChip(
+                    selected = is3DMode,
+                    onClick = { onModeChange(true) },
+                    label = { Text(if (isHindi) "3D सतह" else "3D Surface", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("graph_card_mode_3d")
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!is3DMode) {
+                    FilterChip(
+                        selected = showTangent,
+                        onClick = { showTangent = !showTangent },
+                        label = { Text("dy/dx", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier.height(28.dp)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        if (is3DMode) scale3D = (scale3D * 1.25f).coerceIn(18f, 130f)
+                        else zoomScale = (zoomScale * 1.3f).coerceIn(0.25f, 6f)
+                    },
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Zoom In", modifier = Modifier.size(16.dp))
+                }
+                IconButton(
+                    onClick = {
+                        if (is3DMode) scale3D = (scale3D / 1.25f).coerceIn(18f, 130f)
+                        else zoomScale = (zoomScale / 1.3f).coerceIn(0.25f, 6f)
+                    },
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Zoom Out", modifier = Modifier.size(16.dp))
+                }
+                IconButton(
+                    onClick = {
+                        if (is3DMode) {
+                            pitch3D = 35f
+                            yaw3D = 45f
+                            scale3D = 46f
+                        } else {
+                            zoomScale = 1f
+                            panX = 0f
+                            panY = 0f
+                            tappedX = null
+                        }
+                    },
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                ) {
+                    Icon(Icons.Default.CenterFocusStrong, contentDescription = "Reset View", modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+
+        // 3D Surface Preset Strip when in 3D mode
+        AnimatedVisibility(visible = is3DMode) {
+            val presets3D = remember(expr) {
+                listOf(
+                    expr to (if (isHindi) "वर्तमान f(x) 3D" else "Current f(x) 3D"),
+                    "sin(r)/r" to "sin(r)/r",
+                    "x^2 + y^2" to "x² + y²",
+                    "x^2 - y^2" to "x² − y²",
+                    "cos(x)*sin(y)" to "cos(x)sin(y)"
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets3D.forEach { (formula, label) ->
+                    FilterChip(
+                        selected = surface3DExpr == formula,
+                        onClick = { surface3DExpr = formula },
+                        label = { Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium) },
+                        modifier = Modifier.height(28.dp)
+                    )
+                }
+            }
+        }
+
+        // Tangent Slope bar (2D mode only)
+        AnimatedVisibility(visible = !is3DMode && showTangent) {
+            val xVal = tangentX0.toDouble()
+            val y0 = SmartMathEngine.evaluateFunctionAt(expr, xVal)
+            val h = 1e-3
+            val slope = (SmartMathEngine.evaluateFunctionAt(expr, xVal + h) - SmartMathEngine.evaluateFunctionAt(expr, xVal - h)) / (2.0 * h)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            text = if (y0.isNaN()) "x₀ = %.2f".format(Locale.US, xVal)
+                            else "x₀ = %.2f, y₀ = %.2f".format(Locale.US, xVal, y0),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = if (slope.isNaN() || slope.isInfinite()) "m = ${if (isHindi) "अपरिभाषित" else "Undefined"}"
+                            else "m (dy/dx) = %.2f".format(Locale.US, slope),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    Slider(
+                        value = tangentX0,
+                        onValueChange = { tangentX0 = it },
+                        valueRange = (-baseHalfSpan.toFloat())..(baseHalfSpan.toFloat()),
+                        modifier = Modifier.height(28.dp)
+                    )
+                }
+            }
+        }
+
+        // Interactive 2D / 3D Graph Box
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(240.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .onSizeChanged { canvasSize = it }
+        ) {
+            if (!is3DMode) {
+                InteractiveGraphCanvas(
+                    graphData = graphData,
+                    baseHalfSpan = baseHalfSpan,
+                    autoYHalfSpan = autoYHalfSpan,
+                    zoomScale = zoomScale,
+                    panX = panX,
+                    panY = panY,
+                    tappedX = tappedX,
+                    showTangent = showTangent,
+                    tangentX0 = tangentX0.toDouble(),
+                    onTransform = { zoom, pan ->
+                        zoomScale = (zoomScale * zoom).coerceIn(0.25f, 6f)
+                        panX += pan.x
+                        panY += pan.y
+                    },
+                    onTapAt = { tapOffset ->
+                        if (canvasSize.width > 0) {
+                            val originX = canvasSize.width / 2f + panX
+                            val xRange = (baseHalfSpan / zoomScale)
+                            val scaleX = (canvasSize.width / 2f) / xRange.toFloat()
+                            tappedX = ((tapOffset.x - originX) / scaleX).toDouble()
+                        }
+                    }
+                )
+
+                // Coordinates Tooltip overlay when user taps on graph
+                if (tappedX != null && tappedY != null && !tappedY.isNaN() && !tappedY.isInfinite()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "(%.2f, %.2f)".format(Locale.US, tappedX!!, tappedY),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            } else {
+                val meshPrimary = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                val meshSecondary = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(surface3DExpr) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale3D = (scale3D * zoom).coerceIn(18f, 130f)
+                                yaw3D = (yaw3D + pan.x * 0.45f) % 360f
+                                pitch3D = (pitch3D - pan.y * 0.45f).coerceIn(-80f, 80f)
+                            }
+                        }
+                ) {
+                    val centerX = size.width / 2f
+                    val centerY = size.height / 2f
+                    val radYaw = Math.toRadians(yaw3D.toDouble())
+                    val radPitch = Math.toRadians(pitch3D.toDouble())
+                    val cosY = cos(radYaw).toFloat()
+                    val sinY = sin(radYaw).toFloat()
+                    val cosP = cos(radPitch).toFloat()
+                    val sinP = sin(radPitch).toFloat()
+
+                    fun project(x: Float, y: Float, z: Float): Offset {
+                        val rotX = x * cosY - y * sinY
+                        val rotY = x * sinY + y * cosY
+                        return Offset(
+                            centerX + (rotX * scale3D * 0.42f),
+                            centerY + (rotY * sinP - z * cosP) * scale3D * 0.42f
+                        )
                     }
 
-                    // Key Points Info Pills (Roots, Vertex, Y-Intercept)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (graphData.roots.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                                    Text(
-                                        text = if (isHindi) "मूल (Roots)" else "Roots",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = graphData.roots.joinToString(", ") { String.format("%.2f", it) },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
+                    val steps = 16
+                    val range = 4.0f
+                    val stepSize = (range * 2f) / steps
 
-                        if (graphData.vertex != null) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                                    Text(
-                                        text = if (isHindi) "शीर्ष (Vertex)" else "Vertex",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "(${String.format("%.2f", graphData.vertex.first)}, ${String.format("%.2f", graphData.vertex.second)})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                    for (i in 0..steps) {
+                        val u = -range + i * stepSize
+                        val pathU = Path()
+                        for (j in 0..steps) {
+                            val v = -range + j * stepSize
+                            val z = evaluate3DSurface(surface3DExpr, u.toDouble(), v.toDouble()).toFloat()
+                            val pt = project(u, v, z)
+                            if (j == 0) pathU.moveTo(pt.x, pt.y) else pathU.lineTo(pt.x, pt.y)
                         }
+                        drawPath(pathU, color = meshSecondary, style = Stroke(width = 1.2f))
+                    }
 
-                        if (graphData.yIntercept != null) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                                    Text(
-                                        text = if (isHindi) "Y-अन्तःखंड" else "Y-Intercept",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "(0, ${String.format("%.2f", graphData.yIntercept)})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                    for (j in 0..steps) {
+                        val v = -range + j * stepSize
+                        val pathV = Path()
+                        for (i in 0..steps) {
+                            val u = -range + i * stepSize
+                            val z = evaluate3DSurface(surface3DExpr, u.toDouble(), v.toDouble()).toFloat()
+                            val pt = project(u, v, z)
+                            if (i == 0) pathV.moveTo(pt.x, pt.y) else pathV.lineTo(pt.x, pt.y)
                         }
+                        drawPath(pathV, color = meshPrimary, style = Stroke(width = 1.4f))
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = if (isHindi) "3D घुमाने हेतु ड्रैग करें • पिच ${pitch3D.toInt()}° यॉ ${yaw3D.toInt()}°"
+                        else "Drag to rotate 3D • Pitch ${pitch3D.toInt()}° Yaw ${yaw3D.toInt()}°",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        // Key Points Info Pills (Roots, Vertex, Y-Intercept)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (graphData.roots.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = if (isHindi) "मूल (Roots)" else "Roots",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = graphData.roots.joinToString(", ") { String.format(Locale.US, "%.2f", it) },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (graphData.vertex != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = if (isHindi) "शीर्ष (Vertex)" else "Vertex",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "(${String.format(Locale.US, "%.2f", graphData.vertex.first)}, ${String.format(Locale.US, "%.2f", graphData.vertex.second)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (graphData.yIntercept != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            text = if (isHindi) "Y-अन्तःखंड" else "Y-Intercept",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "(0, ${String.format(Locale.US, "%.2f", graphData.yIntercept)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -208,138 +629,140 @@ fun MathGraphCard(
 @Composable
 fun InteractiveGraphCanvas(
     graphData: MathGraphData,
+    baseHalfSpan: Double = 6.0,
+    autoYHalfSpan: Double = 8.0,
+    zoomScale: Float = 1f,
+    panX: Float = 0f,
+    panY: Float = 0f,
+    tappedX: Double? = null,
+    showTangent: Boolean = false,
+    tangentX0: Double = 1.0,
+    onTransform: (Float, Offset) -> Unit = { _, _ -> },
+    onTapAt: (Offset) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val curveColor = MaterialTheme.colorScheme.primary
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
     val rootColor = Color(0xFF10B981)
     val vertexColor = Color(0xFFF59E0B)
+    val tangentColor = Color(0xFFE11D48)
+    val textMeasurer = rememberTextMeasurer()
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(graphData.functionExpression) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    onTransform(zoom, pan)
+                }
+            }
+            .pointerInput(graphData.functionExpression) {
+                detectTapGestures { offset ->
+                    onTapAt(offset)
+                }
+            }
+    ) {
         val width = size.width
         val height = size.height
+        if (width <= 0f || height <= 0f) return@Canvas
 
-        if (width <= 0 || height <= 0) return@Canvas
+        val originX = width / 2f + panX
+        val originY = height / 2f + panY
 
-        val originX = width / 2f
-        val originY = height / 2f
+        val xHalfRange = baseHalfSpan / zoomScale
+        val yHalfRange = autoYHalfSpan / zoomScale
 
-        val xRange = max(4.0, max(kotlin.math.abs(graphData.domainMin), kotlin.math.abs(graphData.domainMax)) + 1.0)
-        val yRange = 8.0
+        val scaleX = (width / 2f) / xHalfRange.toFloat()
+        val scaleY = (height / 2f) / yHalfRange.toFloat()
 
-        val scaleX = (width / 2f) / xRange.toFloat()
-        val scaleY = (height / 2f) / yRange.toFloat()
-
-        // 1. Draw Grid Lines
-        val stepX = if (xRange > 10) 2 else 1
-        val startX = -xRange.toInt()
-        val endX = xRange.toInt()
-        for (gx in startX..endX step stepX) {
-            val px = originX + gx * scaleX
-            drawLine(
-                color = gridColor,
-                start = Offset(px, 0f),
-                end = Offset(px, height),
-                strokeWidth = 1f
-            )
+        // 1. Dynamic Grid Step
+        val xGridStep = when {
+            xHalfRange > 20 -> 5.0
+            xHalfRange > 10 -> 2.0
+            xHalfRange > 3 -> 1.0
+            else -> 0.5
+        }
+        val yGridStep = when {
+            yHalfRange > 30 -> 10.0
+            yHalfRange > 14 -> 5.0
+            yHalfRange > 6 -> 2.0
+            yHalfRange > 2.5 -> 1.0
+            else -> 0.5
         }
 
-        val stepY = 2
-        val startY = -yRange.toInt()
-        val endY = yRange.toInt()
-        for (gy in startY..endY step stepY) {
-            val py = originY - gy * scaleY
-            drawLine(
-                color = gridColor,
-                start = Offset(0f, py),
-                end = Offset(width, py),
-                strokeWidth = 1f
-            )
+        val minMathX = ((-originX) / scaleX).toDouble()
+        val maxMathX = ((width - originX) / scaleX).toDouble()
+        val gxStart = kotlin.math.floor(minMathX / xGridStep) * xGridStep
+        var gx = gxStart
+        while (gx <= maxMathX) {
+            val px = originX + gx.toFloat() * scaleX
+            drawLine(color = gridColor, start = Offset(px, 0f), end = Offset(px, height), strokeWidth = 1f)
+            if (abs(gx) > 1e-3 && px in 14f..(width - 28f)) {
+                val label = SmartMathEngine.formatNumber(gx)
+                val measured = textMeasurer.measure(label, TextStyle(color = labelColor, fontSize = 8.sp))
+                val labelY = (originY + 3f).coerceIn(4f, (height - measured.size.height - 2f).coerceAtLeast(4f))
+                drawText(measured, topLeft = Offset(px + 2f, labelY))
+            }
+            gx += xGridStep
         }
 
-        // 2. Draw Main Axes (X and Y)
-        drawLine(
-            color = axisColor,
-            start = Offset(0f, originY),
-            end = Offset(width, originY),
-            strokeWidth = 1.8f
-        )
-        drawLine(
-            color = axisColor,
-            start = Offset(originX, 0f),
-            end = Offset(originX, height),
-            strokeWidth = 1.8f
-        )
-
-        // 3. Compute and Draw Function Curve with Multi-type Support (Polynomial, Linear, Trig, etc.)
-        fun evaluateFunction(x: Double): Double {
-            val expr = graphData.functionExpression.lowercase().replace(" ", "").replace("f(x)=", "").replace("y=", "")
-            val roots = graphData.roots
-            val vertex = graphData.vertex
-            val yInt = graphData.yIntercept
-
-            // Check if trigonometric
-            if (expr.contains("sin")) {
-                val factor = if (expr.contains("2sin")) 2.0 else 1.0
-                return factor * kotlin.math.sin(x)
+        val minMathY = (-(height - originY) / scaleY).toDouble()
+        val maxMathY = (originY / scaleY).toDouble()
+        val gyStart = kotlin.math.floor(minMathY / yGridStep) * yGridStep
+        var gy = gyStart
+        while (gy <= maxMathY) {
+            val py = originY - gy.toFloat() * scaleY
+            drawLine(color = gridColor, start = Offset(0f, py), end = Offset(width, py), strokeWidth = 1f)
+            if (abs(gy) > 1e-3 && py in 6f..(height - 16f)) {
+                val label = SmartMathEngine.formatNumber(gy)
+                val measured = textMeasurer.measure(label, TextStyle(color = labelColor, fontSize = 8.sp))
+                val labelX = (originX + 4f).coerceIn(4f, (width - measured.size.width - 4f).coerceAtLeast(4f))
+                drawText(measured, topLeft = Offset(labelX, py - measured.size.height / 2f))
             }
-            if (expr.contains("cos")) {
-                val factor = if (expr.contains("2cos")) 2.0 else 1.0
-                return factor * kotlin.math.cos(x)
-            }
-            if (expr.contains("tan")) {
-                return kotlin.math.tan(x).coerceIn(-10.0, 10.0)
-            }
-
-            // Check for cubic
-            if (expr.contains("x^3") || expr.contains("x³")) {
-                return 0.2 * (x * x * x) - x
-            }
-
-            // Quadratic with roots or vertex
-            if (roots.size == 2) {
-                val r1 = roots[0]
-                val r2 = roots[1]
-                val mid = (r1 + r2) / 2.0
-                val vertexY = vertex?.second ?: -1.0
-                val a = if (kotlin.math.abs(mid - r1) > 0.001) vertexY / ((mid - r1) * (mid - r2)) else 1.0
-                return a * (x - r1) * (x - r2)
-            } else if (roots.size == 1) {
-                val r1 = roots[0]
-                val vertexY = vertex?.second ?: 0.0
-                return (x - r1) * (x - r1) + vertexY
-            } else if (vertex != null) {
-                val vx = vertex.first
-                val vy = vertex.second
-                return 0.5 * (x - vx) * (x - vx) + vy
-            } else if (yInt != null) {
-                // Linear equation y = mx + c
-                val m = if (roots.isNotEmpty()) -yInt / roots[0] else 1.0
-                return m * x + yInt
-            } else {
-                // Standard default linear or parabola
-                return if (expr.contains("x^2") || expr.contains("x²")) x * x - 4 else x
-            }
+            gy += yGridStep
         }
 
+        // 2. Main Axes
+        if (originY in 0f..height) {
+            drawLine(color = axisColor, start = Offset(0f, originY), end = Offset(width, originY), strokeWidth = 2f)
+        }
+        if (originX in 0f..width) {
+            drawLine(color = axisColor, start = Offset(originX, 0f), end = Offset(originX, height), strokeWidth = 2f)
+        }
+
+        // 3. Real AST-based Function Curve with Asymptote Discontinuity Breaks
         val path = Path()
-        val numSamples = 140
+        val numSamples = 220
         var firstPoint = true
+        var prevScreenY = Float.NaN
 
         for (i in 0..numSamples) {
-            val ratio = i.toFloat() / numSamples.toFloat()
-            val screenX = ratio * width
-            val mathX = (screenX - originX) / scaleX
-            val mathY = evaluateFunction(mathX.toDouble())
-            val screenY = originY - (mathY.toFloat() * scaleY)
+            val screenX = (i.toFloat() / numSamples.toFloat()) * width
+            val mathX = ((screenX - originX) / scaleX).toDouble()
+            val mathY = SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, mathX)
 
-            val clampedY = screenY.coerceIn(-100f, height + 100f)
-            if (firstPoint) {
-                path.moveTo(screenX, clampedY)
-                firstPoint = false
+            if (!mathY.isNaN() && !mathY.isInfinite()) {
+                val screenY = originY - (mathY.toFloat() * scaleY)
+                val inBounds = screenY in (-height * 0.5f)..(height * 1.5f)
+                val isJump = !prevScreenY.isNaN() && abs(screenY - prevScreenY) > height * 0.75f
+
+                if (inBounds && !isJump) {
+                    if (firstPoint) {
+                        path.moveTo(screenX, screenY)
+                        firstPoint = false
+                    } else {
+                        path.lineTo(screenX, screenY)
+                    }
+                    prevScreenY = screenY
+                } else {
+                    firstPoint = true
+                    prevScreenY = Float.NaN
+                }
             } else {
-                path.lineTo(screenX, clampedY)
+                firstPoint = true
+                prevScreenY = Float.NaN
             }
         }
 
@@ -349,17 +772,42 @@ fun InteractiveGraphCanvas(
             style = Stroke(width = 3.5f, cap = StrokeCap.Round)
         )
 
-        // 4. Plot Roots (Green Dots with Outer Ring)
+        // 4. Optional Tangent Line dy/dx
+        if (showTangent) {
+            val y0 = SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, tangentX0)
+            val h = 1e-3
+            val slope = (SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, tangentX0 + h) -
+                    SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, tangentX0 - h)) / (2.0 * h)
+            if (!y0.isNaN() && !slope.isNaN() && !slope.isInfinite()) {
+                val tx = originX + tangentX0.toFloat() * scaleX
+                val ty = originY - y0.toFloat() * scaleY
+                val x1 = minMathX
+                val y1 = y0 + slope * (x1 - tangentX0)
+                val x2 = maxMathX
+                val y2 = y0 + slope * (x2 - tangentX0)
+                drawLine(
+                    color = tangentColor,
+                    start = Offset(originX + x1.toFloat() * scaleX, originY - y1.toFloat() * scaleY),
+                    end = Offset(originX + x2.toFloat() * scaleX, originY - y2.toFloat() * scaleY),
+                    strokeWidth = 2.5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                )
+                drawCircle(color = Color.White, radius = 7f, center = Offset(tx, ty))
+                drawCircle(color = tangentColor, radius = 5f, center = Offset(tx, ty))
+            }
+        }
+
+        // 5. Plot Roots (Green Dots)
         graphData.roots.forEach { r ->
             val rx = originX + r.toFloat() * scaleX
             val ry = originY
-            if (rx in 0f..width) {
+            if (rx in 0f..width && ry in 0f..height) {
                 drawCircle(color = Color.White, radius = 7f, center = Offset(rx, ry))
                 drawCircle(color = rootColor, radius = 5f, center = Offset(rx, ry))
             }
         }
 
-        // 5. Plot Vertex (Amber Dot with Outer Ring)
+        // 6. Plot Vertex (Amber Dot)
         graphData.vertex?.let { (vx, vy) ->
             val px = originX + vx.toFloat() * scaleX
             val py = originY - vy.toFloat() * scaleY
@@ -369,13 +817,32 @@ fun InteractiveGraphCanvas(
             }
         }
 
-        // 6. Plot Y-Intercept (Cyan Dot with Outer Ring)
+        // 7. Plot Y-Intercept (Cyan Dot)
         graphData.yIntercept?.let { yVal ->
             val px = originX
             val py = originY - yVal.toFloat() * scaleY
-            if (py in 0f..height) {
+            if (px in 0f..width && py in 0f..height) {
                 drawCircle(color = Color.White, radius = 6f, center = Offset(px, py))
                 drawCircle(color = Color(0xFF06B6D4), radius = 4f, center = Offset(px, py))
+            }
+        }
+
+        // 8. Inspected Tap Marker
+        tappedX?.let { txMath ->
+            val tyMath = SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, txMath)
+            if (!tyMath.isNaN() && !tyMath.isInfinite()) {
+                val px = originX + txMath.toFloat() * scaleX
+                val py = originY - tyMath.toFloat() * scaleY
+                drawLine(
+                    color = curveColor.copy(alpha = 0.45f),
+                    start = Offset(px, 0f),
+                    end = Offset(px, height),
+                    strokeWidth = 1.5f
+                )
+                if (py in 0f..height) {
+                    drawCircle(color = Color.White, radius = 7f, center = Offset(px, py))
+                    drawCircle(color = curveColor, radius = 5f, center = Offset(px, py))
+                }
             }
         }
     }

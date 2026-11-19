@@ -838,21 +838,34 @@ object SymbolicMathHelper {
             )
         )
 
-        // Show sub-breakdown if Product or Chain rule
+        // Show sub-breakdown if Product, Quotient, or Chain rule
         val normalizedCompact = normalizeInput(cleanInside).replace(" ", "")
-        if (expr is Expr.Mul && containsVar(expr.left, targetVar) && containsVar(expr.right, targetVar)) {
+        var selectedFormula = "d/dx[f(g(x))] = f'(g(x))·g'(x)"
+        if (expr is Expr.Div && containsVar(expr.right, targetVar)) {
             val uStr = formatExpr(expr.left)
             val vStr = formatExpr(expr.right)
             val duStr = formatExpr(differentiateExpr(expr.left, targetVar))
             val dvStr = formatExpr(differentiateExpr(expr.right, targetVar))
+            selectedFormula = "d/dx[u/v] = (u'v - uv') / v²"
+            steps.add(
+                SolutionStep(
+                    stepNumber = 2,
+                    title = if (isHi) "भागफल नियम (Quotient Rule) लागू करें" else "Apply Quotient Rule: (u/v)' = (u'v - uv') / v²",
+                    explanation = "u = $uStr ⇒ u' = $duStr\nv = $vStr ⇒ v' = $dvStr",
+                    expression = "= [($duStr)($vStr) - ($uStr)($dvStr)] / ($vStr)²"
+                )
+            )
+        } else if (expr is Expr.Mul && containsVar(expr.left, targetVar) && containsVar(expr.right, targetVar)) {
+            val uStr = formatExpr(expr.left)
+            val vStr = formatExpr(expr.right)
+            val duStr = formatExpr(differentiateExpr(expr.left, targetVar))
+            val dvStr = formatExpr(differentiateExpr(expr.right, targetVar))
+            selectedFormula = "(u·v)' = u'v + uv'"
             steps.add(
                 SolutionStep(
                     stepNumber = 2,
                     title = if (isHi) "गुणन नियम (Product Rule) लागू करें" else "Apply Product Rule: (u·v)' = u'v + uv'",
-                    explanation = if (isHi)
-                        "u = $uStr ⇒ u' = $duStr\nv = $vStr ⇒ v' = $dvStr"
-                    else
-                        "u = $uStr ⇒ u' = $duStr\nv = $vStr ⇒ v' = $dvStr",
+                    explanation = "u = $uStr ⇒ u' = $duStr\nv = $vStr ⇒ v' = $dvStr",
                     expression = "= ($duStr)($vStr) + ($uStr)($dvStr)"
                 )
             )
@@ -873,6 +886,8 @@ object SymbolicMathHelper {
                     expression = "= $firstStr"
                 )
             )
+        } else if (normalizedCompact.contains("*")) {
+            selectedFormula = "(u·v)' = u'v + uv'"
         }
 
         steps.add(
@@ -894,7 +909,7 @@ object SymbolicMathHelper {
                 if (isHi) "प्रतीकात्मक अवकलन (Symbolic Differentiation)" else "Symbolic Differentiation"
             },
             steps = steps,
-            formulaUsed = if (normalizedCompact.contains("*")) "(u·v)' = u'v + uv'" else "d/dx[f(g(x))] = f'(g(x))·g'(x)",
+            formulaUsed = selectedFormula,
             verification = if (isHi) "प्रतीकात्मक अवकलन नियमों द्वारा सत्यापित।" else "Verified via symbolic differentiation rules.",
             graphData = if (partialMatch == null) buildGraphDataIfSingleVar(cleanInside) else null,
             isAiGenerated = false

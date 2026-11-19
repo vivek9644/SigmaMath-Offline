@@ -47,7 +47,7 @@ object WordProblemSolver {
         "profit", "loss", "cost price", "selling price", "marked price", "discount", "bought", "sold",
         "simple interest", "compound interest", "principal", "rate of interest", "amount", "per annum",
         "age", "ages", "years old", "ratio", "average", "mean", "what percent", "increased by", "decreased by"
-    )
+    ) + AdvancedWordProblemDomains.EXTRA_TOPIC_HINTS
 
     fun canSolve(rawInput: String): Boolean {
         return solveOrNull(rawInput, isHi = false) != null
@@ -56,7 +56,8 @@ object WordProblemSolver {
     fun looksLikeWordProblem(rawInput: String): Boolean {
         val text = EquationNormalizer.normalizeIndicNumerals(rawInput.trim()).lowercase()
         if (text.length < 6) return false
-        val hasNumber = Regex("""\d+(\.\d+)?""").containsMatchIn(text)
+        val hasNumber = Regex("""\d+(\.\d+)?""").containsMatchIn(text) ||
+                containsAny(text, "पासा", "पासे", "सिक्का", "सिक्के", "ताश", "पत्ते", "dice", "die", "coin", "card", "deck")
         if (!hasNumber) return false
         return WORD_TOPIC_HINTS.any { text.contains(it) }
     }
@@ -70,6 +71,11 @@ object WordProblemSolver {
 
         val lower = normalizedText.lowercase()
         val numbers = extractTaggedNumbers(lower)
+        val extraNums = numbers.map { AdvancedWordProblemDomains.TaggedNum(it.value, it.index, it.beforeContext, it.afterContext) }
+
+        // Check specialized domains first (Boat/Stream before Speed, Probability/Mixture before Ratio, Mensuration)
+        AdvancedWordProblemDomains.solveExtraDomains(normalizedText, lower, extraNums, isHi)?.let { return it }
+
         if (numbers.isEmpty()) return null
 
         // Dispatch strictly based on high-confidence domain cues
@@ -108,12 +114,16 @@ object WordProblemSolver {
         }
         val unit = if (isHi) unitHi else unitEn
 
-        // Pattern A: Man-Days / Worker-Time (M1 * D1 = M2 * D2)
+        // Pattern A: Man-Days / Worker-Time (M1 * D1 = M2 * D2) — order-independent semantic binding
         val hasWorkers = containsAny(lower, "आदमी", "पुरुष", "व्यक्ति", "मजदूर", "लोग", "men", "workers", "persons", "people")
         if (hasWorkers && nums.size >= 3 && !containsAny(lower, "मिलकर", "together", "नल", "pipe", "टंकी", "tank")) {
-            val m1 = nums[0].value
-            val d1 = nums[1].value
-            val m2 = nums[2].value
+            val workerNums = nums.filter { containsAny(it.afterContext, "आदमी", "पुरुष", "व्यक्ति", "मजदूर", "लोग", "men", "workers", "persons", "people") }
+            val timeNums = nums.filter { it !in workerNums && containsAny(it.afterContext, "दिन", "घंटे", "घंटों", "मिनट", "days", "day", "hours", "hour", "minutes") }
+            val (m1, d1, m2) = if (workerNums.size >= 2 && timeNums.isNotEmpty()) {
+                Triple(workerNums[0].value, timeNums[0].value, workerNums[1].value)
+            } else {
+                Triple(nums[0].value, nums[1].value, nums[2].value)
+            }
             if (m1 > 0 && d1 > 0 && m2 > 0) {
                 val d2 = (m1 * d1) / m2
                 val ansStr = formatWithFraction(d2, unit)
@@ -149,10 +159,12 @@ object WordProblemSolver {
             }
         }
 
-        // Pattern B: Pipes & Cisterns (one fills A, one empties B)
+        // Pattern B: Pipes & Cisterns (one fills A, one empties B) — semantic fill/empty binding
         if (isPipe && containsAny(lower, "खाली", "निकासी", "empty", "empties", "drain", "leak") && nums.size >= 2) {
-            val fillTime = nums[0].value
-            val emptyTime = nums[1].value
+            val emptyTag = nums.firstOrNull { containsAny(it.beforeContext + " " + it.afterContext, "खाली", "निकासी", "empty", "empties", "drain", "leak") }
+            val fillTag = nums.firstOrNull { it !== emptyTag && containsAny(it.beforeContext + " " + it.afterContext, "भरता", "भरती", "भर", "fill", "fills", "inlet") }
+            val fillTime = fillTag?.value ?: nums.firstOrNull { it !== emptyTag }?.value ?: nums[0].value
+            val emptyTime = emptyTag?.value ?: nums.firstOrNull { it !== fillTag }?.value ?: nums[1].value
             if (fillTime > 0 && emptyTime > 0 && abs(emptyTime - fillTime) > 1e-9) {
                 val netTime = (fillTime * emptyTime) / abs(emptyTime - fillTime)
                 val isNetFilling = emptyTime > fillTime
@@ -579,10 +591,18 @@ object WordProblemSolver {
             }
         }
 
-        // Subcase 3c: Both CP and SP given -> Calculate Profit% or Loss%
+        // Subcase 3c: Both CP and SP given -> Calculate Profit% or Loss% (order-independent semantic binding)
         if (pctNum == null && nums.size >= 2) {
-            val cp = nums[0].value
-            val sp = nums[1].value
+            val cpTag = nums.firstOrNull {
+                containsAny(it.beforeContext + " " + it.afterContext, "क्रय", "खरीद", "लागत", "cost price", "bought", "purchase") ||
+                        Regex("""\bcp\b""").containsMatchIn(it.beforeContext)
+            }
+            val spTag = nums.firstOrNull {
+                it !== cpTag && (containsAny(it.beforeContext + " " + it.afterContext, "विक्रय", "बेच", "selling price", "sold") ||
+                        Regex("""\bsp\b""").containsMatchIn(it.beforeContext))
+            }
+            val cp = cpTag?.value ?: nums.firstOrNull { it !== spTag }?.value ?: nums[0].value
+            val sp = spTag?.value ?: nums.firstOrNull { it !== cpTag }?.value ?: nums[1].value
             if (cp > 0 && sp > 0) {
                 val diff = sp - cp
                 val pct = (abs(diff) / cp) * 100.0
@@ -601,7 +621,7 @@ object WordProblemSolver {
     }
 
     // =========================================================================
-    // 4. SIMPLE & COMPOUND INTEREST
+    // 4. SIMPLE & COMPOUND INTEREST (Order-Independent Semantic Binding)
     // =========================================================================
     private fun solveInterest(
         raw: String,
@@ -614,37 +634,50 @@ object WordProblemSolver {
 
         val isCompound = containsAny(lower, "चक्रवृद्धि", "compound")
 
-        var rate: Double? = null
-        var timeYears: Double? = null
-        var principal: Double? = null
+        var rateTag: TaggedNumber? = null
+        var timeTag: TaggedNumber? = null
+        var timeIsMonths = false
+        var principalTag: TaggedNumber? = null
 
         for (tn in nums) {
             val after = tn.afterContext
             val before = tn.beforeContext
             when {
-                isImmediatePercentNumber(tn) || Regex("""(?:दर|rate(?:\s+of\s+interest)?)\s*(?:=|is|of|:)?\s*$""").containsMatchIn(before) ->
-                    if (rate == null) rate = tn.value
-                Regex("""^\s*(?:वर्ष|साल|years?|yrs?)(?=\s|$|[.,?।\-–—)])""").containsMatchIn(after) ||
+                isImmediatePercentNumber(tn) ||
+                        Regex("""(?:दर|rate(?:\s+of\s+interest)?)\s*(?:=|is|of|:|से|पर)?\s*$""").containsMatchIn(before) ||
+                        Regex("""^\s*(?:की\s+दर|प्रतिशत|p\.?a\.?|per\s+annum)""").containsMatchIn(after) ->
+                    if (rateTag == null) rateTag = tn
+                Regex("""^\s*(?:वर्ष|वर्षों|साल|years?|yrs?)(?=\s|$|[.,?।\-–—)])""").containsMatchIn(after) ||
                         Regex("""(?:समय|time)\s*(?:=|is|of|:)?\s*$""").containsMatchIn(before) ->
-                    if (timeYears == null) timeYears = tn.value
-                Regex("""^\s*(?:माह|महीने|months?)(?=\s|$|[.,?।\-–—)])""").containsMatchIn(after) ->
-                    if (timeYears == null) timeYears = tn.value / 12.0
-                else ->
-                    if (principal == null) principal = tn.value
+                    if (timeTag == null) { timeTag = tn; timeIsMonths = false }
+                Regex("""^\s*(?:माह|महीने|महीनों|months?)(?=\s|$|[.,?।\-–—)])""").containsMatchIn(after) ->
+                    if (timeTag == null) { timeTag = tn; timeIsMonths = true }
+                Regex("""(?:मूलधन|principal|rs\.?|रुपये|रु\.?|राशि)\s*(?:=|is|of|:)?\s*$""").containsMatchIn(before) ||
+                        Regex("""^\s*(?:रुपये|रुपए|रु\.?|rs\.?|rupees?)""").containsMatchIn(after) ->
+                    if (principalTag == null) principalTag = tn
             }
         }
 
-        // Positional fallback if units omitted
-        if (principal == null || rate == null || timeYears == null) {
-            val remaining = nums.map { it.value }.toMutableList()
-            principal = principal ?: remaining.maxOrNull()
-            rate = rate ?: nums.firstOrNull { it.value != principal && it.value <= 100.0 }?.value
-            timeYears = timeYears ?: nums.lastOrNull { it.value != principal && it.value != rate }?.value
+        // Bind any remaining unassigned numbers without clobbering already matched tags
+        val used = setOfNotNull(rateTag, timeTag, principalTag)
+        val remaining = nums.filter { it !in used }
+        if (principalTag == null) {
+            principalTag = remaining.maxByOrNull { it.value }
+        }
+        val used2 = setOfNotNull(rateTag, timeTag, principalTag)
+        val rem2 = nums.filter { it !in used2 }
+        if (rateTag == null) {
+            rateTag = rem2.firstOrNull { it.value <= 100.0 }
+        }
+        val used3 = setOfNotNull(rateTag, timeTag, principalTag)
+        val rem3 = nums.filter { it !in used3 }
+        if (timeTag == null) {
+            timeTag = rem3.firstOrNull()
         }
 
-        val p = principal ?: return null
-        val r = rate ?: return null
-        val t = timeYears ?: return null
+        val p = principalTag?.value ?: return null
+        val r = rateTag?.value ?: return null
+        val t = timeTag?.let { if (timeIsMonths) it.value / 12.0 else it.value } ?: return null
         if (p <= 0 || r < 0 || t <= 0) return null
 
         return if (isCompound) {
@@ -725,10 +758,14 @@ object WordProblemSolver {
             return buildSolution(raw, isHi, ansStr, if (isHi) "आयु अनुपात विधि" else "Age Ratio Method", steps, "Age₁ : Age₂ = a : b", if (isHi) "सत्यापित" else "Verified")
         }
 
-        // Subcase 5b: Sum and Difference ("योग 40 और अंतर 8")
+        // Subcase 5b: Sum and Difference ("योग 40 और अंतर 8" or "अंतर 8 और योग 40") — order-independent
         if (containsAny(lower, "योग", "sum") && containsAny(lower, "अंतर", "difference") && nums.size >= 2) {
-            val sum = nums[0].value
-            val diff = nums[1].value
+            val sumTag = nums.firstOrNull { containsAny(it.beforeContext, "योग", "कुल", "sum", "total") }
+            val diffTag = nums.firstOrNull { it !== sumTag && containsAny(it.beforeContext, "अंतर", "difference", "diff") }
+            val rawA = sumTag?.value ?: maxOf(nums[0].value, nums[1].value)
+            val rawB = diffTag?.value ?: minOf(nums[0].value, nums[1].value)
+            val sum = maxOf(rawA, rawB)
+            val diff = minOf(rawA, rawB)
             val older = (sum + diff) / 2.0
             val younger = (sum - diff) / 2.0
             val ansStr = "${fmt(older)} & ${fmt(younger)} ${if (isHi) "वर्ष" else "years"}"

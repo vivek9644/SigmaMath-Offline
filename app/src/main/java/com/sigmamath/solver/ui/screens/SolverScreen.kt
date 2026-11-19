@@ -51,10 +51,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
 import com.sigmamath.solver.core.util.MathOcrProcessor
+import com.sigmamath.solver.data.engine.PolynomialAndEquationHelper
 import com.sigmamath.solver.data.model.SolverUiState
 import com.sigmamath.solver.lens.FloatingGraphEngine
 import com.sigmamath.solver.ui.components.MathKeypad
 import com.sigmamath.solver.ui.components.MathScratchpadBoard
+import com.sigmamath.solver.ui.components.SmartStarterDeckCard
 import com.sigmamath.solver.ui.components.SolutionCard
 import com.sigmamath.solver.ui.components.SolverErrorCard
 import com.sigmamath.solver.ui.components.SolvingProgressCard
@@ -332,13 +334,14 @@ fun SolverScreen(
         }
         SolverSubScreen.MAIN -> {
         val quickPills = listOf(
-            "x² − 5x + 6 = 0",
-            "2x + 7 = 21",
-            "d/dx(x³ + 2x − 5)",
-            "∫ (2x + 3) dx",
-            "sin(30°) + cos(60°)",
-            "25% of 800",
-            "det([3, 2; 1, 4])"
+            "x/2 + 3 = 5",
+            "(x + 1)^2 = 4",
+            "log(x) = 2",
+            "d/dx(x/(x+1))",
+            "∫ sin^2(x) dx",
+            "det([1,2,3;0,4,5;1,0,6])",
+            "1/2 + 1/3 + 1/4",
+            "(x+1)(x+2)(x+3)"
         )
 
         BoxWithConstraints(
@@ -595,32 +598,74 @@ fun SolverScreen(
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
+                            val liveBadge = remember(textFieldValue.text) {
+                                PolynomialAndEquationHelper.detectLiveBadge(textFieldValue.text)
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = if (isHindi) "समीकरण या प्रश्न दर्ज करें" else "Enter Equation or Problem",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (isHindi) "समीकरण या प्रश्न दर्ज करें" else "Enter Equation or Problem",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (liveBadge != null) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        val badgeBg = when (liveBadge.kind) {
+                                            "calculus" -> MaterialTheme.colorScheme.tertiaryContainer
+                                            "matrix" -> MaterialTheme.colorScheme.secondaryContainer
+                                            "word" -> MaterialTheme.colorScheme.primaryContainer
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                        val badgeFg = when (liveBadge.kind) {
+                                            "calculus" -> MaterialTheme.colorScheme.onTertiaryContainer
+                                            "matrix" -> MaterialTheme.colorScheme.onSecondaryContainer
+                                            "word" -> MaterialTheme.colorScheme.onPrimaryContainer
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = badgeBg,
+                                            modifier = Modifier.testTag("live_query_domain_badge")
+                                        ) {
+                                            Text(
+                                                text = if (isHindi) liveBadge.labelHi else liveBadge.labelEn,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = badgeFg,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 IconButton(
                                     onClick = {
                                         showKeypad = !showKeypad
                                     },
-                                    modifier = Modifier.size(28.dp).testTag("toggle_keypad_btn")
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("toggle_keypad_btn")
                                 ) {
                                     Icon(
                                         imageVector = if (showKeypad) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
-                                        contentDescription = "Keypad Toggle",
+                                        contentDescription = if (isHindi) "कीपैड टॉगल" else "Keypad Toggle",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
                             OutlinedTextField(
                                 value = textFieldValue,
@@ -702,6 +747,45 @@ fun SolverScreen(
                                     unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                                 )
                             )
+
+                            // Live Formatted Math Preview Strip when typing symbolic math notation
+                            val showLivePreview = remember(textFieldValue.text) {
+                                val t = textFieldValue.text.trim()
+                                t.length in 2..90 &&
+                                        !t.any { it in '\u0900'..'\u097F' } &&
+                                        (t.contains("^") || t.contains("sqrt") || t.contains("∫") ||
+                                                t.contains("d/dx", ignoreCase = true) || t.contains("pi", ignoreCase = true) ||
+                                                t.contains("<= ") || t.contains(">=") || t.contains("/"))
+                            }
+                            AnimatedVisibility(visible = showLivePreview) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .testTag("live_pretty_math_preview")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isHindi) "पूर्वावलोकन:" else "Preview:",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        PrettyMathText(
+                                            expression = textFieldValue.text.trim(),
+                                            fontSize = 14.sp,
+                                            textColor = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
 
                             // Live Voice Waveform & Partial Speech Bar
                             val isVoiceListeningNow = voiceState is com.sigmamath.solver.lens.VoiceState.Listening ||
@@ -899,7 +983,15 @@ fun SolverScreen(
                 // Results and States
                 when (val state = uiState) {
                 is SolverUiState.Idle -> {
-                    // Card removed per user request
+                    item {
+                        SmartStarterDeckCard(
+                            isHindi = isHindi,
+                            onSelectExample = { exampleExpr ->
+                                viewModel.setEquation(exampleExpr)
+                                viewModel.solveMath(exampleExpr)
+                            }
+                        )
+                    }
                 }
                 is SolverUiState.Solving -> {
                     item {
@@ -947,7 +1039,11 @@ fun SolverScreen(
                             state = state,
                             isHindi = isHindi,
                             onRetry = { viewModel.retry() },
-                            onDismiss = { viewModel.onClearInput() }
+                            onDismiss = { viewModel.onClearInput() },
+                            onTryExample = { ex ->
+                                viewModel.setEquation(ex)
+                                viewModel.solveMath(ex)
+                            }
                         )
                     }
                 }

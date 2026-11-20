@@ -68,7 +68,8 @@ data class MathFormula(
     val formula: String,
     val description: String,
     val descriptionHi: String,
-    val example: String
+    val example: String,
+    val isCustom: Boolean = false
 )
 
 enum class ErrorType {

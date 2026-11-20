@@ -681,138 +681,181 @@ fun CompactStepPermissionSection(
     onOpenAccessibility: () -> Unit,
     isHindi: Boolean
 ) {
-    if (hasOverlay && hasAccessibility) {
-        // Sleek compact confirmation banner when both are granted
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = Color(0xFF10B981).copy(alpha = 0.12f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, Color(0xFF10B981).copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (hasOverlay && hasAccessibility) {
+            // Sleek compact confirmation banner when both are granted
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF10B981).copy(alpha = 0.12f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.4f), RoundedCornerShape(12.dp))
             ) {
-                Icon(
-                    Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = Color(0xFF10B981),
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isHindi) "सभी अनुमतियाँ प्राप्त हैं • स्मार्ट लेंस तैयार है ✓" else "All Permissions Granted • Smart Lens Ready ✓",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF10B981)
-                )
-            }
-        }
-    } else {
-        // Unified compact permissions card
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Step 1: Overlay Permission
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !hasOverlay) { onOpenOverlay() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (hasOverlay) Color(0xFF10B981).copy(alpha = 0.2f) else Color(0xFFF59E0B).copy(alpha = 0.15f),
-                        modifier = Modifier.size(26.dp)
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isHindi) "सभी अनुमतियाँ प्राप्त हैं • स्मार्ट लेंस तैयार है ✓" else "All Permissions Granted • Smart Lens Ready ✓",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF10B981)
+                    )
+                }
+            }
+        } else {
+            // Unified compact permissions card
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Step 1: Overlay Permission
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !hasOverlay) { onOpenOverlay() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (hasOverlay) Color(0xFF10B981).copy(alpha = 0.2f) else Color(0xFFF59E0B).copy(alpha = 0.15f),
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (hasOverlay) Icons.Default.Check else Icons.Default.Layers,
+                                    contentDescription = null,
+                                    tint = if (hasOverlay) Color(0xFF10B981) else Color(0xFFF59E0B),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHindi) "चरण 1/2: अन्य ऐप्स के ऊपर प्रदर्शन (Overlay)" else "Step 1/2: Display over other apps",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (hasOverlay) (if (isHindi) "अनुमति प्राप्त है ✓" else "Permission Granted ✓") else (if (isHindi) "अनुमति देने के लिए टैप करें" else "Tap to grant permission"),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = if (hasOverlay) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!hasOverlay) {
                             Icon(
-                                if (hasOverlay) Icons.Default.Check else Icons.Default.Layers,
+                                Icons.Default.ChevronRight,
                                 contentDescription = null,
-                                tint = if (hasOverlay) Color(0xFF10B981) else Color(0xFFF59E0B),
-                                modifier = Modifier.size(15.dp)
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isHindi) "चरण 1/2: अन्य ऐप्स के ऊपर प्रदर्शन (Overlay)" else "Step 1/2: Display over other apps",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (hasOverlay) (if (isHindi) "अनुमति प्राप्त है ✓" else "Permission Granted ✓") else (if (isHindi) "अनुमति देने के लिए टैप करें" else "Tap to grant permission"),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 11.sp,
-                            color = if (hasOverlay) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (!hasOverlay) {
-                        Icon(
-                            Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(18.dp)
-                        )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.8.dp)
+
+                    // Step 2: Accessibility Permission
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !hasAccessibility) { onOpenAccessibility() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (hasAccessibility) Color(0xFF10B981).copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (hasAccessibility) Icons.Default.Check else Icons.Default.Accessibility,
+                                    contentDescription = null,
+                                    tint = if (hasAccessibility) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHindi) "चरण 2/2: एक्सेसिबिलिटी अनुमति (Accessibility)" else "Step 2/2: Accessibility Permission",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (hasAccessibility) (if (isHindi) "अनुमति प्राप्त है ✓" else "Permission Granted ✓") else (if (isHindi) "सक्षम करने के लिए टैप करें" else "Tap to enable service"),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = if (hasAccessibility) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!hasAccessibility) {
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
+            }
+        }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.8.dp)
-
-                // Step 2: Accessibility Permission
+        // Reassuring compatibility badge for Android 8–10 (API 26–29) devices using MediaProjection Screen OCR
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !hasAccessibility) { onOpenAccessibility() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (hasAccessibility) Color(0xFF10B981).copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                if (hasAccessibility) Icons.Default.Check else Icons.Default.Accessibility,
-                                contentDescription = null,
-                                tint = if (hasAccessibility) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isHindi) "चरण 2/2: एक्सेसिबिलिटी अनुमति (Accessibility)" else "Step 2/2: Accessibility Permission",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (hasAccessibility) (if (isHindi) "अनुमति प्राप्त है ✓" else "Permission Granted ✓") else (if (isHindi) "सक्षम करने के लिए टैप करें" else "Tap to enable service"),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 11.sp,
-                            color = if (hasAccessibility) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (!hasAccessibility) {
-                        Icon(
-                            Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Screenshot,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isHindi) {
+                            "Android 8–10 स्क्रीन OCR सक्षम: एरिया स्निप शुरू करते समय एक बार स्क्रीन कैप्चर अनुमति दें।"
+                        } else {
+                            "Android 8–10 Screen OCR Ready: Approve the one-tap screen capture prompt when snipping."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 }
             }
         }

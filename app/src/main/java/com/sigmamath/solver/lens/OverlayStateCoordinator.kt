@@ -37,6 +37,7 @@ class OverlayStateCoordinator(
     val errorMessage = mutableStateOf<String?>(null)
     val recentProblems = mutableStateOf<List<ProblemEntity>>(emptyList())
     val isHindiState = mutableStateOf(getLanguage() == "hi")
+    val clipboardMathSuggestion = mutableStateOf<String?>(null)
 
     private var recentProblemsJob: Job? = null
     private var activeSolveJob: Job? = null
@@ -85,16 +86,30 @@ class OverlayStateCoordinator(
         cancelActiveSolve()
     }
 
-    fun checkClipboardForMath() {
-        try {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    fun refreshClipboardSuggestion(): String? {
+        return try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
             val safeMath = InputIntelligenceManager.SensitiveClipboardFilter.sanitizeAndExtractMath(clipboard)
-            if (!safeMath.isNullOrBlank() && (equation.value.isBlank() || equation.value == "2x + 5 = 15")) {
-                if (EquationNormalizer.isLikelyMathExpression(safeMath)) {
-                    equation.value = EquationNormalizer.normalize(safeMath)
-                }
+            if (!safeMath.isNullOrBlank()) {
+                val normalized = EquationNormalizer.normalize(safeMath).ifBlank { safeMath.trim() }
+                clipboardMathSuggestion.value = normalized
+                normalized
+            } else {
+                clipboardMathSuggestion.value = null
+                null
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun checkClipboardForMath() {
+        val detected = refreshClipboardSuggestion()
+        if (!detected.isNullOrBlank() && (equation.value.isBlank() || equation.value == "2x + 5 = 15")) {
+            if (EquationNormalizer.isLikelyMathExpression(detected)) {
+                equation.value = detected
+            }
+        }
     }
 
     fun executeSolve(

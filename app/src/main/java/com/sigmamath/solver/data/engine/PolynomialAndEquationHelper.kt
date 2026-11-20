@@ -802,7 +802,7 @@ object PolynomialAndEquationHelper {
         if (additiveTerms != null && additiveTerms.size >= 2) {
             var lcd = 1L
             for ((_, f) in additiveTerms) {
-                lcd = SmartMathEngine.Fraction.lcm(lcd, f.den)
+                lcd = FractionAndPercentageSolver.Fraction.lcm(lcd, f.den)
                 if (lcd <= 0L || lcd > 1_000_000L) break
             }
             if (lcd > 0L && lcd <= 1_000_000L) {
@@ -810,7 +810,7 @@ object PolynomialAndEquationHelper {
                     sign * f.num * (lcd / f.den)
                 }
                 val sumNum = scaledNums.sum()
-                val reduced = SmartMathEngine.Fraction(sumNum, lcd).reduce()
+                val reduced = FractionAndPercentageSolver.Fraction(sumNum, lcd).reduce()
                 val densList = additiveTerms.map { it.second.den }.joinToString(", ")
                 val equivExpr = additiveTerms.mapIndexed { idx, (sign, f) ->
                     val scaled = f.num * (lcd / f.den)
@@ -897,7 +897,7 @@ object PolynomialAndEquationHelper {
         )
     }
 
-    private fun parseAdditiveFractionChain(expr: String): List<Pair<Long, SmartMathEngine.Fraction>>? {
+    private fun parseAdditiveFractionChain(expr: String): List<Pair<Long, FractionAndPercentageSolver.Fraction>>? {
         val compact = expr.replace(" ", "")
         if (compact.contains("*")) return null
         // Reject fraction-divided-by-fraction like (1/2)/(3/4) or 1/2/3
@@ -936,7 +936,7 @@ object PolynomialAndEquationHelper {
         if (cur.isNotEmpty()) terms.add(sign to cur.toString())
         if (terms.size < 2) return null
 
-        val out = mutableListOf<Pair<Long, SmartMathEngine.Fraction>>()
+        val out = mutableListOf<Pair<Long, FractionAndPercentageSolver.Fraction>>()
         for ((s, raw) in terms) {
             val clean = raw.removePrefix("(").removeSuffix(")")
             if (clean.contains("(") || clean.contains(")")) return null
@@ -944,13 +944,13 @@ object PolynomialAndEquationHelper {
             val frac = when (parts.size) {
                 1 -> {
                     val n = parts[0].toLongOrNull() ?: return null
-                    SmartMathEngine.Fraction(n, 1L)
+                    FractionAndPercentageSolver.Fraction(n, 1L)
                 }
                 2 -> {
                     val n = parts[0].toLongOrNull() ?: return null
                     val d = parts[1].toLongOrNull() ?: return null
                     if (d == 0L) return null
-                    SmartMathEngine.Fraction(n, d).reduce()
+                    FractionAndPercentageSolver.Fraction(n, d).reduce()
                 }
                 else -> return null
             }
@@ -959,7 +959,7 @@ object PolynomialAndEquationHelper {
         return out
     }
 
-    private fun evaluateExactFractionExpr(expr: String, log: MutableList<String>): SmartMathEngine.Fraction? {
+    private fun evaluateExactFractionExpr(expr: String, log: MutableList<String>): FractionAndPercentageSolver.Fraction? {
         val tokens = mutableListOf<FracTok>()
         var i = 0
         while (i < expr.length) {
@@ -984,9 +984,9 @@ object PolynomialAndEquationHelper {
         fun peek(): FracTok? = tokens.getOrNull(pos)
         fun consume(): FracTok = tokens[pos++]
 
-        lateinit var parseAddSub: () -> SmartMathEngine.Fraction?
+        lateinit var parseAddSub: () -> FractionAndPercentageSolver.Fraction?
 
-        fun parseAtom(): SmartMathEngine.Fraction? {
+        fun parseAtom(): FractionAndPercentageSolver.Fraction? {
             val t = peek() ?: return null
             return when (t) {
                 is FracTok.Op -> {
@@ -994,12 +994,12 @@ object PolynomialAndEquationHelper {
                     else if (t.ch == '-') {
                         consume()
                         val inner = parseAtom() ?: return null
-                        SmartMathEngine.Fraction(-inner.num, inner.den).reduce()
+                        FractionAndPercentageSolver.Fraction(-inner.num, inner.den).reduce()
                     } else null
                 }
                 is FracTok.Num -> {
                     consume()
-                    SmartMathEngine.Fraction(t.value, 1L)
+                    FractionAndPercentageSolver.Fraction(t.value, 1L)
                 }
                 FracTok.LParen -> {
                     consume()
@@ -1012,7 +1012,7 @@ object PolynomialAndEquationHelper {
             }
         }
 
-        fun parseMulDiv(): SmartMathEngine.Fraction? {
+        fun parseMulDiv(): FractionAndPercentageSolver.Fraction? {
             var left = parseAtom() ?: return null
             while (true) {
                 val t = peek()
@@ -1038,7 +1038,7 @@ object PolynomialAndEquationHelper {
             return left
         }
 
-        fun parseAddSubImpl(): SmartMathEngine.Fraction? {
+        fun parseAddSubImpl(): FractionAndPercentageSolver.Fraction? {
             var left = parseMulDiv() ?: return null
             while (true) {
                 val t = peek()
@@ -1058,12 +1058,12 @@ object PolynomialAndEquationHelper {
         return if (pos == tokens.size) res.reduce() else null
     }
 
-    private fun formatShortFrac(f: SmartMathEngine.Fraction): String {
+    private fun formatShortFrac(f: FractionAndPercentageSolver.Fraction): String {
         val r = f.reduce()
         return if (r.den == 1L) r.num.toString() else "${r.num}/${r.den}"
     }
 
-    private fun formatFractionAnswer(f: SmartMathEngine.Fraction): String {
+    private fun formatFractionAnswer(f: FractionAndPercentageSolver.Fraction): String {
         val r = f.reduce()
         if (r.den == 1L) return r.num.toString()
         val mixed = r.toMixedString()

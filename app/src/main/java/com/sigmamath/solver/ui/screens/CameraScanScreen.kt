@@ -1,10 +1,8 @@
 package com.sigmamath.solver.ui.screens
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -20,6 +18,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -28,14 +27,20 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -43,38 +48,51 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.sigmamath.solver.R
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
 import com.sigmamath.solver.core.util.MathOcrProcessor
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 enum class ScanFilterOption(val titleRes: Int) {
     AUTO(R.string.camera_filter_auto),
@@ -84,7 +102,14 @@ enum class ScanFilterOption(val titleRes: Int) {
 
 enum class CameraScanScope {
     RETICLE_CROP,
+    WORD_PROBLEM_CROP,
     FULL_FRAME
+}
+
+enum class OcrScriptMode {
+    AUTO_DUAL,
+    HINDI_DEVANAGARI,
+    ENGLISH_MATH
 }
 
 data class NormalizedRect(
@@ -97,8 +122,32 @@ data class NormalizedRect(
 data class DetectedLiveBox(
     val id: String,
     val text: String,
-    val normalizedBox: NormalizedRect
+    val normalizedBox: NormalizedRect,
+    val isHindiScript: Boolean = false
 )
+
+/**
+ * Single source of truth for viewfinder reticle normalized coordinates `[0..1]` in PreviewView space.
+ * Both the Canvas reticle overlay AND [cropReticleRegion] consume this exact rectangle so there is
+ * zero alignment drift across 20:9 phones, 16:9 phones, foldables, or 4:3 tablets.
+ */
+private fun reticleNormalizedRectFor(scope: CameraScanScope): NormalizedRect {
+    return when (scope) {
+        CameraScanScope.RETICLE_CROP -> NormalizedRect(
+            left = 0.07f,
+            top = 0.27f,
+            right = 0.93f,
+            bottom = 0.49f
+        )
+        CameraScanScope.WORD_PROBLEM_CROP -> NormalizedRect(
+            left = 0.06f,
+            top = 0.20f,
+            right = 0.94f,
+            bottom = 0.56f
+        )
+        CameraScanScope.FULL_FRAME -> NormalizedRect(0f, 0f, 1f, 1f)
+    }
+}
 
 class SafeCameraExecutor : java.util.concurrent.Executor {
     @Volatile
@@ -177,7 +226,10 @@ fun CameraScanScreen(
 
     var selectedFilter by remember { mutableStateOf(ScanFilterOption.AUTO) }
     var scanScope by remember { mutableStateOf(CameraScanScope.RETICLE_CROP) }
+    var scriptMode by remember { mutableStateOf(OcrScriptMode.AUTO_DUAL) }
     var isFlashEnabled by remember { mutableStateOf(false) }
+    var zoomLevel by remember { mutableFloatStateOf(1f) }
+    var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
     var detectedBoxes by remember { mutableStateOf<List<DetectedLiveBox>>(emptyList()) }
     var scanState by remember { mutableStateOf<CameraScanState>(CameraScanState.LiveScanning) }
     var previewViewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -188,13 +240,23 @@ fun CameraScanScreen(
     val cameraExecutor = remember { SafeCameraExecutor() }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraControlRef by remember { mutableStateOf<CameraControl?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     val ocrProcessor = remember { MathOcrProcessor() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val isDisposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val latestIsProcessing by rememberUpdatedState(isProcessingImage)
     val latestSelectedFilter by rememberUpdatedState(selectedFilter)
     val latestScanScope by rememberUpdatedState(scanScope)
+    val latestScriptMode by rememberUpdatedState(scriptMode)
     val latestPreviewSize by rememberUpdatedState(previewViewSize)
+
+    // Auto-clear visual focus ring after 1 second
+    LaunchedEffect(focusTapOffset) {
+        if (focusTapOffset != null) {
+            kotlinx.coroutines.delay(950L)
+            focusTapOffset = null
+        }
+    }
 
     // Gallery Picker Launcher (On-Device Dual-Script ML Kit OCR)
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -203,6 +265,7 @@ fun CameraScanScreen(
         if (uri != null && !latestIsProcessing && !isDisposed.get()) {
             scanState = CameraScanState.Processing(context.getString(R.string.camera_processing_vision))
             val activeFilter = latestSelectedFilter
+            val activeScript = latestScriptMode
             cameraExecutor.execute {
                 var rawBitmap: Bitmap? = null
                 try {
@@ -218,6 +281,7 @@ fun CameraScanScreen(
                             bitmap = rawBitmap,
                             filter = activeFilter,
                             ocrProcessor = ocrProcessor,
+                            preferDevanagari = activeScript != OcrScriptMode.ENGLISH_MATH,
                             forceHighContrastFallback = true
                         )
                         mainHandler.post {
@@ -228,7 +292,8 @@ fun CameraScanScreen(
                             } else {
                                 Toast.makeText(
                                     context,
-                                    if (isHindi) "फोटो में गणित का समीकरण स्पष्ट नहीं पढ़ा जा सका। कृपया साफ फोटो चुनें या टाइप करें।" else "Could not clearly read equation from photo. Please try a clearer image or type it.",
+                                    if (isHindi) "फोटो में गणित का समीकरण स्पष्ट नहीं पढ़ा जा सका। कृपया साफ फोटो चुनें या टाइप करें।"
+                                    else "Could not clearly read equation from photo. Please try a clearer image or type it.",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -267,6 +332,12 @@ fun CameraScanScreen(
         } catch (_: Exception) {}
     }
 
+    LaunchedEffect(zoomLevel, cameraControlRef) {
+        try {
+            cameraControlRef?.setZoomRatio(zoomLevel)
+        } catch (_: Exception) {}
+    }
+
     DisposableEffect(lifecycleOwner) {
         onDispose {
             isDisposed.set(true)
@@ -282,19 +353,45 @@ fun CameraScanScreen(
         }
     }
 
+    val infiniteTransition = rememberInfiniteTransition(label = "ReticleLaser")
+    val laserProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "LaserSweep"
+    )
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             if (showTopBar) {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = if (isHindi) "स्मार्ट कैमरा OCR स्कैन" else "Smart Camera OCR Scan",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column {
+                            Text(
+                                text = if (isHindi) "स्मार्ट कैमरा OCR स्कैन" else "Smart Camera OCR Scan",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when (scriptMode) {
+                                    OcrScriptMode.AUTO_DUAL -> if (isHindi) "लाइव हिंदी + गणित डुअल स्कैन" else "Live Hindi + Math Dual Scan"
+                                    OcrScriptMode.HINDI_DEVANAGARI -> if (isHindi) "देवनागरी इबारती प्रश्न मोड" else "Hindi Devanagari Mode"
+                                    OcrScriptMode.ENGLISH_MATH -> if (isHindi) "फ़ास्ट समीकरण मोड" else "Fast Equation Mode"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF38BDF8)
+                            )
+                        }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = if (isHindi) "पीछे जाएँ" else "Back"
@@ -302,16 +399,46 @@ fun CameraScanScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { isFlashEnabled = !isFlashEnabled }) {
+                        // Quick 1x / 1.5x / 2x Zoom pill
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clickable {
+                                    zoomLevel = when {
+                                        zoomLevel < 1.3f -> 1.5f
+                                        zoomLevel < 1.8f -> 2.0f
+                                        else -> 1.0f
+                                    }
+                                }
+                                .testTag("camera_zoom_btn")
+                        ) {
+                            Text(
+                                text = "${if (zoomLevel == 1f) "1" else if (zoomLevel == 2f) "2" else "1.5"}×",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { isFlashEnabled = !isFlashEnabled },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("camera_flash_btn")
+                        ) {
                             Icon(
                                 imageVector = if (isFlashEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
                                 contentDescription = if (isHindi) "फ़्लैश टॉगल" else "Toggle Flash",
-                                tint = if (isFlashEnabled) Color(0xFFFFD700) else MaterialTheme.colorScheme.onSurface
+                                tint = if (isFlashEnabled) Color(0xFFFFD700) else Color.White
                             )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Black.copy(alpha = 0.7f),
+                        containerColor = Color(0xCC0B1120),
                         titleContentColor = Color.White,
                         navigationIconContentColor = Color.White
                     )
@@ -329,18 +456,38 @@ fun CameraScanScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(24.dp),
+                        .padding(24.dp)
+                        .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        modifier = Modifier.size(72.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Camera,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = if (isHindi) "गणित के समीकरणों को सीधे स्कैन करने के लिए कैमरा अनुमति आवश्यक है।" else "Camera permission is required to scan math problems directly.",
+                        text = if (isHindi) "गणित के समीकरणों और हिंदी प्रश्नों को सीधे स्कैन करने के लिए कैमरा अनुमति आवश्यक है।"
+                        else "Camera permission is required to scan math equations and Hindi/English word problems live.",
                         color = Color.White,
                         style = MaterialTheme.typography.bodyLarge,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Button(
+                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(if (isHindi) "कैमरा अनुमति दें" else "Grant Camera Permission")
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -349,7 +496,8 @@ fun CameraScanScreen(
                             galleryLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
-                        }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
@@ -357,7 +505,6 @@ fun CameraScanScreen(
                     }
                 }
             } else {
-                // Live Camera Preview with OCR Box Overlay
                 var imageCaptureUseCase by remember { mutableStateOf<ImageCapture?>(null) }
 
                 AndroidView(
@@ -366,6 +513,7 @@ fun CameraScanScreen(
                             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                             scaleType = PreviewView.ScaleType.FILL_CENTER
                         }
+                        previewViewRef = previewView
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
                         cameraProviderFuture.addListener({
@@ -390,64 +538,102 @@ fun CameraScanScreen(
 
                             imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
                                 val currentTimestamp = System.currentTimeMillis()
-                                if (isDisposed.get() || latestIsProcessing || currentTimestamp - lastAnalyzedTimestamp < 300L || !isAnalyzingFrame.compareAndSet(false, true)) {
+                                val mode = latestScriptMode
+                                val minInterval = if (mode == OcrScriptMode.AUTO_DUAL) 420L else 300L
+                                if (isDisposed.get() || latestIsProcessing || currentTimestamp - lastAnalyzedTimestamp < minInterval || !isAnalyzingFrame.compareAndSet(false, true)) {
                                     imageProxy.close()
                                     return@setAnalyzer
                                 }
                                 lastAnalyzedTimestamp = currentTimestamp
 
                                 try {
-                                    val recognizer = ocrProcessor.getLatinClient()
                                     @Suppress("UnsafeOptInUsageError")
                                     val mediaImage = imageProxy.image
-                                    if (mediaImage != null && recognizer != null) {
-                                        val rotationDeg = imageProxy.imageInfo.rotationDegrees
-                                        val inputImage = InputImage.fromMediaImage(
-                                            mediaImage,
-                                            rotationDeg
-                                        )
-                                        val viewSize = latestPreviewSize
-                                        val viewW = if (viewSize.width > 0) viewSize.width else inputImage.width
-                                        val viewH = if (viewSize.height > 0) viewSize.height else inputImage.height
-
-                                        recognizer.process(inputImage)
-                                            .addOnSuccessListener { visionText ->
-                                                if (isDisposed.get()) return@addOnSuccessListener
-                                                val mappedBoxes = MathOcrProcessor.mapVisionBlocksToViewNormalized(
-                                                    visionText = visionText,
-                                                    inputWidth = inputImage.width,
-                                                    inputHeight = inputImage.height,
-                                                    rotationDegrees = rotationDeg,
-                                                    viewWidth = viewW,
-                                                    viewHeight = viewH
-                                                ).map { mapped ->
-                                                    DetectedLiveBox(
-                                                        id = mapped.id,
-                                                        text = mapped.text,
-                                                        normalizedBox = NormalizedRect(
-                                                            mapped.left,
-                                                            mapped.top,
-                                                            mapped.right,
-                                                            mapped.bottom
-                                                        )
-                                                    )
-                                                }
-                                                mainHandler.post {
-                                                    if (!isDisposed.get() && !latestIsProcessing) {
-                                                        detectedBoxes = mappedBoxes
-                                                    }
-                                                }
-                                            }
-                                            .addOnCompleteListener {
-                                                try {
-                                                    imageProxy.close()
-                                                } finally {
-                                                    isAnalyzingFrame.set(false)
-                                                }
-                                            }
-                                    } else {
+                                    if (mediaImage == null) {
                                         imageProxy.close()
                                         isAnalyzingFrame.set(false)
+                                        return@setAnalyzer
+                                    }
+
+                                    val rotationDeg = imageProxy.imageInfo.rotationDegrees
+                                    val inputImage = InputImage.fromMediaImage(mediaImage, rotationDeg)
+                                    val viewSize = latestPreviewSize
+                                    val viewW = if (viewSize.width > 0) viewSize.width else inputImage.width
+                                    val viewH = if (viewSize.height > 0) viewSize.height else inputImage.height
+
+                                    fun toLiveBoxes(visionText: Text?): List<com.sigmamath.solver.core.util.OcrLiveNormalizedBox> {
+                                        if (visionText == null) return emptyList()
+                                        return MathOcrProcessor.mapVisionBlocksToViewNormalized(
+                                            visionText = visionText,
+                                            inputWidth = inputImage.width,
+                                            inputHeight = inputImage.height,
+                                            rotationDegrees = rotationDeg,
+                                            viewWidth = viewW,
+                                            viewHeight = viewH
+                                        )
+                                    }
+
+                                    fun publishMergedBoxes(merged: List<com.sigmamath.solver.core.util.OcrLiveNormalizedBox>) {
+                                        if (isDisposed.get()) return
+                                        val uiBoxes = merged.map { m ->
+                                            DetectedLiveBox(
+                                                id = m.id,
+                                                text = m.text,
+                                                normalizedBox = NormalizedRect(m.left, m.top, m.right, m.bottom),
+                                                isHindiScript = m.isHindiScript
+                                            )
+                                        }
+                                        mainHandler.post {
+                                            if (!isDisposed.get() && !latestIsProcessing) {
+                                                detectedBoxes = uiBoxes
+                                            }
+                                        }
+                                    }
+
+                                    val latinClient = if (mode != OcrScriptMode.HINDI_DEVANAGARI) ocrProcessor.getLatinClient() else null
+                                    val devClient = if (mode != OcrScriptMode.ENGLISH_MATH) ocrProcessor.getDevanagariClient() else null
+
+                                    when {
+                                        latinClient != null && devClient != null -> {
+                                            val latinTask = latinClient.process(inputImage)
+                                            val devTask = devClient.process(inputImage)
+                                            Tasks.whenAllComplete(latinTask, devTask)
+                                                .addOnCompleteListener {
+                                                    try {
+                                                        val latinResult = if (latinTask.isSuccessful) latinTask.result else null
+                                                        val devResult = if (devTask.isSuccessful) devTask.result else null
+                                                        val merged = MathOcrProcessor.mergeLiveDualBoxes(
+                                                            latinBoxes = toLiveBoxes(latinResult),
+                                                            devanagariBoxes = toLiveBoxes(devResult)
+                                                        )
+                                                        publishMergedBoxes(merged)
+                                                    } finally {
+                                                        try { imageProxy.close() } finally { isAnalyzingFrame.set(false) }
+                                                    }
+                                                }
+                                        }
+                                        devClient != null -> {
+                                            devClient.process(inputImage)
+                                                .addOnSuccessListener { visionText ->
+                                                    publishMergedBoxes(toLiveBoxes(visionText))
+                                                }
+                                                .addOnCompleteListener {
+                                                    try { imageProxy.close() } finally { isAnalyzingFrame.set(false) }
+                                                }
+                                        }
+                                        latinClient != null -> {
+                                            latinClient.process(inputImage)
+                                                .addOnSuccessListener { visionText ->
+                                                    publishMergedBoxes(toLiveBoxes(visionText))
+                                                }
+                                                .addOnCompleteListener {
+                                                    try { imageProxy.close() } finally { isAnalyzingFrame.set(false) }
+                                                }
+                                        }
+                                        else -> {
+                                            imageProxy.close()
+                                            isAnalyzingFrame.set(false)
+                                        }
                                     }
                                 } catch (e: Exception) {
                                     Log.e("CameraAnalyzer", "Analyzer frame error", e)
@@ -489,10 +675,13 @@ fun CameraScanScreen(
                         .onSizeChanged { previewViewSize = it }
                 )
 
-                // Live Box Validation & Tap-to-Solve Overlay Drawing
+                // Live Box Validation, Exact Reticle Scrim & Tap-to-Solve / Tap-to-Focus Overlay
                 val primaryColor = MaterialTheme.colorScheme.primary
+                val hindiBoxColor = Color(0xFF10B981)
+                val mathBoxColor = Color(0xFF38BDF8)
                 val accentColor = Color(0xFFFFD700)
                 var selectedBoxId by remember { mutableStateOf<String?>(null) }
+                val activeReticleNorm = reticleNormalizedRectFor(scanScope)
 
                 Canvas(
                     modifier = Modifier
@@ -506,14 +695,28 @@ fun CameraScanScreen(
                                     val tapNormY = tapOffset.y / canvasH
 
                                     val tappedBox = detectedBoxes.firstOrNull { box ->
-                                        tapNormX >= box.normalizedBox.left - 0.04f &&
-                                        tapNormX <= box.normalizedBox.right + 0.04f &&
-                                        tapNormY >= box.normalizedBox.top - 0.04f &&
-                                        tapNormY <= box.normalizedBox.bottom + 0.04f
+                                        tapNormX >= box.normalizedBox.left - 0.035f &&
+                                            tapNormX <= box.normalizedBox.right + 0.035f &&
+                                            tapNormY >= box.normalizedBox.top - 0.035f &&
+                                            tapNormY <= box.normalizedBox.bottom + 0.035f
                                     }
                                     if (tappedBox != null) {
                                         selectedBoxId = tappedBox.id
                                         onSolveEquation(tappedBox.text)
+                                    } else {
+                                        // Tap-to-Focus & Metering on PreviewView
+                                        focusTapOffset = tapOffset
+                                        try {
+                                            val pv = previewViewRef
+                                            val cc = cameraControlRef
+                                            if (pv != null && cc != null) {
+                                                val point = pv.meteringPointFactory.createPoint(tapOffset.x, tapOffset.y)
+                                                val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                                    .build()
+                                                cc.startFocusAndMetering(action)
+                                            }
+                                        } catch (_: Exception) {}
                                     }
                                 }
                             }
@@ -522,41 +725,86 @@ fun CameraScanScreen(
                     val canvasW = size.width
                     val canvasH = size.height
 
-                    // 1. Central Viewfinder Reticle
-                    val reticleW = canvasW * 0.86f
-                    val reticleH = canvasH * 0.36f
-                    val reticleLeft = (canvasW - reticleW) / 2f
-                    val reticleTop = (canvasH - reticleH) / 2.3f.coerceAtLeast(0f)
-                    val cornerLen = 28.dp.toPx()
-                    val strokeW = if (scanScope == CameraScanScope.RETICLE_CROP) 3.5.dp.toPx() else 2.dp.toPx()
-                    val reticleColor = if (scanScope == CameraScanScope.RETICLE_CROP) {
-                        primaryColor.copy(alpha = 0.95f)
+                    // 1. Exact Viewfinder Reticle & 4-panel Translucent Scrim (matches cropReticleRegion 1:1)
+                    if (scanScope != CameraScanScope.FULL_FRAME) {
+                        val rLeft = canvasW * activeReticleNorm.left
+                        val rTop = canvasH * activeReticleNorm.top
+                        val rRight = canvasW * activeReticleNorm.right
+                        val rBottom = canvasH * activeReticleNorm.bottom
+                        val rW = rRight - rLeft
+                        val rH = rBottom - rTop
+
+                        val scrimColor = Color.Black.copy(alpha = 0.50f)
+                        drawRect(scrimColor, Offset(0f, 0f), Size(canvasW, rTop))
+                        drawRect(scrimColor, Offset(0f, rBottom), Size(canvasW, (canvasH - rBottom).coerceAtLeast(0f)))
+                        drawRect(scrimColor, Offset(0f, rTop), Size(rLeft, rH))
+                        drawRect(scrimColor, Offset(rRight, rTop), Size((canvasW - rRight).coerceAtLeast(0f), rH))
+
+                        // Subtle crisp inner border
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.28f),
+                            topLeft = Offset(rLeft, rTop),
+                            size = Size(rW, rH),
+                            cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+
+                        // Animated scanning laser beam inside reticle while actively scanning
+                        if (!isProcessingImage) {
+                            val beamY = rTop + (rH * (0.08f + 0.84f * laserProgress))
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color(0xFF38BDF8).copy(alpha = 0.85f),
+                                        Color(0xFFA855F7).copy(alpha = 0.85f),
+                                        Color.Transparent
+                                    ),
+                                    startX = rLeft + 8.dp.toPx(),
+                                    endX = rRight - 8.dp.toPx()
+                                ),
+                                start = Offset(rLeft + 8.dp.toPx(), beamY),
+                                end = Offset(rRight - 8.dp.toPx(), beamY),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        // Bold rounded corner brackets
+                        val cornerLen = 28.dp.toPx()
+                        val strokeW = 3.8.dp.toPx()
+                        val reticleColor = if (scanScope == CameraScanScope.WORD_PROBLEM_CROP) hindiBoxColor else Color(0xFF38BDF8)
+
+                        // Top-Left
+                        drawLine(reticleColor, Offset(rLeft, rTop), Offset(rLeft + cornerLen, rTop), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        drawLine(reticleColor, Offset(rLeft, rTop), Offset(rLeft, rTop + cornerLen), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        // Top-Right
+                        drawLine(reticleColor, Offset(rRight, rTop), Offset(rRight - cornerLen, rTop), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        drawLine(reticleColor, Offset(rRight, rTop), Offset(rRight, rTop + cornerLen), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        // Bottom-Left
+                        drawLine(reticleColor, Offset(rLeft, rBottom), Offset(rLeft + cornerLen, rBottom), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        drawLine(reticleColor, Offset(rLeft, rBottom), Offset(rLeft, rBottom - cornerLen), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        // Bottom-Right
+                        drawLine(reticleColor, Offset(rRight, rBottom), Offset(rRight - cornerLen, rBottom), strokeWidth = strokeW, cap = StrokeCap.Round)
+                        drawLine(reticleColor, Offset(rRight, rBottom), Offset(rRight, rBottom - cornerLen), strokeWidth = strokeW, cap = StrokeCap.Round)
                     } else {
-                        Color.White.copy(alpha = 0.55f)
+                        // Subtle full-frame corner accents
+                        val pad = 16.dp.toPx()
+                        val cornerLen = 22.dp.toPx()
+                        val frameColor = Color.White.copy(alpha = 0.65f)
+                        val strokeW = 2.5.dp.toPx()
+                        drawLine(frameColor, Offset(pad, pad), Offset(pad + cornerLen, pad), strokeWidth = strokeW)
+                        drawLine(frameColor, Offset(pad, pad), Offset(pad, pad + cornerLen), strokeWidth = strokeW)
+                        drawLine(frameColor, Offset(canvasW - pad, pad), Offset(canvasW - pad - cornerLen, pad), strokeWidth = strokeW)
+                        drawLine(frameColor, Offset(canvasW - pad, pad), Offset(canvasW - pad, pad + cornerLen), strokeWidth = strokeW)
                     }
 
-                    // Top-Left Corner
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft, reticleTop), androidx.compose.ui.geometry.Offset(reticleLeft + cornerLen, reticleTop), strokeWidth = strokeW)
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft, reticleTop), androidx.compose.ui.geometry.Offset(reticleLeft, reticleTop + cornerLen), strokeWidth = strokeW)
-
-                    // Top-Right Corner
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft + reticleW, reticleTop), androidx.compose.ui.geometry.Offset(reticleLeft + reticleW - cornerLen, reticleTop), strokeWidth = strokeW)
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft + reticleW, reticleTop), androidx.compose.ui.geometry.Offset(reticleLeft + reticleW, reticleTop + cornerLen), strokeWidth = strokeW)
-
-                    // Bottom-Left Corner
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft, reticleTop + reticleH), androidx.compose.ui.geometry.Offset(reticleLeft + cornerLen, reticleTop + reticleH), strokeWidth = strokeW)
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft, reticleTop + reticleH), androidx.compose.ui.geometry.Offset(reticleLeft, reticleTop + reticleH - cornerLen), strokeWidth = strokeW)
-
-                    // Bottom-Right Corner
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft + reticleW, reticleTop + reticleH), androidx.compose.ui.geometry.Offset(reticleLeft + reticleW - cornerLen, reticleTop + reticleH), strokeWidth = strokeW)
-                    drawLine(reticleColor, androidx.compose.ui.geometry.Offset(reticleLeft + reticleW, reticleTop + reticleH), androidx.compose.ui.geometry.Offset(reticleLeft + reticleW, reticleTop + reticleH - cornerLen), strokeWidth = strokeW)
-
-                    // 2. Detected Live Math Boxes with interactive highlight
+                    // 2. Detected Live Math & Hindi Boxes with color-coded highlights
                     detectedBoxes.forEach { box ->
                         val isValidBox = box.normalizedBox.run {
                             left >= 0f && right <= 1f &&
-                            top >= 0f && bottom <= 1f &&
-                            right > left && bottom > top
+                                top >= 0f && bottom <= 1f &&
+                                right > left && bottom > top
                         }
 
                         if (isValidBox) {
@@ -565,52 +813,69 @@ fun CameraScanScreen(
                             val rectRight = canvasW * box.normalizedBox.right
                             val rectBottom = canvasH * box.normalizedBox.bottom
                             val isSelected = box.id == selectedBoxId
+                            val boxTint = when {
+                                isSelected -> accentColor
+                                box.isHindiScript -> hindiBoxColor
+                                else -> mathBoxColor
+                            }
 
-                            // Semi-transparent highlight fill
-                            drawRect(
-                                color = if (isSelected) accentColor.copy(alpha = 0.25f) else primaryColor.copy(alpha = 0.12f),
-                                topLeft = androidx.compose.ui.geometry.Offset(rectLeft, rectTop),
-                                size = androidx.compose.ui.geometry.Size(
-                                    rectRight - rectLeft,
-                                    rectBottom - rectTop
-                                )
+                            drawRoundRect(
+                                color = boxTint.copy(alpha = if (isSelected) 0.28f else 0.14f),
+                                topLeft = Offset(rectLeft, rectTop),
+                                size = Size(rectRight - rectLeft, rectBottom - rectTop),
+                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                             )
 
-                            // Clean outline border
-                            drawRect(
-                                color = if (isSelected) accentColor else primaryColor,
-                                topLeft = androidx.compose.ui.geometry.Offset(rectLeft, rectTop),
-                                size = androidx.compose.ui.geometry.Size(
-                                    rectRight - rectLeft,
-                                    rectBottom - rectTop
-                                ),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (isSelected) 4.dp.toPx() else 2.5.dp.toPx())
+                            drawRoundRect(
+                                color = boxTint,
+                                topLeft = Offset(rectLeft, rectTop),
+                                size = Size(rectRight - rectLeft, rectBottom - rectTop),
+                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                                style = Stroke(width = if (isSelected) 3.5.dp.toPx() else 2.2.dp.toPx())
                             )
                         }
                     }
+
+                    // 3. Tap-to-Focus visual ring
+                    focusTapOffset?.let { pt ->
+                        drawCircle(
+                            color = accentColor.copy(alpha = 0.9f),
+                            radius = 28.dp.toPx(),
+                            center = pt,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                        drawCircle(
+                            color = accentColor.copy(alpha = 0.2f),
+                            radius = 10.dp.toPx(),
+                            center = pt
+                        )
+                    }
                 }
 
-                // Overlay Controls (Filters + Capture & Gallery Buttons + Detected List)
+                // Overlay Controls (Top Status + Script Mode Switcher + Bottom Frosted Dock)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = 16.dp),
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Top Prompt
-                    Box(
+                    // Top Guided Prompt + Dual-Script Mode Selector
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(top = 12.dp, start = 12.dp, end = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = Color.Black.copy(alpha = 0.65f)
+                            color = Color(0xBF0F172A),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Bolt,
@@ -620,53 +885,167 @@ fun CameraScanScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = processingMessage ?: (if (isHindi) "गणित के समीकरण को फ़्रेम के बीच में रखें" else "Align equation inside frame"),
+                                    text = processingMessage ?: when (scanScope) {
+                                        CameraScanScope.RETICLE_CROP ->
+                                            if (isHindi) "समीकरण को बॉक्स में रखें या किसी बॉक्स पर टैप करें"
+                                            else "Align equation in box or tap any highlighted block"
+                                        CameraScanScope.WORD_PROBLEM_CROP ->
+                                            if (isHindi) "हिंदी/अंग्रेज़ी इबारती सवाल को बड़े बॉक्स में रखें"
+                                            else "Frame Hindi or English word problem inside box"
+                                        CameraScanScope.FULL_FRAME ->
+                                            if (isHindi) "पूरे पेज के सवाल स्कैन करने के लिए शटर दबाएँ"
+                                            else "Tap shutter to scan entire visible page"
+                                    },
                                     color = Color.White,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+
+                        // Live OCR Script Selector (Auto Dual Hindi+En | Hindi | Math/En)
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = Color(0xB80F172A),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OcrScriptMode.entries.forEach { mode ->
+                                    val selected = scriptMode == mode
+                                    val label = when (mode) {
+                                        OcrScriptMode.AUTO_DUAL -> if (isHindi) "ऑटो (हिं+En)" else "Auto (हिं+En)"
+                                        OcrScriptMode.HINDI_DEVANAGARI -> if (isHindi) "हिंदी OCR" else "Hindi"
+                                        OcrScriptMode.ENGLISH_MATH -> if (isHindi) "गणित/En" else "Math/En"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = if (selected) {
+                                            if (mode == OcrScriptMode.HINDI_DEVANAGARI) Color(0xFF10B981)
+                                            else MaterialTheme.colorScheme.primary
+                                        } else Color.Transparent,
+                                        modifier = Modifier
+                                            .clickable { scriptMode = mode }
+                                            .testTag("camera_script_${mode.name.lowercase()}")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            if (mode == OcrScriptMode.AUTO_DUAL) {
+                                                Icon(
+                                                    Icons.Default.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                            } else if (mode == OcrScriptMode.HINDI_DEVANAGARI) {
+                                                Icon(
+                                                    Icons.Default.Translate,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                            }
+                                            Text(
+                                                text = label,
+                                                color = if (selected) Color.White else Color.White.copy(alpha = 0.78f),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Bottom Panel
+                    // Bottom Frosted Dock (Live Tap Chips + Filters + Shutter Controls)
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Detected Math Blocks Selector Sheet
-                        if (detectedBoxes.isNotEmpty()) {
+                        // Detected Live Math / Hindi Blocks Selector Strip
+                        AnimatedVisibility(
+                            visible = detectedBoxes.isNotEmpty() && !isProcessingImage,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = Color.Black.copy(alpha = 0.8f),
+                                color = Color(0xD90F172A),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = if (isHindi) "पहचाने गए सवाल (${detectedBoxes.size})" else "Detected Math Problems (${detectedBoxes.size})",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = if (isHindi) "टैप कर हल करें (${detectedBoxes.size})" else "Tap to Solve (${detectedBoxes.size})",
+                                            color = Color(0xFF38BDF8),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                        val hasHindiDetected = detectedBoxes.any { it.isHindiScript }
+                                        if (hasHindiDetected) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color(0xFF10B981).copy(alpha = 0.22f)
+                                            ) {
+                                                Text(
+                                                    text = if (isHindi) "हिंदी पहचानी गई ✓" else "Hindi Detected ✓",
+                                                    color = Color(0xFF34D399),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     LazyRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        items(detectedBoxes.take(5)) { box ->
-                                            SuggestionChip(
-                                                onClick = { onSolveEquation(box.text) },
-                                                label = {
+                                        items(detectedBoxes.take(6)) { box ->
+                                            val chipAccent = if (box.isHindiScript) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = chipAccent.copy(alpha = 0.22f),
+                                                border = BorderStroke(1.dp, chipAccent.copy(alpha = 0.65f)),
+                                                modifier = Modifier.clickable { onSolveEquation(box.text) }
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                                ) {
                                                     Text(
-                                                        text = box.text.take(20),
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        maxLines = 1
+                                                        text = if (box.isHindiScript) "हिं" else "Σ",
+                                                        color = chipAccent,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.ExtraBold
                                                     )
-                                                },
-                                                colors = SuggestionChipDefaults.suggestionChipColors(
-                                                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                                                )
-                                            )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = box.text.take(28),
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -675,21 +1054,25 @@ fun CameraScanScreen(
 
                         // Filter Selection Row
                         LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                         ) {
-                            items(ScanFilterOption.values()) { filter ->
+                            items(ScanFilterOption.entries) { filter ->
                                 val isSelected = filter == selectedFilter
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.6f),
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color(0xB80F172A),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color.White.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.16f)
+                                    ),
                                     modifier = Modifier.clickable {
                                         selectedFilter = filter
                                     }
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
                                         if (isSelected) {
                                             Icon(
@@ -716,7 +1099,7 @@ fun CameraScanScreen(
                                         Text(
                                             text = filterName,
                                             color = Color.White,
-                                            fontSize = 12.sp,
+                                            fontSize = 11.5.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                         )
                                     }
@@ -724,181 +1107,210 @@ fun CameraScanScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                        // Capture Controls Row (Gallery Button + Unified Primary Shutter + Scan Scope Toggle)
-                        Row(
+                        // Capture Controls Dock (Gallery + Unified Primary Shutter + Smart 3-Way Scope Toggle)
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = Color(0xCC0F172A),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 18.dp)
                         ) {
-                            // Gallery Photo Picker Button
-                            IconButton(
-                                onClick = {
-                                    if (isProcessingImage) return@IconButton
-                                    galleryLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                enabled = !isProcessingImage,
+                            Row(
                                 modifier = Modifier
-                                    .size(52.dp)
-                                    .background(Color.White.copy(alpha = if (isProcessingImage) 0.1f else 0.2f), CircleShape)
-                                    .testTag("camera_gallery_btn")
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.PhotoLibrary,
-                                    contentDescription = if (isHindi) "गैलरी से चुनें" else "Pick from Gallery",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-
-                            // Unified Primary OCR Shutter Button
-                            FloatingActionButton(
-                                onClick = {
-                                    if (isProcessingImage) return@FloatingActionButton
-                                    val captureUseCase = imageCaptureUseCase ?: return@FloatingActionButton
-                                    scanState = CameraScanState.Processing(
-                                        if (isHindi) "OCR विश्लेषण हो रहा है..." else "Scanning math..."
+                                // Gallery Photo Picker Button
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    IconButton(
+                                        onClick = {
+                                            if (isProcessingImage) return@IconButton
+                                            galleryLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        enabled = !isProcessingImage,
+                                        modifier = Modifier
+                                            .size(50.dp)
+                                            .background(Color.White.copy(alpha = if (isProcessingImage) 0.08f else 0.16f), CircleShape)
+                                            .testTag("camera_gallery_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PhotoLibrary,
+                                            contentDescription = if (isHindi) "गैलरी से चुनें" else "Pick from Gallery",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = if (isHindi) "गैलरी" else "Gallery",
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium
                                     )
-                                    val activeFilter = latestSelectedFilter
-                                    val activeScope = latestScanScope
+                                }
 
-                                    captureUseCase.takePicture(
-                                        cameraExecutor,
-                                        object : ImageCapture.OnImageCapturedCallback() {
-                                            override fun onCaptureSuccess(imageProxy: ImageProxy) {
-                                                val rawBitmap = imageProxyToBitmap(imageProxy)
-                                                if (rawBitmap != null) {
-                                                    var croppedBitmap: Bitmap? = null
-                                                    try {
-                                                        val targetBitmap = if (activeScope == CameraScanScope.RETICLE_CROP) {
-                                                            cropReticleRegion(rawBitmap).also { croppedBitmap = it }
+                                // Unified Primary OCR Shutter Button with outer ring
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(78.dp)
+                                        .border(2.5.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                                ) {
+                                    FloatingActionButton(
+                                        onClick = {
+                                            if (isProcessingImage) return@FloatingActionButton
+                                            val captureUseCase = imageCaptureUseCase ?: return@FloatingActionButton
+                                            scanState = CameraScanState.Processing(
+                                                if (isHindi) "OCR विश्लेषण हो रहा है..." else "Scanning math..."
+                                            )
+                                            val activeFilter = latestSelectedFilter
+                                            val activeScope = latestScanScope
+                                            val activeScript = latestScriptMode
+                                            val capturedViewSize = latestPreviewSize
+                                            val reticleNorm = reticleNormalizedRectFor(activeScope)
+
+                                            captureUseCase.takePicture(
+                                                cameraExecutor,
+                                                object : ImageCapture.OnImageCapturedCallback() {
+                                                    override fun onCaptureSuccess(imageProxy: ImageProxy) {
+                                                        val rawBitmap = imageProxyToBitmap(imageProxy)
+                                                        if (rawBitmap != null) {
+                                                            var croppedBitmap: Bitmap? = null
+                                                            try {
+                                                                val targetBitmap = if (activeScope != CameraScanScope.FULL_FRAME) {
+                                                                    cropReticleRegion(
+                                                                        bitmap = rawBitmap,
+                                                                        viewSize = capturedViewSize,
+                                                                        reticleNorm = reticleNorm
+                                                                    ).also { croppedBitmap = it }
+                                                                } else {
+                                                                    rawBitmap
+                                                                }
+                                                                val cleanText = runFilteredOfflineOcr(
+                                                                    bitmap = targetBitmap,
+                                                                    filter = activeFilter,
+                                                                    ocrProcessor = ocrProcessor,
+                                                                    preferDevanagari = activeScript != OcrScriptMode.ENGLISH_MATH,
+                                                                    forceHighContrastFallback = true
+                                                                )
+                                                                mainHandler.post {
+                                                                    if (isDisposed.get()) return@post
+                                                                    scanState = CameraScanState.LiveScanning
+                                                                    if (cleanText.isNotBlank()) {
+                                                                        onSolveEquation(cleanText)
+                                                                    } else {
+                                                                        Toast.makeText(
+                                                                            context,
+                                                                            if (isHindi) "समीकरण पढ़ा नहीं जा सका। कृपया बेहतर रोशनी में फ़ोटो लें।"
+                                                                            else "Could not read equation clearly. Please retry in better light.",
+                                                                            Toast.LENGTH_LONG
+                                                                        ).show()
+                                                                    }
+                                                                }
+                                                            } finally {
+                                                                try {
+                                                                    if (croppedBitmap != null && croppedBitmap !== rawBitmap && !croppedBitmap!!.isRecycled) {
+                                                                        croppedBitmap!!.recycle()
+                                                                    }
+                                                                    if (!rawBitmap.isRecycled) rawBitmap.recycle()
+                                                                } catch (_: Exception) {}
+                                                            }
                                                         } else {
-                                                            rawBitmap
+                                                            mainHandler.post {
+                                                                if (isDisposed.get()) return@post
+                                                                scanState = CameraScanState.LiveScanning
+                                                            }
                                                         }
-                                                        val cleanText = runFilteredOfflineOcr(
-                                                            bitmap = targetBitmap,
-                                                            filter = activeFilter,
-                                                            ocrProcessor = ocrProcessor,
-                                                            forceHighContrastFallback = true
-                                                        )
+                                                    }
+
+                                                    override fun onError(exception: ImageCaptureException) {
                                                         mainHandler.post {
                                                             if (isDisposed.get()) return@post
                                                             scanState = CameraScanState.LiveScanning
-                                                            if (cleanText.isNotBlank()) {
-                                                                onSolveEquation(cleanText)
-                                                            } else {
-                                                                Toast.makeText(
-                                                                    context,
-                                                                    if (isHindi) "समीकरण पढ़ा नहीं जा सका। कृपया बेहतर रोशनी में फ़ोटो लें।" else "Could not read equation clearly. Please retry in better light.",
-                                                                    Toast.LENGTH_LONG
-                                                                ).show()
-                                                            }
+                                                            Log.e("CameraScan", "Capture failed: ${exception.message}", exception)
                                                         }
-                                                    } finally {
-                                                        try {
-                                                            if (croppedBitmap != null && croppedBitmap !== rawBitmap && !croppedBitmap!!.isRecycled) {
-                                                                croppedBitmap!!.recycle()
-                                                            }
-                                                            if (!rawBitmap.isRecycled) rawBitmap.recycle()
-                                                        } catch (_: Exception) {}
-                                                    }
-                                                } else {
-                                                    mainHandler.post {
-                                                        if (isDisposed.get()) return@post
-                                                        scanState = CameraScanState.LiveScanning
                                                     }
                                                 }
-                                            }
-
-                                            override fun onError(exception: ImageCaptureException) {
-                                                mainHandler.post {
-                                                    if (isDisposed.get()) return@post
-                                                    scanState = CameraScanState.LiveScanning
-                                                    Log.e("CameraScan", "Capture failed: ${exception.message}", exception)
-                                                }
-                                            }
-                                        }
-                                    )
-                                },
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .testTag("camera_shutter_btn")
-                            ) {
-                                if (isProcessingImage) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(30.dp),
-                                        color = Color.Black,
-                                        strokeWidth = 3.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Camera,
-                                        contentDescription = if (isHindi) "समीकरण स्कैन करें" else "Capture Math",
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                }
-                            }
-
-                            // Scan Scope Toggle (Reticle Box Crop vs Full Page)
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        scanScope = if (scanScope == CameraScanScope.RETICLE_CROP) {
-                                            CameraScanScope.FULL_FRAME
-                                        } else {
-                                            CameraScanScope.RETICLE_CROP
-                                        }
-                                    },
-                                    enabled = !isProcessingImage,
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .background(
-                                            if (scanScope == CameraScanScope.RETICLE_CROP) {
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-                                            } else {
-                                                Color.White.copy(alpha = 0.2f)
-                                            },
-                                            CircleShape
-                                        )
-                                        .testTag("camera_scope_toggle_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = if (scanScope == CameraScanScope.RETICLE_CROP) {
-                                            Icons.Default.CropFree
-                                        } else {
-                                            Icons.Default.Fullscreen
+                                            )
                                         },
-                                        contentDescription = if (isHindi) "स्कैन क्षेत्र बदलें" else "Toggle Scan Area",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
+                                        containerColor = Color.White,
+                                        contentColor = Color(0xFF0F172A),
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .size(66.dp)
+                                            .testTag("camera_shutter_btn")
+                                    ) {
+                                        if (isProcessingImage) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(28.dp),
+                                                color = Color(0xFF0F172A),
+                                                strokeWidth = 3.dp
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.Camera,
+                                                contentDescription = if (isHindi) "समीकरण स्कैन करें" else "Capture Math",
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 3-Way Scan Scope Toggle (Equation Box -> Word Problem Box -> Full Page)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    IconButton(
+                                        onClick = {
+                                            scanScope = when (scanScope) {
+                                                CameraScanScope.RETICLE_CROP -> CameraScanScope.WORD_PROBLEM_CROP
+                                                CameraScanScope.WORD_PROBLEM_CROP -> CameraScanScope.FULL_FRAME
+                                                CameraScanScope.FULL_FRAME -> CameraScanScope.RETICLE_CROP
+                                            }
+                                        },
+                                        enabled = !isProcessingImage,
+                                        modifier = Modifier
+                                            .size(50.dp)
+                                            .background(
+                                                when (scanScope) {
+                                                    CameraScanScope.RETICLE_CROP -> MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                                                    CameraScanScope.WORD_PROBLEM_CROP -> Color(0xFF10B981).copy(alpha = 0.9f)
+                                                    CameraScanScope.FULL_FRAME -> Color.White.copy(alpha = 0.16f)
+                                                },
+                                                CircleShape
+                                            )
+                                            .testTag("camera_scope_toggle_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = when (scanScope) {
+                                                CameraScanScope.RETICLE_CROP -> Icons.Default.CropFree
+                                                CameraScanScope.WORD_PROBLEM_CROP -> Icons.Default.ViewHeadline
+                                                CameraScanScope.FULL_FRAME -> Icons.Default.Fullscreen
+                                            },
+                                            contentDescription = if (isHindi) "स्कैन क्षेत्र बदलें" else "Toggle Scan Area",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = when (scanScope) {
+                                            CameraScanScope.RETICLE_CROP -> if (isHindi) "समीकरण" else "Equation"
+                                            CameraScanScope.WORD_PROBLEM_CROP -> if (isHindi) "बड़ा बॉक्स" else "Paragraph"
+                                            CameraScanScope.FULL_FRAME -> if (isHindi) "पूरा पेज" else "Full Page"
+                                        },
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = when {
-                                        scanScope == CameraScanScope.RETICLE_CROP && isHindi -> "केवल बॉक्स"
-                                        scanScope == CameraScanScope.RETICLE_CROP -> "Box Crop"
-                                        isHindi -> "पूरा पेज"
-                                        else -> "Full Page"
-                                    },
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(10.dp))
                     }
                 }
             }
@@ -916,7 +1328,7 @@ private fun imageProxyToBitmap(imageProxy: ImageProxy): Bitmap? {
         val bytes = ByteArray(buffer.remaining())
         buffer.get(bytes)
 
-        val rawBitmap = com.sigmamath.solver.core.util.ImageOptimizationUtil.decodeSampledBitmapFromByteArray(
+        val rawBitmap = ImageOptimizationUtil.decodeSampledBitmapFromByteArray(
             bytes = bytes,
             reqWidth = 1080,
             reqHeight = 1920
@@ -953,9 +1365,8 @@ private fun applyScanFilter(bitmap: Bitmap, filter: ScanFilterOption): Bitmap {
                 val canvas = Canvas(bwBitmap)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 val cm = ColorMatrix().apply {
-                    setSaturation(0f) // Convert to Grayscale
+                    setSaturation(0f)
                 }
-                // High contrast document threshold matrix
                 val contrast = 1.5f
                 val translate = ((-0.5f * contrast + 0.5f) * 255f) + 20f
                 val contrastMatrix = ColorMatrix(
@@ -970,23 +1381,39 @@ private fun applyScanFilter(bitmap: Bitmap, filter: ScanFilterOption): Bitmap {
                 paint.colorFilter = ColorMatrixColorFilter(cm)
                 canvas.drawBitmap(bitmap, 0f, 0f, paint)
                 bwBitmap
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 bitmap
             }
         }
         ScanFilterOption.AUTO -> {
-            com.sigmamath.solver.core.util.ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
+            ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
         }
     }
 }
 
-private fun cropReticleRegion(bitmap: Bitmap): Bitmap {
+/**
+ * Crops the upright camera bitmap using the exact inverse projection of
+ * [PreviewView.ScaleType.FILL_CENTER], guaranteeing WYSIWYG alignment between
+ * the viewfinder reticle and cropped pixels on every screen aspect ratio.
+ */
+private fun cropReticleRegion(
+    bitmap: Bitmap,
+    viewSize: IntSize,
+    reticleNorm: NormalizedRect
+): Bitmap {
     return try {
-        val left = (bitmap.width * 0.06f).toInt().coerceIn(0, (bitmap.width - 1).coerceAtLeast(0))
-        val top = (bitmap.height * 0.24f).toInt().coerceIn(0, (bitmap.height - 1).coerceAtLeast(0))
-        val width = (bitmap.width * 0.88f).toInt().coerceIn(1, (bitmap.width - left).coerceAtLeast(1))
-        val height = (bitmap.height * 0.40f).toInt().coerceIn(1, (bitmap.height - top).coerceAtLeast(1))
-        Bitmap.createBitmap(bitmap, left, top, width, height)
+        val bounds = MathOcrProcessor.mapViewNormalizedRectToBitmapCrop(
+            bitmapWidth = bitmap.width,
+            bitmapHeight = bitmap.height,
+            viewWidth = viewSize.width,
+            viewHeight = viewSize.height,
+            viewRectLeft = reticleNorm.left,
+            viewRectTop = reticleNorm.top,
+            viewRectRight = reticleNorm.right,
+            viewRectBottom = reticleNorm.bottom,
+            safetyMarginFraction = 0.025f
+        )
+        Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width, bounds.height)
     } catch (_: Exception) {
         bitmap
     }
@@ -996,6 +1423,7 @@ private fun runFilteredOfflineOcr(
     bitmap: Bitmap,
     filter: ScanFilterOption,
     ocrProcessor: MathOcrProcessor,
+    preferDevanagari: Boolean,
     forceHighContrastFallback: Boolean
 ): String {
     var filtered: Bitmap? = null
@@ -1004,7 +1432,7 @@ private fun runFilteredOfflineOcr(
         ocrProcessor.recognizeBitmap(
             bitmap = filtered,
             forceHighContrastFallback = forceHighContrastFallback,
-            preferDevanagariIfPresent = true
+            preferDevanagariIfPresent = preferDevanagari
         )
     } finally {
         try {

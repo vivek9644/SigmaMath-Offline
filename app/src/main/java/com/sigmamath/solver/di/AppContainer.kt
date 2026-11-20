@@ -3,6 +3,7 @@ package com.sigmamath.solver.di
 import android.content.Context
 import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.data.local.AppDatabase
+import com.sigmamath.solver.data.local.FormulaDao
 import com.sigmamath.solver.data.local.PreferencesManager
 import com.sigmamath.solver.data.local.ProblemDao
 import com.sigmamath.solver.data.repository.FormulaRepository
@@ -18,6 +19,7 @@ interface AppContainer {
     val preferencesManager: PreferencesManager
     val database: AppDatabase
     val problemDao: ProblemDao
+    val formulaDao: FormulaDao
     val mathRepository: MathRepository
     val formulaRepository: FormulaRepository
 
@@ -49,8 +51,12 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         database.problemDao()
     }
 
+    override val formulaDao: FormulaDao by lazy {
+        database.formulaDao()
+    }
+
     override val mathRepository: MathRepository by lazy {
-        MathRepository(problemDao).also {
+        MathRepository(problemDao, formulaDao).also {
             Logger.d("MathRepository initialized in DI Container (100% Offline)", TAG)
         }
     }

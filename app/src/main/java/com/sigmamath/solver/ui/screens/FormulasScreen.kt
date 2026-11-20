@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -24,13 +25,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.R
@@ -47,26 +47,41 @@ fun FormulasScreen(
     onUseFormula: () -> Unit,
     onBack: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val language by viewModel.language.collectAsState()
     val isHindi = language == "hi"
 
+    val allFormulas by viewModel.allFormulas.collectAsState()
+    val bookmarkedIds by viewModel.bookmarkedFormulaIds.collectAsState()
+    val customCount = remember(allFormulas) { allFormulas.count { it.isCustom } }
+
     var selectedCategory by remember { mutableStateOf("All") }
     var searchQuery by remember { mutableStateOf("") }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var pendingDeleteFormula by remember { mutableStateOf<MathFormula?>(null) }
 
-    val categories = if (isHindi) {
-        listOf("All" to "सभी", "Algebra" to "बीजगणित", "Calculus" to "कलन", "Trigonometry" to "त्रिकोणमिति", "Geometry" to "ज्यामिति", "Matrices" to "आव्यूह")
-    } else {
-        listOf("All" to "All", "Algebra" to "Algebra", "Calculus" to "Calculus", "Trigonometry" to "Trigonometry", "Geometry" to "Geometry", "Matrices" to "Matrices")
+    val categoryOptions = remember(isHindi) {
+        FormulaRepository.categories.map { catKey ->
+            catKey to FormulaRepository.localizedCategory(catKey, isHindi)
+        }
     }
 
-    val filteredFormulas = remember(selectedCategory, searchQuery, language) {
-        FormulaRepository.formulas.filter { f ->
-            val matchesCategory = selectedCategory == "All" || f.category.equals(selectedCategory, ignoreCase = true)
+    val filteredFormulas = remember(allFormulas, bookmarkedIds, selectedCategory, searchQuery, isHindi) {
+        allFormulas.filter { f ->
+            val matchesCategory = when (selectedCategory) {
+                "All" -> true
+                "Bookmarked" -> bookmarkedIds.contains(f.id)
+                "Custom" -> f.isCustom
+                else -> f.category.equals(selectedCategory, ignoreCase = true)
+            }
             val matchesQuery = searchQuery.isBlank() ||
                     f.title.contains(searchQuery, ignoreCase = true) ||
                     f.titleHi.contains(searchQuery, ignoreCase = true) ||
                     f.formula.contains(searchQuery, ignoreCase = true) ||
-                    f.category.contains(searchQuery, ignoreCase = true)
+                    f.description.contains(searchQuery, ignoreCase = true) ||
+                    f.descriptionHi.contains(searchQuery, ignoreCase = true) ||
+                    f.category.contains(searchQuery, ignoreCase = true) ||
+                    FormulaRepository.localizedCategory(f.category, isHindi).contains(searchQuery, ignoreCase = true)
             matchesCategory && matchesQuery
         }
     }
@@ -86,7 +101,7 @@ fun FormulasScreen(
                 .align(Alignment.TopCenter)
                 .padding(horizontal = horizontalPadding)
         ) {
-            // App Top Bar (Consistent logo and title adjustment matching SettingsScreen)
+            // App Top Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -94,7 +109,10 @@ fun FormulasScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     if (onBack != null) {
                         IconButton(
                             onClick = onBack,
@@ -102,7 +120,7 @@ fun FormulasScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = if (isHindi) "वापस" else "Back",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
@@ -124,46 +142,72 @@ fun FormulasScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = if (isHindi) "सिग्मा मैथ्स" else "SigmaMath",
+                            text = if (isHindi) "गणित सूत्र कोश" else "Math Formula Hub",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1
                         )
                         Text(
-                            text = if (isHindi) "गणित सूत्र संदर्भ" else "Math Formulas & Reference",
+                            text = if (isHindi)
+                                "${allFormulas.size} सूत्र • ${bookmarkedIds.size} बुकमार्क"
+                            else
+                                "${allFormulas.size} formulas • ${bookmarkedIds.size} saved",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                        .clickable {
-                            viewModel.setLanguage(if (isHindi) "en" else "hi")
-                        }
-                        .testTag("language_toggle_formulas")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    FilledTonalIconButton(
+                        onClick = { showAddDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("add_custom_formula_btn"),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     ) {
                         Icon(
-                            Icons.Default.Translate,
-                            contentDescription = "Language",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
+                            imageVector = Icons.Default.Add,
+                            contentDescription = if (isHindi) "कस्टम सूत्र जोड़ें" else "Add Custom Formula"
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isHindi) "हिंदी" else "English",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                            .clickable {
+                                viewModel.setLanguage(if (isHindi) "en" else "hi")
+                            }
+                            .testTag("language_toggle_formulas")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Translate,
+                                contentDescription = if (isHindi) "भाषा बदलें" else "Switch Language",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isHindi) "हिंदी" else "EN",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -174,18 +218,28 @@ fun FormulasScreen(
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        if (isHindi) "सूत्र खोजें..." else "Search formulas...",
+                        if (isHindi) "सूत्र, अध्याय या नाम खोजें (जैसे त्रिकोणमिति, sin, क्षेत्रफल)..."
+                        else "Search formulas, topics, or symbols...",
                         fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 },
                 leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = if (isHindi) "खोजें" else "Search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 },
                 trailingIcon = {
                     if (searchQuery.isNotBlank()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = if (isHindi) "खोज साफ़ करें" else "Clear search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 },
@@ -205,7 +259,7 @@ fun FormulasScreen(
                     .testTag("formula_search_input")
             )
 
-            // Category Filter Row
+            // Category Filter Row (13 categories: All, Bookmarked, Custom + 10 Math Domains)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -213,17 +267,48 @@ fun FormulasScreen(
                     .padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                categories.forEach { (catKey, catLabel) ->
+                categoryOptions.forEach { (catKey, catLabel) ->
                     val isSelected = selectedCategory == catKey
+                    val badgeSuffix = when (catKey) {
+                        "Bookmarked" -> if (bookmarkedIds.isNotEmpty()) " (${bookmarkedIds.size})" else ""
+                        "Custom" -> if (customCount > 0) " ($customCount)" else ""
+                        else -> ""
+                    }
                     FilterChip(
                         selected = isSelected,
                         onClick = { selectedCategory = catKey },
-                        label = { Text(catLabel, fontSize = 12.sp) },
+                        leadingIcon = when (catKey) {
+                            "Bookmarked" -> {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Bookmark,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            "Custom" -> {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.EditNote,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            else -> null
+                        },
+                        label = { Text("$catLabel$badgeSuffix", fontSize = 12.sp) },
                         shape = RoundedCornerShape(20.dp),
-                        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = if (isSelected) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                        } else {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                             selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
                             containerColor = MaterialTheme.colorScheme.surface,
                             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
@@ -232,27 +317,162 @@ fun FormulasScreen(
                 }
             }
 
-            // Formulas List
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 8.dp)
-            ) {
-                items(filteredFormulas, key = { it.id }) { formula ->
-                    FormulaCard(
-                        formula = formula,
-                        isHindi = isHindi,
-                        onUseInSolver = {
-                            viewModel.setEquation(formula.example)
-                            viewModel.solve()
-                            onUseFormula()
+            // Formulas List or Contextual Empty State
+            if (filteredFormulas.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = when (selectedCategory) {
+                                "Bookmarked" -> Icons.Default.BookmarkBorder
+                                "Custom" -> Icons.Default.NoteAdd
+                                else -> Icons.Default.SearchOff
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = when (selectedCategory) {
+                                "Bookmarked" -> if (isHindi) "अभी कोई सूत्र बुकमार्क नहीं है" else "No bookmarked formulas yet"
+                                "Custom" -> if (isHindi) "अभी कोई कस्टम सूत्र नहीं जोड़ा गया" else "No custom formulas added yet"
+                                else -> if (isHindi) "कोई मिलता-जुलता सूत्र नहीं मिला" else "No matching formulas found"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = when (selectedCategory) {
+                                "Bookmarked" -> if (isHindi)
+                                    "किसी भी सूत्र कार्ड पर बुकमार्क आइकन दबाकर उसे त्वरित रिवीजन के लिए सहेजें।"
+                                else
+                                    "Tap the bookmark icon on any formula card to pin it for quick revision."
+                                "Custom" -> if (isHindi)
+                                    "अपने परीक्षा नोट्स या शॉर्टकट सूत्र जोड़ें और उन्हें कभी भी खोजें।"
+                                else
+                                    "Create your own exam shortcuts and study formulas — stored offline permanently."
+                                else -> if (isHindi)
+                                    "खोज शब्द बदलें या अपना नया कस्टम सूत्र जोड़ें।"
+                                else
+                                    "Try another search term or add your own custom formula."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        if (selectedCategory == "Custom" || searchQuery.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(
+                                onClick = { showAddDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("empty_add_custom_formula_btn")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isHindi) "नया कस्टम सूत्र जोड़ें" else "Add Custom Formula")
+                            }
                         }
-                    )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(filteredFormulas, key = { it.id }) { formula ->
+                        FormulaCard(
+                            formula = formula,
+                            isHindi = isHindi,
+                            isBookmarked = bookmarkedIds.contains(formula.id),
+                            onToggleBookmark = {
+                                viewModel.toggleFormulaBookmark(formula.id)
+                            },
+                            onDeleteCustom = if (formula.isCustom) {
+                                { pendingDeleteFormula = formula }
+                            } else null,
+                            onUseInSolver = {
+                                val targetExpr = formula.example.ifBlank { formula.formula }
+                                viewModel.setEquation(targetExpr)
+                                viewModel.solve()
+                                onUseFormula()
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (showAddDialog) {
+        AddCustomFormulaDialog(
+            isHindi = isHindi,
+            onDismiss = { showAddDialog = false },
+            onSave = { title, category, expr, description, example ->
+                viewModel.addCustomFormula(
+                    title = title,
+                    titleHi = title,
+                    category = category,
+                    formula = expr,
+                    description = description,
+                    example = example
+                )
+                showAddDialog = false
+                Toast.makeText(
+                    context,
+                    if (isHindi) "नया कस्टम सूत्र सहेजा गया!" else "Custom formula saved!",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+    }
+
+    pendingDeleteFormula?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteFormula = null },
+            title = {
+                Text(if (isHindi) "कस्टम सूत्र हटाएँ?" else "Delete Custom Formula?")
+            },
+            text = {
+                Text(
+                    if (isHindi)
+                        "क्या आप \"${target.titleHi}\" को स्थायी रूप से हटाना चाहते हैं?"
+                    else
+                        "Are you sure you want to permanently delete \"${target.title}\"?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteCustomFormula(target.id)
+                        pendingDeleteFormula = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isHindi) "हटाएँ" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteFormula = null }) {
+                    Text(if (isHindi) "रद्द करें" else "Cancel")
+                }
+            }
+        )
     }
 }
 
@@ -260,6 +480,9 @@ fun FormulasScreen(
 fun FormulaCard(
     formula: MathFormula,
     isHindi: Boolean,
+    isBookmarked: Boolean = false,
+    onToggleBookmark: () -> Unit = {},
+    onDeleteCustom: (() -> Unit)? = null,
     onUseInSolver: () -> Unit
 ) {
     val context = LocalContext.current
@@ -270,7 +493,12 @@ fun FormulaCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .border(
+                width = if (isBookmarked) 1.5.dp else 1.dp,
+                color = if (isBookmarked) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(18.dp)
+            )
             .clickable { expanded = !expanded }
             .testTag("formula_card_${formula.id}")
     ) {
@@ -280,45 +508,101 @@ fun FormulaCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(6.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val catText = if (isHindi) {
-                        when (formula.category) {
-                            "Algebra" -> "बीजगणित"
-                            "Calculus" -> "कलन"
-                            "Trigonometry" -> "त्रिकोणमिति"
-                            "Geometry" -> "ज्यामिति"
-                            "Matrices" -> "आव्यूह"
-                            else -> formula.category
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = FormulaRepository.localizedCategory(formula.category, isHindi),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (formula.isCustom) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = if (isHindi) "कस्टम" else "Custom",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
                         }
-                    } else formula.category
-                    Text(
-                        text = catText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
+                        onClick = onToggleBookmark,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("bookmark_formula_${formula.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = if (isBookmarked) {
+                                if (isHindi) "बुकमार्क हटाएँ" else "Remove bookmark"
+                            } else {
+                                if (isHindi) "बुकमार्क करें" else "Bookmark formula"
+                            },
+                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Formula", "${formula.title}: ${formula.formula}"))
-                            Toast.makeText(context, if (isHindi) "सूत्र कॉपी किया गया!" else "Formula copied!", Toast.LENGTH_SHORT).show()
+                            clipboard.setPrimaryClip(
+                                ClipData.newPlainText(
+                                    "Formula",
+                                    "${if (isHindi) formula.titleHi else formula.title}: ${formula.formula}"
+                                )
+                            )
+                            Toast.makeText(
+                                context,
+                                if (isHindi) "सूत्र कॉपी किया गया!" else "Formula copied!",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         },
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("copy_formula_${formula.id}")
                     ) {
                         Icon(
                             Icons.Default.ContentCopy,
-                            contentDescription = "Copy",
+                            contentDescription = if (isHindi) "कॉपी करें" else "Copy",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+
+                    if (onDeleteCustom != null) {
+                        IconButton(
+                            onClick = onDeleteCustom,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("delete_custom_formula_${formula.id}")
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = if (isHindi) "सूत्र हटाएँ" else "Delete formula",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (expanded) "Collapse" else "Expand",
@@ -328,7 +612,7 @@ fun FormulaCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = if (isHindi) formula.titleHi else formula.title,
@@ -359,14 +643,16 @@ fun FormulaCard(
 
             AnimatedVisibility(visible = expanded) {
                 Column {
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = if (isHindi) formula.descriptionHi else formula.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 18.sp
-                    )
+                    val desc = if (isHindi) formula.descriptionHi else formula.description
+                    if (desc.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 18.sp
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
@@ -374,7 +660,11 @@ fun FormulaCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
                             Text(
                                 text = if (isHindi) "उदाहरण प्रश्न:" else "Example Problem:",
                                 style = MaterialTheme.typography.labelSmall,
@@ -382,7 +672,7 @@ fun FormulaCard(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             PrettyMathText(
-                                expression = formula.example,
+                                expression = formula.example.ifBlank { formula.formula },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textColor = MaterialTheme.colorScheme.onSurface
@@ -396,16 +686,177 @@ fun FormulaCard(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.height(36.dp).testTag("use_formula_${formula.id}")
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("use_formula_${formula.id}")
                         ) {
-                            Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isHindi) "हल करके देखें" else "Try Example", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (isHindi) "हल करके देखें" else "Try Example",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AddCustomFormulaDialog(
+    isHindi: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (title: String, category: String, formula: String, description: String, example: String) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(FormulaRepository.editableCategories.first()) }
+    var formulaExpr by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var example by remember { mutableStateOf("") }
+
+    val canSave = title.isNotBlank() && formulaExpr.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.AddCircleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isHindi) "नया कस्टम सूत्र जोड़ें" else "Add Custom Formula",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(if (isHindi) "सूत्र का नाम *" else "Formula Title *") },
+                    placeholder = {
+                        Text(if (isHindi) "उदा. वेग का सूत्र / त्रिभुज क्षेत्रफल" else "e.g., Kinematic Equation")
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_formula_title_input")
+                )
+
+                Text(
+                    text = if (isHindi) "श्रेणी चुनें:" else "Select Category:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FormulaRepository.editableCategories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(FormulaRepository.localizedCategory(cat, isHindi), fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = formulaExpr,
+                    onValueChange = { formulaExpr = it },
+                    label = { Text(if (isHindi) "गणितीय सूत्र *" else "Math Expression *") },
+                    placeholder = {
+                        Text(if (isHindi) "उदा. v^2 = u^2 + 2as या (a+b)/2" else "e.g., v^2 = u^2 + 2as or (a+b)/2")
+                    },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_formula_expr_input")
+                )
+
+                if (formulaExpr.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = if (isHindi) "लाइव प्रीव्यू:" else "Live Preview:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            PrettyMathText(
+                                expression = formulaExpr,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                textColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(if (isHindi) "विवरण / नोट्स (वैकल्पिक)" else "Description / Notes (Optional)") },
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_formula_desc_input")
+                )
+
+                OutlinedTextField(
+                    value = example,
+                    onValueChange = { example = it },
+                    label = { Text(if (isHindi) "उदाहरण प्रश्न (वैकल्पिक)" else "Try-in-Solver Example (Optional)") },
+                    placeholder = { Text("2x + 5 = 15") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_formula_example_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        title.trim(),
+                        selectedCategory,
+                        formulaExpr.trim(),
+                        description.trim(),
+                        example.trim().ifBlank { formulaExpr.trim() }
+                    )
+                },
+                enabled = canSave,
+                modifier = Modifier.testTag("save_custom_formula_btn")
+            ) {
+                Text(if (isHindi) "सहेजें" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isHindi) "रद्द करें" else "Cancel")
+            }
+        }
+    )
 }

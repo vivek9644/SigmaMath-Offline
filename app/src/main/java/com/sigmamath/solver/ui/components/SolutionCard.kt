@@ -43,7 +43,15 @@ fun SolutionCard(
     modifier: Modifier = Modifier,
     isHindi: Boolean = true,
     isSpeaking: Boolean = false,
+    isAudioPaused: Boolean = false,
+    currentAudioSentence: String = "",
+    highlightedWordRange: IntRange = IntRange.EMPTY,
+    audioQueueProgress: Pair<Int, Int> = 0 to 0,
+    audioSpeechRate: Float = 0.95f,
     onToggleAudio: (MathSolution) -> Unit = {},
+    onPauseAudio: () -> Unit = {},
+    onResumeAudio: () -> Unit = {},
+    onChangeAudioSpeed: (Float) -> Unit = {},
     onSpeakStep: (stepSpeech: String, onFinished: () -> Unit) -> Boolean = { _, _ -> false },
     onStopAudio: () -> Unit = {},
     onPracticeSimilar: () -> Unit = {},
@@ -80,7 +88,7 @@ fun SolutionCard(
 
     // Stop any previous method's speech cleanly when user switches between Method 1 and Method 2
     LaunchedEffect(clampedMethodIndex) {
-        if (isSpeaking) {
+        if (isSpeaking || isAudioPaused) {
             onStopAudio()
         }
     }
@@ -192,12 +200,179 @@ fun SolutionCard(
             }
         }
 
+        // Live Word-Level Audio Tutor Control Bar (visible when Speaking or Paused in both Tutor & Step views)
+        AnimatedVisibility(
+            visible = isSpeaking || isAudioPaused,
+            enter = fadeIn() + expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("audio_tutor_player_bar")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isAudioPaused) Icons.Default.PauseCircle else Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isAudioPaused) {
+                                    if (isHindi) "ऑडियो रुका हुआ (शब्द से जारी करें)" else "Paused (Resume from word)"
+                                } else {
+                                    if (isHindi) "ऑडियो ट्यूटर बोल रहा है" else "Audio Tutor Speaking"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            if (audioQueueProgress.second > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = "${audioQueueProgress.first}/${audioQueueProgress.second}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            // Speed Cycle Pill (0.75x -> 1.0x -> 1.25x -> 1.5x)
+                            val speedLabel = when {
+                                audioSpeechRate < 0.85f -> "0.75×"
+                                audioSpeechRate < 1.10f -> "1×"
+                                audioSpeechRate < 1.35f -> "1.25×"
+                                else -> "1.5×"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val nextRate = when {
+                                            audioSpeechRate < 0.85f -> 0.95f
+                                            audioSpeechRate < 1.10f -> 1.25f
+                                            audioSpeechRate < 1.35f -> 1.5f
+                                            else -> 0.75f
+                                        }
+                                        onChangeAudioSpeed(nextRate)
+                                    }
+                                    .testTag("audio_tutor_speed_btn")
+                            ) {
+                                Text(
+                                    text = speedLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            // Pause / Word-Level Resume Toggle
+                            IconButton(
+                                onClick = { if (isAudioPaused) onResumeAudio() else onPauseAudio() },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("audio_tutor_pause_resume_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (isAudioPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = if (isAudioPaused) {
+                                        if (isHindi) "यहीं से जारी करें" else "Resume from current word"
+                                    } else {
+                                        if (isHindi) "रोकें (पॉज़)" else "Pause"
+                                    },
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            // Stop Audio
+                            IconButton(
+                                onClick = onStopAudio,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("audio_tutor_stop_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Stop,
+                                    contentDescription = if (isHindi) "बंद करें" else "Stop",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Live Word-Highlighted Caption
+                    if (currentAudioSentence.isNotBlank()) {
+                        val highlightBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                        val highlightFg = MaterialTheme.colorScheme.primary
+                        val annotatedCaption = remember(currentAudioSentence, highlightedWordRange, highlightBg, highlightFg) {
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                append(currentAudioSentence)
+                                if (!highlightedWordRange.isEmpty()) {
+                                    val s = highlightedWordRange.first.coerceIn(0, currentAudioSentence.length)
+                                    val e = (highlightedWordRange.last + 1).coerceIn(s, currentAudioSentence.length)
+                                    if (e > s) {
+                                        addStyle(
+                                            style = androidx.compose.ui.text.SpanStyle(
+                                                background = highlightBg,
+                                                color = highlightFg,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            start = s,
+                                            end = e
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = annotatedCaption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
+        }
+
         if (selectedViewMode == 0) {
             // Modern Fluid Continuous Tutor Style View
             GptStyleSolutionView(
                 solution = displaySolution,
                 isHindi = isHindi,
-                isSpeaking = isSpeaking,
+                isSpeaking = isSpeaking || isAudioPaused,
                 onToggleAudio = { onToggleAudio(displaySolution) }
             )
         } else {

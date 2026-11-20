@@ -8,25 +8,28 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [ProblemEntity::class],
-    version = 6,
+    entities = [
+        ProblemEntity::class,
+        CustomFormulaEntity::class,
+        FormulaBookmarkEntity::class
+    ],
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun problemDao(): ProblemDao
+    abstract fun formulaDao(): FormulaDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Add new column for problem difficulty
                 db.execSQL("ALTER TABLE math_problems ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'MEDIUM'")
             }
         }
 
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Add new column for offline sync status
                 db.execSQL("ALTER TABLE math_problems ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
             }
         }
@@ -78,6 +81,45 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration adding persistent user custom formulas and formula bookmarks.
+         * Preserves all existing math_problems history & favorites safely.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `custom_formulas` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `titleHi` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `formula` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `descriptionHi` TEXT NOT NULL,
+                        `example` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `formula_bookmarks` (
+                        `formulaId` TEXT NOT NULL,
+                        `bookmarkedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`formulaId`)
+                    )
+                """.trimIndent())
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7
+        )
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -88,10 +130,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "sigmamath_database"
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
-                .fallbackToDestructiveMigration(dropAllTables = false)
-                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
-                .build()
+                    .addMigrations(*ALL_MIGRATIONS)
+                    .build()
                 INSTANCE = instance
                 instance
             }

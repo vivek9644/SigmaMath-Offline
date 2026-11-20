@@ -120,9 +120,12 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     private var bubbleNormalContainer: FrameLayout? = null
     private var hoverLensView: HoverLensView? = null
     private var areaSnipView: FloatingAreaSnipView? = null
+    private var areaSnipParams: WindowManager.LayoutParams? = null
     private var dragHudTooltipView: FloatingDragHudTooltipView? = null
     private var isDragHudHiding = false
     private var lastHoverDetectedText: String? = null
+    private var lastTargetAnchorX: Int = -1
+    private var lastTargetAnchorY: Int = -1
     private var snipConfirmJob: Job? = null
     private var ocrRequestEpoch: Long = 0L
     private var miniPillRequestEpoch: Long = 0L
@@ -248,6 +251,24 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
     }
 
+    /**
+     * Used exclusively on Android 10 (API 29) right before acquiring a MediaProjection token
+     * for legacy Screen OCR fallback so the foreground service carries the required type.
+     */
+    fun promoteToMediaProjectionForegroundForLegacyCapture() {
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } catch (e: Exception) {
+                Logger.w("Could not promote FGS to mediaProjection on API 29: ${e.message}", TAG)
+            }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
@@ -257,6 +278,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         invalidatePendingOcr()
         snipConfirmJob?.cancel()
         snipConfirmJob = null
+        LegacyScreenCaptureManager.release()
         lensGestureController.destroy(bubbleView)
         stateCoordinator.destroy()
         serviceScope.cancel()
@@ -462,6 +484,8 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
     override fun onBubbleDropped(dropX: Int, dropY: Int, bubbleX: Int, bubbleY: Int) {
         hideDragHudTooltip()
+        lastTargetAnchorX = dropX
+        lastTargetAnchorY = dropY
         val detected = lastHoverDetectedText
         if (!detected.isNullOrBlank()) {
             val normalized = EquationNormalizer.normalize(detected)
@@ -626,15 +650,19 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     stateCoordinator.executeSolve(activeProblem)
                 },
                 onAutoFill = { ans ->
-                    val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(ans) ?: false
+                    val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(
+                        answer = ans,
+                        anchorX = lastTargetAnchorX,
+                        anchorY = lastTargetAnchorY
+                    ) ?: false
                     if (!filled) {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                         clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SigmaMath", ans))
                     }
                     Toast.makeText(
                         this@FloatingSmartLensService,
-                        if (filled) (if (isHi) "सक्रिय इनपुट में उत्तर स्वतः भरा गया! ($ans)" else "Auto-Filled: $ans")
-                        else (if (isHi) "उत्तर क्लिपबोर्ड में कॉपी किया गया: $ans" else "Answer copied: $ans"),
+                        if (filled) (if (isHi) "सक्रिय उत्तर बॉक्स में स्वतः भरा गया! ($ans)" else "Auto-Filled: $ans")
+                        else (if (isHi) "कोई सक्रिय बॉक्स नहीं मिला — उत्तर कॉपी किया गया: $ans" else "No active input focused — copied: $ans"),
                         Toast.LENGTH_SHORT
                     ).show()
                 },
@@ -731,6 +759,18 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         lifecycle.attachToComposeView(composeView)
         overlayLifecycleOwner = lifecycle
 
+        composeView.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus && isHubOpen && !isHiddenBySensitiveApp) {
+                // On Android 10+ (API 29+), clipboard read requires window input focus.
+                // Automatically inspect clipboard safely the instant the focusable Hub gains focus.
+                composeView.postDelayed({
+                    if (isHubOpen && composeView.hasWindowFocus()) {
+                        stateCoordinator.refreshClipboardSuggestion()
+                    }
+                }, 60L)
+            }
+        }
+
         composeView.setContent {
             val mode by stateCoordinator.overlayMode
             val screenCtx by stateCoordinator.screenContext
@@ -740,6 +780,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             val errorMessage by stateCoordinator.errorMessage
             val recentList by stateCoordinator.recentProblems
             val isHindi by stateCoordinator.isHindiState
+            val clipboardSuggestion by stateCoordinator.clipboardMathSuggestion
             val voiceTriggerSeq by autoStartVoiceSeq
 
             if (mode == FloatingOverlayMode.WORKSPACE_MINI_OS) {
@@ -859,7 +900,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                         stateCoordinator.setLanguage(if (isHindi) "en" else "hi")
                     },
                     initialBubbleOpacity = overlayWindowManager.getSavedBubbleOpacity(),
-                    initialBubbleSizeDp = overlayWindowManager.getSavedBubbleSizeDp()
+                    initialBubbleSizeDp = overlayWindowManager.getSavedBubbleSizeDp(),
+                    clipboardMathSuggestion = clipboardSuggestion,
+                    onDismissClipboardSuggestion = { stateCoordinator.clipboardMathSuggestion.value = null }
                 )
             }
         }
@@ -892,11 +935,18 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             }
             SigmaActionId.AUTO_FILL -> {
                 val answer = stateCoordinator.solution.value?.finalAnswer ?: textToProcess
-                val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(answer) ?: false
+                val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(
+                    answer = answer,
+                    anchorX = lastTargetAnchorX,
+                    anchorY = lastTargetAnchorY
+                ) ?: false
+                if (!filled && answer.isNotBlank()) {
+                    stateCoordinator.copyToClipboard(answer)
+                }
                 Toast.makeText(
                     this,
-                    if (filled) (if (isHi) "सक्रिय इनपुट में उत्तर स्वतः भरा गया!" else "Auto-Filled into active field!")
-                    else (if (isHi) "उत्तर क्लिपबोर्ड में कॉपी किया गया" else "Copied to clipboard"),
+                    if (filled) (if (isHi) "सक्रिय उत्तर बॉक्स में स्वतः भरा गया!" else "Auto-Filled into active field!")
+                    else (if (isHi) "कोई सक्रिय बॉक्स नहीं मिला — उत्तर क्लिपबोर्ड में कॉपी किया गया" else "No active input focused — answer copied to clipboard"),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -963,30 +1013,126 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
     internal fun performClipboardSolve() {
         val isHi = stateCoordinator.getLanguage() == "hi"
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        if (clipboard == null || !clipboard.hasPrimaryClip()) {
+
+        fun executeClipboardRead() {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            if (clipboard == null || !clipboard.hasPrimaryClip()) {
+                Toast.makeText(
+                    this,
+                    if (isHi) "क्लिपबोर्ड खाली है या इसमें कोई गणित नहीं मिला" else "Clipboard is empty or contains no math",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
+
+            val safeMath = InputIntelligenceManager.SensitiveClipboardFilter.sanitizeAndExtractMath(clipboard)
+            if (!safeMath.isNullOrBlank()) {
+                val normalized = EquationNormalizer.normalize(safeMath)
+                stateCoordinator.clipboardMathSuggestion.value = null
+                openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                stateCoordinator.executeSolve(normalized)
+                return
+            }
+
             Toast.makeText(
                 this,
-                if (isHi) "क्लिपबोर्ड खाली है या इसमें कोई गणित नहीं मिला" else "Clipboard is empty or contains no math",
+                if (isHi) "गोपनीयता सुरक्षा हेतु क्लिपबोर्ड सामग्री फ़िल्टर की गई या कोई गणित नहीं मिला"
+                else "Clipboard filtered for privacy or contains no math",
                 Toast.LENGTH_SHORT
             ).show()
+        }
+
+        // Android 10+ (API 29+) requires an input-focused window to read ClipboardManager.
+        // If our focusable Hub already holds window focus, read immediately; otherwise acquire
+        // transient window focus first so clipboard access succeeds reliably across Android 10–16.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || hubView?.hasWindowFocus() == true) {
+            executeClipboardRead()
             return
         }
 
-        val safeMath = InputIntelligenceManager.SensitiveClipboardFilter.sanitizeAndExtractMath(clipboard)
-        if (!safeMath.isNullOrBlank()) {
-            val normalized = EquationNormalizer.normalize(safeMath)
-            openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-            stateCoordinator.executeSolve(normalized)
+        readClipboardWithWindowFocus {
+            executeClipboardRead()
+        }
+    }
+
+    /**
+     * Acquires OS window input focus via a tiny transparent overlay window (or active Hub)
+     * so Android 10+ (API 29+) grants reliable ClipboardManager access even when triggered
+     * from the non-focusable floating bubble. Immediately detaches the helper window after reading.
+     */
+    private fun readClipboardWithWindowFocus(onFocusedRead: () -> Unit) {
+        val activeHub = hubView
+        if (activeHub != null && activeHub.isAttachedToWindow) {
+            activeHub.requestFocus()
+            var handled = false
+            val listener = object : android.view.ViewTreeObserver.OnWindowFocusChangeListener {
+                override fun onWindowFocusChanged(hasFocus: Boolean) {
+                    if (hasFocus && !handled) {
+                        handled = true
+                        try { activeHub.viewTreeObserver.removeOnWindowFocusChangeListener(this) } catch (_: Exception) {}
+                        activeHub.postDelayed(onFocusedRead, 50L)
+                    }
+                }
+            }
+            activeHub.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+            activeHub.postDelayed({
+                if (!handled) {
+                    handled = true
+                    try { activeHub.viewTreeObserver.removeOnWindowFocusChangeListener(listener) } catch (_: Exception) {}
+                    onFocusedRead()
+                }
+            }, 240L)
             return
         }
 
-        Toast.makeText(
-            this,
-            if (isHi) "गोपनीयता सुरक्षा हेतु क्लिपबोर्ड सामग्री फ़िल्टर की गई या कोई गणित नहीं मिला"
-            else "Clipboard filtered for privacy or contains no math",
-            Toast.LENGTH_SHORT
-        ).show()
+        // Bubble-triggered path while Hub is closed: mount a 1×1 transparent focusable proxy briefly
+        val proxyView = View(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val proxyParams = WindowManager.LayoutParams(
+            1, 1,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            alpha = 0f
+        }
+
+        val added = overlayWindowManager.addViewSafe(proxyView, proxyParams)
+        if (!added) {
+            onFocusedRead()
+            return
+        }
+
+        var completed = false
+        fun finishAndRead() {
+            if (completed) return
+            completed = true
+            try {
+                onFocusedRead()
+            } finally {
+                overlayWindowManager.removeViewSafe(proxyView)
+            }
+        }
+
+        proxyView.viewTreeObserver.addOnWindowFocusChangeListener(object : android.view.ViewTreeObserver.OnWindowFocusChangeListener {
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                if (hasFocus) {
+                    try { proxyView.viewTreeObserver.removeOnWindowFocusChangeListener(this) } catch (_: Exception) {}
+                    proxyView.postDelayed({ finishAndRead() }, 40L)
+                }
+            }
+        })
+        proxyView.requestFocus()
+        proxyView.postDelayed({ finishAndRead() }, 260L)
     }
 
     private fun openLiveCamera() {
@@ -996,6 +1142,25 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         startActivity(intent)
+    }
+
+    /**
+     * Suspends until [frameCount] Choreographer VSYNC frames have completed so SurfaceFlinger
+     * is guaranteed to have composited the hidden overlay state before screenshot capture.
+     */
+    private suspend fun awaitCleanCompositorFrames(frameCount: Int = 2) {
+        repeat(frameCount.coerceAtLeast(1)) {
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                val callback = android.view.Choreographer.FrameCallback {
+                    if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                }
+                android.view.Choreographer.getInstance().postFrameCallback(callback)
+                cont.invokeOnCancellation {
+                    android.view.Choreographer.getInstance().removeFrameCallback(callback)
+                }
+            }
+        }
+        kotlinx.coroutines.delay(45L)
     }
 
     internal fun startAreaSnip() {
@@ -1037,6 +1202,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         )
+        areaSnipParams = snipParams
 
         areaSnipView = FloatingAreaSnipView(
             context = this,
@@ -1044,12 +1210,24 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             onSnipConfirmed = { cropX, cropY, cropW, cropH ->
                 val centerX = cropX + cropW / 2
                 val centerY = cropY + cropH / 2
+                lastTargetAnchorX = centerX
+                lastTargetAnchorY = centerY
                 val myEpoch = ++ocrRequestEpoch
-                // Temporarily hide bubble for the clean screenshot frame; restored once bitmap is captured.
-                bubbleView?.visibility = View.INVISIBLE
+
+                // Completely exclude all SigmaMath overlay surfaces from SurfaceFlinger before screenshot
+                forceRemoveDragHudTooltip()
+                hideMiniAnswerPill()
+                bubbleView?.visibility = View.GONE
+                areaSnipParams?.let { p ->
+                    p.alpha = 0f
+                    overlayWindowManager.updateViewLayoutSafe(areaSnipView, p)
+                }
+                areaSnipView?.visibility = View.GONE
+
                 snipConfirmJob?.cancel()
                 snipConfirmJob = serviceScope.launch(Dispatchers.Main) {
-                    kotlinx.coroutines.delay(90L)
+                    // Wait for 2 real VSYNC compositor frames so zero overlay tint/border bleeds into OCR
+                    awaitCleanCompositorFrames(frameCount = 2)
                     if (ocrRequestEpoch != myEpoch || isHiddenBySensitiveApp || !isRunning || areaSnipView == null) {
                         if (!isHiddenBySensitiveApp) bubbleView?.visibility = View.VISIBLE
                         return@launch
@@ -1073,13 +1251,14 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     private fun removeAreaSnipView() {
         snipConfirmJob?.cancel()
         snipConfirmJob = null
-        if (!isHiddenBySensitiveApp && bubbleView?.visibility == View.INVISIBLE) {
+        if (!isHiddenBySensitiveApp && (bubbleView?.visibility == View.INVISIBLE || bubbleView?.visibility == View.GONE)) {
             bubbleView?.visibility = View.VISIBLE
         }
         if (areaSnipView != null) {
             overlayWindowManager.removeViewSafe(areaSnipView)
             areaSnipView = null
         }
+        areaSnipParams = null
     }
 
     private fun handleAreaSnipCrop(centerX: Int, centerY: Int, width: Int, height: Int, myEpoch: Long) {
@@ -1103,6 +1282,10 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     serviceScope.launch(Dispatchers.Main) {
                         if (ocrRequestEpoch == myEpoch && !isHiddenBySensitiveApp && isRunning) {
                             bubbleView?.visibility = View.VISIBLE
+                            areaSnipParams?.let { p ->
+                                p.alpha = 1f
+                                overlayWindowManager.updateViewLayoutSafe(areaSnipView, p)
+                            }
                             areaSnipView?.enterProcessingState()
                         }
                     }

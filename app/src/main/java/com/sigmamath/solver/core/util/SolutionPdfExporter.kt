@@ -336,6 +336,32 @@ object SolutionPdfExporter {
             y += boxHeight + 10f
         }
 
+        fun drawMathOrWrappedBox(
+            label: String,
+            rawExpression: String,
+            plainFallback: String,
+            bgPaint: Paint,
+            borderPaint: Paint,
+            bodyPaint: Paint,
+            lineSpacing: Float
+        ) {
+            val innerWidth = contentWidth - 24f
+            if (PdfMathRenderer.shouldRenderAs2DMath(rawExpression)) {
+                val mathH = PdfMathRenderer.measureExpressionHeight(rawExpression, innerWidth, bodyPaint)
+                val boxHeight = 24f + mathH + 14f
+                ensureSpace(boxHeight + 8f)
+                val rect = RectF(margin, y, margin + contentWidth, y + boxHeight)
+                canvas.drawRoundRect(rect, 6f, 6f, bgPaint)
+                canvas.drawRoundRect(rect, 6f, 6f, borderPaint)
+                canvas.drawText(label, margin + 12f, y + 17f, paintSubtitle)
+                PdfMathRenderer.drawExpressionInBox(canvas, rawExpression, margin + 12f, y + 25f, innerWidth, bodyPaint)
+                y += boxHeight + 10f
+            } else {
+                val lines = wrapTextLines(plainFallback, innerWidth, bodyPaint)
+                drawTitledBox(label, lines, bgPaint, borderPaint, bodyPaint, lineSpacing)
+            }
+        }
+
         // 1. Top Banner
         val headerRect = RectF(margin, y, margin + contentWidth, y + 52f)
         canvas.drawRoundRect(headerRect, 8f, 8f, paintHeaderBg)
@@ -354,26 +380,26 @@ object SolutionPdfExporter {
         )
         y += 66f
 
-        // 2. Dynamic Problem Statement Box (Wrapped)
-        val problemLines = wrapTextLines(cleanProblem, contentWidth - 24f, paintMath)
-        drawTitledBox(
+        // 2. Dynamic Problem Statement Box (2D Vector Typeset when algebraic/calculus, wrapped for prose)
+        drawMathOrWrappedBox(
             label = if (isHindi) "गणितीय प्रश्न (Problem Statement):" else "Problem Statement:",
-            bodyLines = problemLines,
+            rawExpression = solution.problem,
+            plainFallback = cleanProblem,
             bgPaint = paintBoxBg,
             borderPaint = paintBorder,
             bodyPaint = paintMath,
             lineSpacing = 15f
         )
 
-        // 3. Dynamic Final Answer Banner (Wrapped)
+        // 3. Dynamic Final Answer Banner (2D Vector Typeset)
         val ansBorder = Paint(paintBorder).apply {
             color = Color.rgb(99, 102, 241)
             strokeWidth = 1.5f
         }
-        val answerLines = wrapTextLines(cleanAnswer, contentWidth - 24f, paintAnsText)
-        drawTitledBox(
+        drawMathOrWrappedBox(
             label = if (isHindi) "अंतिम उत्तर (Final Answer):" else "Final Answer:",
-            bodyLines = answerLines,
+            rawExpression = solution.finalAnswer,
+            plainFallback = cleanAnswer,
             bgPaint = paintAnswerBg,
             borderPaint = ansBorder,
             bodyPaint = paintAnsText,
@@ -398,10 +424,20 @@ object SolutionPdfExporter {
         ensureSpace(methodLines.size * 15f + 10f)
         y = drawLines(canvas, methodLines, margin, y, paintBold, 15f) + 2f
 
-        if (cleanFormula.isNotBlank()) {
-            val formulaLines = wrapTextLines("${if (isHindi) "सूत्र (Formula)" else "Formula"}: $cleanFormula", contentWidth, paintText)
-            ensureSpace(formulaLines.size * 14f + 10f)
-            y = drawLines(canvas, formulaLines, margin, y, paintText, 14f) + 4f
+        if (!solution.formulaUsed.isNullOrBlank()) {
+            val rawFormula = solution.formulaUsed
+            if (PdfMathRenderer.shouldRenderAs2DMath(rawFormula)) {
+                val formulaH = PdfMathRenderer.measureExpressionHeight(rawFormula, contentWidth - 24f, paintMath)
+                ensureSpace(formulaH + 28f)
+                canvas.drawText(if (isHindi) "प्रयुक्त सूत्र (Formula):" else "Formula Used:", margin, y, paintSubtitle)
+                y += 6f
+                PdfMathRenderer.drawExpressionInBox(canvas, rawFormula, margin + 8f, y, contentWidth - 16f, paintMath)
+                y += formulaH + 10f
+            } else {
+                val formulaLines = wrapTextLines("${if (isHindi) "सूत्र (Formula)" else "Formula"}: $cleanFormula", contentWidth, paintText)
+                ensureSpace(formulaLines.size * 14f + 10f)
+                y = drawLines(canvas, formulaLines, margin, y, paintText, 14f) + 4f
+            }
         }
 
         canvas.drawLine(margin, y, margin + contentWidth, y, paintBorder)
@@ -420,29 +456,45 @@ object SolutionPdfExporter {
         for ((index, step) in solution.steps.withIndex()) {
             val stepTitleClean = formatMathForPlainText(step.title)
             val stepExpClean = formatMathForPlainText(step.explanation)
-            val stepExprClean = formatMathForPlainText(step.expression)
+            val stepExprRaw = step.expression.trim()
+            val stepExprClean = formatMathForPlainText(stepExprRaw)
 
             val titleLines = wrapTextLines("${index + 1}. $stepTitleClean", contentWidth - 8f, paintBold)
             val expLines = if (stepExpClean.isNotBlank()) wrapTextLines(stepExpClean, contentWidth - 18f, paintText) else emptyList()
-            val exprLines = if (stepExprClean.isNotBlank() && stepExprClean != cleanProblem) {
+            val hasStepExpr = stepExprClean.isNotBlank() && stepExprClean != cleanProblem
+            val use2DMathExpr = hasStepExpr && PdfMathRenderer.shouldRenderAs2DMath(stepExprRaw)
+            val exprLines = if (hasStepExpr && !use2DMathExpr) {
                 wrapTextLines(stepExprClean, contentWidth - 36f, paintMath)
             } else emptyList()
+            val mathExprH = if (use2DMathExpr) {
+                PdfMathRenderer.measureExpressionHeight(stepExprRaw, contentWidth - 40f, paintMath)
+            } else 0f
 
+            val exprBlockH = when {
+                use2DMathExpr -> mathExprH + 16f
+                exprLines.isNotEmpty() -> exprLines.size * 15f + 10f
+                else -> 0f
+            }
             val neededH = titleLines.size * 15f + expLines.size * 14f +
-                    (if (exprLines.isNotEmpty()) exprLines.size * 15f + 16f else 6f) + 8f
+                    (if (exprBlockH > 0f) exprBlockH + 8f else 6f) + 8f
             ensureSpace(neededH.coerceAtMost(bottomLimit - 60f))
 
             y = drawLines(canvas, titleLines, margin + 4f, y, paintBold, 15f)
             if (expLines.isNotEmpty()) {
                 y = drawLines(canvas, expLines, margin + 12f, y, paintText, 14f) + 2f
             }
-            if (exprLines.isNotEmpty()) {
-                val exprBoxH = exprLines.size * 15f + 10f
-                val exprRect = RectF(margin + 12f, y, margin + contentWidth - 12f, y + exprBoxH)
+            if (use2DMathExpr) {
+                val exprRect = RectF(margin + 12f, y, margin + contentWidth - 12f, y + exprBlockH)
+                canvas.drawRoundRect(exprRect, 4f, 4f, paintBoxBg)
+                canvas.drawRoundRect(exprRect, 4f, 4f, paintBorder)
+                PdfMathRenderer.drawExpressionInBox(canvas, stepExprRaw, margin + 20f, y + 8f, contentWidth - 40f, paintMath)
+                y += exprBlockH + 8f
+            } else if (exprLines.isNotEmpty()) {
+                val exprRect = RectF(margin + 12f, y, margin + contentWidth - 12f, y + exprBlockH)
                 canvas.drawRoundRect(exprRect, 4f, 4f, paintBoxBg)
                 canvas.drawRoundRect(exprRect, 4f, 4f, paintBorder)
                 drawLines(canvas, exprLines, margin + 20f, y + 15f, paintMath, 15f)
-                y += exprBoxH + 8f
+                y += exprBlockH + 8f
             } else {
                 y += 6f
             }

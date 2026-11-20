@@ -17,7 +17,15 @@ data class OcrLiveNormalizedBox(
     val left: Float,
     val top: Float,
     val right: Float,
-    val bottom: Float
+    val bottom: Float,
+    val isHindiScript: Boolean = false
+)
+
+data class ReticleCropBounds(
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int
 )
 
 /**
@@ -106,7 +114,7 @@ class MathOcrProcessor {
                 null
             }
         }
-        val latinReconstructed = latinTextObj?.let { reconstructMathText(it) }?.trim().orEmpty()
+        val latinReconstructed = latinTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
 
         val devTextObj = if (preferDevanagariIfPresent) {
             getDevanagariClient()?.let { client ->
@@ -117,7 +125,7 @@ class MathOcrProcessor {
                 }
             }
         } else null
-        val devReconstructed = devTextObj?.let { reconstructMathText(it) }?.trim().orEmpty()
+        val devReconstructed = devTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
 
         return selectBestDualOcrResult(latinReconstructed, devReconstructed)
     }
@@ -157,9 +165,13 @@ class MathOcrProcessor {
         /**
          * Reconstructs 2D spatial mathematics from ML Kit [Text] structure:
          * 1. Element-level superscript detection within each line (`x2` -> `x^2`)
-         * 2. Vertical fraction bar detection across horizontally aligned lines (`(num)/(den)`)
+         * 2. Vertical fraction bar detection across horizontally aligned lines (`(num)/(den)`):
+         *    - Pattern A: Explicit OCR-recognized horizontal bar line (`-`, `—`, `–`) between numerator & denominator.
+         *    - Pattern B: Thin bar missed by OCR is ONLY merged when pixel-level evidence in [sourceBitmap]
+         *      confirms an actual horizontal ink stroke in the gap between the two aligned math lines,
+         *      eliminating false-positive division of stacked independent expressions or multiple-choice items.
          */
-        fun reconstructMathText(visionText: Text): String {
+        fun reconstructMathText(visionText: Text, sourceBitmap: Bitmap? = null): String {
             if (visionText.textBlocks.isEmpty()) return visionText.text.trim()
 
             data class LineNode(
@@ -189,6 +201,7 @@ class MathOcrProcessor {
             val outputLines = mutableListOf<String>()
 
             val fractionRuleRegex = Regex("""^[\-_—–=]{1,10}$""")
+            val listMarkerRegex = Regex("""^\s*(?:\(?\d{1,2}\)?|\(?[a-dA-D]\)|[Qq]\.?\s*\d*)[\.\):\-]?\s+.*""")
 
             for (i in sorted.indices) {
                 if (consumed[i]) continue
@@ -208,24 +221,29 @@ class MathOcrProcessor {
                     }
                 }
 
-                // Pattern B: Short numerator stacked directly above short denominator (fraction line was too thin for OCR)
-                if (i + 1 < sorted.size && !consumed[i + 1]) {
+                // Pattern B: Thin horizontal fraction bar missed by ML Kit OCR — STRICTLY verified via pixel scan
+                if (sourceBitmap != null && i + 1 < sorted.size && !consumed[i + 1]) {
                     val next = sorted[i + 1]
                     val verticalGap = next.box.top - current.box.bottom
-                    val bothShortMath = current.text.length <= 14 && next.text.length <= 14 &&
-                            !current.text.contains("=") && !next.text.contains("=") &&
-                            current.text.any { it.isDigit() || it in "xyzabcn" } &&
-                            next.text.any { it.isDigit() || it in "xyzabcn" } &&
-                            !current.text.any { it in '\u0900'..'\u097F' } &&
-                            !next.text.any { it in '\u0900'..'\u097F' }
+                    val curText = current.text.trim()
+                    val nextText = next.text.trim()
+                    val bothShortMath = curText.length <= 16 && nextText.length <= 16 &&
+                            !curText.contains("=") && !nextText.contains("=") &&
+                            !listMarkerRegex.matches(curText) && !listMarkerRegex.matches(nextText) &&
+                            curText.any { it.isDigit() || it in "xyzabcn" } &&
+                            nextText.any { it.isDigit() || it in "xyzabcn" } &&
+                            !curText.any { it in '\u0900'..'\u097F' } &&
+                            !nextText.any { it in '\u0900'..'\u097F' }
 
+                    val maxAllowedGap = (maxOf(current.box.height(), next.box.height()).coerceAtLeast(12) * 1.45f).toInt()
                     if (bothShortMath &&
-                        verticalGap in (-current.box.height() / 4)..(current.box.height().coerceAtLeast(12) * 2) &&
-                        areVerticallyAlignedFraction(current.box, next.box)
+                        verticalGap in 2..maxAllowedGap &&
+                        areVerticallyAlignedFraction(current.box, next.box) &&
+                        hasHorizontalFractionBarInBitmap(sourceBitmap, current.box, next.box)
                     ) {
                         consumed[i] = true
                         consumed[i + 1] = true
-                        outputLines.add("(${current.text.trim()})/(${next.text.trim()})")
+                        outputLines.add("($curText)/($nextText)")
                         continue
                     }
                 }
@@ -235,6 +253,89 @@ class MathOcrProcessor {
             }
 
             return outputLines.joinToString("\n").trim()
+        }
+
+        /**
+         * Inspects the actual pixel strip between [topBox] and [bottomBox] in [bitmap] to confirm
+         * whether a genuine horizontal fraction bar stroke exists (preventing false positives when
+         * two unrelated expressions happen to be stacked vertically without a bar).
+         */
+        fun hasHorizontalFractionBarInBitmap(bitmap: Bitmap, topBox: Rect, bottomBox: Rect): Boolean {
+            if (bitmap.isRecycled || bitmap.width < 12 || bitmap.height < 12) return false
+            val stripTop = (topBox.bottom + 1).coerceIn(0, bitmap.height - 1)
+            val stripBottom = (bottomBox.top - 1).coerceIn(0, bitmap.height - 1)
+            val stripHeight = stripBottom - stripTop + 1
+            if (stripHeight < 2 || stripHeight > 120) return false
+
+            val left = minOf(topBox.left, bottomBox.left).coerceIn(0, bitmap.width - 1)
+            val right = maxOf(topBox.right, bottomBox.right).coerceIn(0, bitmap.width - 1)
+            val stripWidth = right - left + 1
+            if (stripWidth < 10) return false
+
+            return try {
+                val pixels = IntArray(stripWidth * stripHeight)
+                bitmap.getPixels(pixels, 0, stripWidth, left, stripTop, stripWidth, stripHeight)
+                val luma = IntArray(pixels.size) { idx ->
+                    val c = pixels[idx]
+                    val r = (c shr 16) and 0xFF
+                    val g = (c shr 8) and 0xFF
+                    val b = c and 0xFF
+                    (r * 299 + g * 587 + b * 114) / 1000
+                }
+                hasHorizontalRuleInLumaGrid(luma, stripWidth, stripHeight)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        /**
+         * Pure JVM-testable horizontal stroke detector on a grayscale luma grid `[0..255]`.
+         * Detects a continuous horizontal bar (dark ink on light paper OR light ink on dark board)
+         * spanning at least 55% of the strip width while occupying a thin vertical profile.
+         */
+        fun hasHorizontalRuleInLumaGrid(luma: IntArray, width: Int, height: Int): Boolean {
+            if (width < 10 || height < 2 || luma.size < width * height) return false
+
+            // Estimate local background luminance using top/bottom border rows (or overall median-like mean)
+            var bgSum = 0L
+            var bgCount = 0
+            for (x in 0 until width) {
+                bgSum += luma[x]
+                bgSum += luma[(height - 1) * width + x]
+                bgCount += 2
+            }
+            val bgLuma = (bgSum / bgCount.coerceAtLeast(1)).toInt()
+            val contrastThreshold = 38
+
+            var maxRunRatio = 0f
+            var barRowCount = 0
+            for (y in 0 until height) {
+                var currentRun = 0
+                var bestRowRun = 0
+                var allowedGap = 0
+                val rowOffset = y * width
+                for (x in 0 until width) {
+                    val isInk = abs(luma[rowOffset + x] - bgLuma) >= contrastThreshold
+                    if (isInk) {
+                        currentRun++
+                        allowedGap = 0
+                        if (currentRun > bestRowRun) bestRowRun = currentRun
+                    } else if (currentRun > 0 && allowedGap < 2) {
+                        // Tolerate 1-2px anti-aliasing/noise gap along a thin drawn bar
+                        allowedGap++
+                        currentRun++
+                    } else {
+                        currentRun = 0
+                        allowedGap = 0
+                    }
+                }
+                val runRatio = bestRowRun.toFloat() / width.toFloat()
+                if (runRatio > maxRunRatio) maxRunRatio = runRatio
+                if (runRatio >= 0.55f) barRowCount++
+            }
+
+            // A true fraction bar has a long horizontal run (>= 55% width) and stays reasonably thin (not a solid filled box)
+            return maxRunRatio >= 0.55f && barRowCount in 1..maxOf(3, (height * 0.65f).toInt())
         }
 
         private fun areVerticallyAlignedFraction(topBox: Rect, bottomBox: Rect): Boolean {
@@ -433,6 +534,7 @@ class MathOcrProcessor {
                 val bottom = ((rect.bottom * scale + offsetY) / viewH).coerceIn(0f, 1f)
 
                 if (right - left > 0.02f && bottom - top > 0.015f) {
+                    val isDevanagari = rawText.count { it in '\u0900'..'\u097F' } >= 2
                     boxes.add(
                         OcrLiveNormalizedBox(
                             id = "${rect.left}_${rect.top}_${rawText.hashCode()}",
@@ -440,12 +542,138 @@ class MathOcrProcessor {
                             left = left,
                             top = top,
                             right = right,
-                            bottom = bottom
+                            bottom = bottom,
+                            isHindiScript = isDevanagari
                         )
                     )
                 }
             }
             return boxes
+        }
+
+        /**
+         * Intelligently merges live Latin and Devanagari ML Kit viewfinder boxes:
+         * - Whenever a Devanagari box contains genuine Hindi script (`>= 2` Devanagari chars)
+         *   and overlaps a Latin box (IoU >= 0.30 or center containment), the Hindi box wins
+         *   instead of garbled Latin transliteration.
+         * - Pure symbolic math equations (`+ - * = ^ / √ ∫`) detected by Latin are preserved.
+         * - Non-overlapping boxes from both scripts are retained seamlessly.
+         */
+        fun mergeLiveDualBoxes(
+            latinBoxes: List<OcrLiveNormalizedBox>,
+            devanagariBoxes: List<OcrLiveNormalizedBox>
+        ): List<OcrLiveNormalizedBox> {
+            if (devanagariBoxes.isEmpty()) return latinBoxes
+            if (latinBoxes.isEmpty()) return devanagariBoxes
+
+            val merged = mutableListOf<OcrLiveNormalizedBox>()
+            val usedLatinIndices = mutableSetOf<Int>()
+
+            // 1. Prioritize high-confidence Devanagari boxes (Hindi word problems / mixed Hindi-math)
+            for (dev in devanagariBoxes) {
+                val devChars = dev.text.count { it in '\u0900'..'\u097F' }
+                val overlappingIndices = latinBoxes.indices.filter { idx ->
+                    boxesOverlapSignificantly(dev, latinBoxes[idx])
+                }
+
+                if (devChars >= 2) {
+                    merged.add(dev.copy(isHindiScript = true))
+                    usedLatinIndices.addAll(overlappingIndices)
+                } else if (overlappingIndices.isEmpty()) {
+                    // Devanagari recognizer found a box Latin missed completely
+                    merged.add(dev)
+                }
+            }
+
+            // 2. Keep all non-overridden Latin boxes (symbolic math, English equations, digits)
+            for ((idx, lat) in latinBoxes.withIndex()) {
+                if (idx !in usedLatinIndices) {
+                    merged.add(lat)
+                }
+            }
+
+            return merged.sortedWith(compareBy<OcrLiveNormalizedBox> { it.top }.thenBy { it.left })
+        }
+
+        private fun boxesOverlapSignificantly(a: OcrLiveNormalizedBox, b: OcrLiveNormalizedBox): Boolean {
+            val interLeft = maxOf(a.left, b.left)
+            val interTop = maxOf(a.top, b.top)
+            val interRight = minOf(a.right, b.right)
+            val interBottom = minOf(a.bottom, b.bottom)
+            if (interRight <= interLeft || interBottom <= interTop) return false
+
+            val interArea = (interRight - interLeft) * (interBottom - interTop)
+            val areaA = ((a.right - a.left) * (a.bottom - a.top)).coerceAtLeast(1e-6f)
+            val areaB = ((b.right - b.left) * (b.bottom - b.top)).coerceAtLeast(1e-6f)
+            val unionArea = areaA + areaB - interArea
+            val iou = interArea / unionArea.coerceAtLeast(1e-6f)
+            val containment = interArea / minOf(areaA, areaB).coerceAtLeast(1e-6f)
+            return iou >= 0.25f || containment >= 0.55f
+        }
+
+        /**
+         * Exact inverse projection of [androidx.camera.view.PreviewView.ScaleType.FILL_CENTER]:
+         * Maps a normalized viewfinder reticle rectangle `[0..1]` from PreviewView space
+         * accurately onto pixel crop coordinates of the upright captured camera [bitmapWidth]×[bitmapHeight],
+         * ensuring zero aspect-ratio alignment drift on 20:9 phones, 16:9 devices, or 4:3 tablets.
+         */
+        fun mapViewNormalizedRectToBitmapCrop(
+            bitmapWidth: Int,
+            bitmapHeight: Int,
+            viewWidth: Int,
+            viewHeight: Int,
+            viewRectLeft: Float,
+            viewRectTop: Float,
+            viewRectRight: Float,
+            viewRectBottom: Float,
+            safetyMarginFraction: Float = 0.02f
+        ): ReticleCropBounds {
+            if (bitmapWidth <= 0 || bitmapHeight <= 0) {
+                return ReticleCropBounds(0, 0, 1, 1)
+            }
+            val safeLeft = viewRectLeft.coerceIn(0f, 1f)
+            val safeTop = viewRectTop.coerceIn(0f, 1f)
+            val safeRight = viewRectRight.coerceIn(safeLeft, 1f)
+            val safeBottom = viewRectBottom.coerceIn(safeTop, 1f)
+
+            if (viewWidth <= 0 || viewHeight <= 0) {
+                val l = (bitmapWidth * safeLeft).toInt().coerceIn(0, bitmapWidth - 1)
+                val t = (bitmapHeight * safeTop).toInt().coerceIn(0, bitmapHeight - 1)
+                val r = (bitmapWidth * safeRight).toInt().coerceIn(l + 1, bitmapWidth)
+                val b = (bitmapHeight * safeBottom).toInt().coerceIn(t + 1, bitmapHeight)
+                return ReticleCropBounds(l, t, r - l, b - t)
+            }
+
+            val bmpW = bitmapWidth.toFloat()
+            val bmpH = bitmapHeight.toFloat()
+            val vW = viewWidth.toFloat()
+            val vH = viewHeight.toFloat()
+
+            // Forward FILL_CENTER transform: vx = bx * scale + offsetX, vy = by * scale + offsetY
+            val scale = maxOf(vW / bmpW, vH / bmpH)
+            val offsetX = (vW - bmpW * scale) / 2f
+            val offsetY = (vH - bmpH * scale) / 2f
+
+            // Exact inverse: bx = (vx - offsetX) / scale
+            val rawLeft = ((safeLeft * vW) - offsetX) / scale
+            val rawTop = ((safeTop * vH) - offsetY) / scale
+            val rawRight = ((safeRight * vW) - offsetX) / scale
+            val rawBottom = ((safeBottom * vH) - offsetY) / scale
+
+            val padX = (rawRight - rawLeft) * safetyMarginFraction
+            val padY = (rawBottom - rawTop) * safetyMarginFraction
+
+            val cropLeft = (rawLeft - padX).toInt().coerceIn(0, (bitmapWidth - 1).coerceAtLeast(0))
+            val cropTop = (rawTop - padY).toInt().coerceIn(0, (bitmapHeight - 1).coerceAtLeast(0))
+            val cropRight = (rawRight + padX).toInt().coerceIn((cropLeft + 1).coerceAtMost(bitmapWidth), bitmapWidth)
+            val cropBottom = (rawBottom + padY).toInt().coerceIn((cropTop + 1).coerceAtMost(bitmapHeight), bitmapHeight)
+
+            return ReticleCropBounds(
+                left = cropLeft,
+                top = cropTop,
+                width = (cropRight - cropLeft).coerceAtLeast(1),
+                height = (cropBottom - cropTop).coerceAtLeast(1)
+            )
         }
     }
 }

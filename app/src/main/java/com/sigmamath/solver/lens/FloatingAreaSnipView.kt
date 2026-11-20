@@ -109,14 +109,14 @@ class FloatingAreaSnipView(
             }
             addView(textColumn)
 
-            // Close button (✖)
+            // Close button (✖) with accessible touch target
             val closeBtn = TextView(context).apply {
                 text = "✖"
-                textSize = 14f
+                textSize = 15f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                val btnSize = dpToPx(34f)
+                val btnSize = dpToPx(44f)
                 layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -147,12 +147,13 @@ class FloatingAreaSnipView(
 
             // Cancel Button
             val cancelBtn = TextView(context).apply {
-                text = if (isHindi) "✖ रद्द करें" else "✖ Cancel"
-                textSize = 11f
+                text = if (isHindi) "✖ रद्द" else "✖ Cancel"
+                textSize = 11.5f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(dpToPx(12f), dpToPx(8f), dpToPx(12f), dpToPx(8f))
+                minHeight = dpToPx(44f)
+                setPadding(dpToPx(12f), dpToPx(10f), dpToPx(12f), dpToPx(10f))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#334155"))
                     cornerRadius = dpToPx(12f).toFloat()
@@ -161,19 +162,43 @@ class FloatingAreaSnipView(
             }
             addView(cancelBtn)
 
+            val spacer0 = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dpToPx(6f), 1)
+            }
+            addView(spacer0)
+
+            // Reset Box Button
+            val resetBtn = TextView(context).apply {
+                text = if (isHindi) "↺ रीसेट" else "↺ Reset"
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#CBD5E1"))
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                minHeight = dpToPx(44f)
+                setPadding(dpToPx(10f), dpToPx(10f), dpToPx(10f), dpToPx(10f))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1E293B"))
+                    cornerRadius = dpToPx(12f).toFloat()
+                    setStroke(dpToPx(1f), Color.parseColor("#475569"))
+                }
+                setOnClickListener { canvasView.resetBoxToCenter() }
+            }
+            addView(resetBtn)
+
             val spacer1 = View(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dpToPx(8f), 1)
+                layoutParams = LinearLayout.LayoutParams(dpToPx(6f), 1)
             }
             addView(spacer1)
 
             // Full Screen Snip Button
             val fullScreenBtn = TextView(context).apply {
-                text = if (isHindi) "📱 पूरी स्क्रीन" else "📱 Full Screen"
-                textSize = 11f
+                text = if (isHindi) "📱 पूरी स्क्रीन" else "📱 Full"
+                textSize = 11.5f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(dpToPx(12f), dpToPx(8f), dpToPx(12f), dpToPx(8f))
+                minHeight = dpToPx(44f)
+                setPadding(dpToPx(12f), dpToPx(10f), dpToPx(12f), dpToPx(10f))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#1E1B4B"))
                     cornerRadius = dpToPx(12f).toFloat()
@@ -186,17 +211,18 @@ class FloatingAreaSnipView(
             addView(fullScreenBtn)
 
             val spacer2 = View(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dpToPx(8f), 1)
+                layoutParams = LinearLayout.LayoutParams(dpToPx(6f), 1)
             }
             addView(spacer2)
 
             // Solve / Confirm Button
             val solveBtn = TextView(context).apply {
-                text = if (isHindi) "⚡ हल करें (Solve)" else "⚡ Solve Now"
-                textSize = 12f
+                text = if (isHindi) "⚡ हल करें" else "⚡ Solve"
+                textSize = 12.5f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
+                minHeight = dpToPx(44f)
                 setPadding(dpToPx(16f), dpToPx(10f), dpToPx(16f), dpToPx(10f))
                 background = GradientDrawable().apply {
                     colors = intArrayOf(Color.parseColor("#4F46E5"), Color.parseColor("#7C3AED"), Color.parseColor("#EC4899"))
@@ -265,30 +291,37 @@ class FloatingAreaSnipView(
     }
 
     /**
-     * Phase 1 after confirmation: make viewfinder visually transparent/invisible
-     * so AccessibilityService.takeScreenshot captures the unobstructed underlying screen.
+     * Phase 1 after confirmation: completely remove overlay from SurfaceFlinger composition
+     * (`alpha = 0f`, `View.GONE`) so Accessibility `takeScreenshot` / `MediaProjection`
+     * captures a 100% clean, tint-free, border-free frame of the underlying screen.
      */
     fun enterCapturingState() {
         if (viewfinderState == SnipViewfinderState.DISMISSED) return
         viewfinderState = SnipViewfinderState.CAPTURING_CLEAN_FRAME
         canvasView.resetTouchState()
-        canvasView.visibility = View.INVISIBLE
+        canvasView.visibility = View.GONE
         topBarView.visibility = View.GONE
         bottomBarView.visibility = View.GONE
         loadingOverlay.visibility = View.GONE
+        alpha = 0f
+        visibility = View.GONE
+        invalidate()
     }
 
     /**
-     * Phase 2 after takeScreenshot completes: display loading spinner + working Cancel button
-     * while ML Kit processes the cropped bitmap.
+     * Phase 2 after screenshot completes: restore visibility and display loading spinner + Cancel button
+     * while ML Kit Dual-Script OCR processes the cropped bitmap.
      */
     fun enterProcessingState() {
         if (viewfinderState == SnipViewfinderState.DISMISSED) return
         viewfinderState = SnipViewfinderState.PROCESSING_OCR
+        alpha = 1f
+        visibility = View.VISIBLE
         canvasView.visibility = View.VISIBLE
         topBarView.visibility = View.GONE
         bottomBarView.visibility = View.GONE
         loadingOverlay.visibility = View.VISIBLE
+        invalidate()
     }
 
     private fun snipFullScreen() {
@@ -359,6 +392,32 @@ class FloatingAreaSnipView(
             isAntiAlias = true
         }
 
+        private val gridPaint = Paint().apply {
+            color = Color.parseColor("#55FFFFFF")
+            style = Paint.Style.STROKE
+            strokeWidth = dpToPx(1f).toFloat()
+            isAntiAlias = true
+        }
+        private val bracketPaint = Paint().apply {
+            color = Color.parseColor("#38BDF8")
+            style = Paint.Style.STROKE
+            strokeWidth = dpToPx(4f).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            isAntiAlias = true
+        }
+        private val badgeBgPaint = Paint().apply {
+            color = Color.parseColor("#DD0F172A")
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+        private val badgeTextPaint = Paint().apply {
+            color = Color.parseColor("#38BDF8")
+            textSize = dpToPx(11f).toFloat()
+            typeface = Typeface.DEFAULT_BOLD
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+        }
+
         private var activeTouchMode = TouchMode.NONE
         private var activePointerId = MotionEvent.INVALID_POINTER_ID
         private var lastTouchX = 0f
@@ -375,6 +434,16 @@ class FloatingAreaSnipView(
         fun resetTouchState() {
             activeTouchMode = TouchMode.NONE
             activePointerId = MotionEvent.INVALID_POINTER_ID
+        }
+
+        fun resetBoxToCenter() {
+            if (width <= 0 || height <= 0) return
+            val boxW = (width * 0.85f).coerceAtMost(dpToPx(380f).toFloat())
+            val boxH = (height * 0.28f).coerceIn(dpToPx(160f).toFloat(), dpToPx(320f).toFloat())
+            val left = (width - boxW) / 2f
+            val top = (height - boxH) / 2.5f
+            cropRect.set(left, top, left + boxW, top + boxH)
+            invalidate()
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -404,21 +473,49 @@ class FloatingAreaSnipView(
             // 2. Cut out clear transparent viewport
             canvas.drawRect(cropRect, transparentPaint)
 
-            // 3. Draw neon bounding border
-            canvas.drawRect(cropRect, borderPaint)
+            // 3. Subtle rule-of-thirds alignment grid while dragging/resizing
+            if (activeTouchMode != TouchMode.NONE) {
+                val thirdW = cropRect.width() / 3f
+                val thirdH = cropRect.height() / 3f
+                canvas.drawLine(cropRect.left + thirdW, cropRect.top, cropRect.left + thirdW, cropRect.bottom, gridPaint)
+                canvas.drawLine(cropRect.left + thirdW * 2f, cropRect.top, cropRect.left + thirdW * 2f, cropRect.bottom, gridPaint)
+                canvas.drawLine(cropRect.left, cropRect.top + thirdH, cropRect.right, cropRect.top + thirdH, gridPaint)
+                canvas.drawLine(cropRect.left, cropRect.top + thirdH * 2f, cropRect.right, cropRect.top + thirdH * 2f, gridPaint)
+            }
 
-            // 4. Draw 4 corner handles
+            // 4. Draw crisp bounding border + precision corner L-brackets
+            canvas.drawRect(cropRect, borderPaint)
+            val bLen = dpToPx(18f).toFloat().coerceAtMost(minOf(cropRect.width(), cropRect.height()) * 0.35f)
+            canvas.drawLine(cropRect.left, cropRect.top, cropRect.left + bLen, cropRect.top, bracketPaint)
+            canvas.drawLine(cropRect.left, cropRect.top, cropRect.left, cropRect.top + bLen, bracketPaint)
+            canvas.drawLine(cropRect.right, cropRect.top, cropRect.right - bLen, cropRect.top, bracketPaint)
+            canvas.drawLine(cropRect.right, cropRect.top, cropRect.right, cropRect.top + bLen, bracketPaint)
+            canvas.drawLine(cropRect.left, cropRect.bottom, cropRect.left + bLen, cropRect.bottom, bracketPaint)
+            canvas.drawLine(cropRect.left, cropRect.bottom, cropRect.left, cropRect.bottom - bLen, bracketPaint)
+            canvas.drawLine(cropRect.right, cropRect.bottom, cropRect.right - bLen, cropRect.bottom, bracketPaint)
+            canvas.drawLine(cropRect.right, cropRect.bottom, cropRect.right, cropRect.bottom - bLen, bracketPaint)
+
+            // 5. Draw 4 corner resize handles
             val corners = listOf(
                 Pair(cropRect.left, cropRect.top),
                 Pair(cropRect.right, cropRect.top),
                 Pair(cropRect.left, cropRect.bottom),
                 Pair(cropRect.right, cropRect.bottom)
             )
-
             corners.forEach { (cx, cy) ->
-                canvas.drawCircle(cx, cy, handleRadius * 0.6f, handlePaint)
-                canvas.drawCircle(cx, cy, handleRadius * 0.6f, handleBorderPaint)
+                canvas.drawCircle(cx, cy, handleRadius * 0.52f, handlePaint)
+                canvas.drawCircle(cx, cy, handleRadius * 0.52f, handleBorderPaint)
             }
+
+            // 6. Live crop size pill badge directly above the cutout
+            val sizeLabel = "${cropRect.width().toInt()} × ${cropRect.height().toInt()}"
+            val pillW = dpToPx(86f).toFloat()
+            val pillH = dpToPx(22f).toFloat()
+            val pillCx = cropRect.centerX().coerceIn(pillW / 2f + dpToPx(8f), width - pillW / 2f - dpToPx(8f))
+            val pillTop = (cropRect.top - pillH - dpToPx(8f)).coerceAtLeast(dpToPx(92f).toFloat())
+            val badgeRect = RectF(pillCx - pillW / 2f, pillTop, pillCx + pillW / 2f, pillTop + pillH)
+            canvas.drawRoundRect(badgeRect, dpToPx(11f).toFloat(), dpToPx(11f).toFloat(), badgeBgPaint)
+            canvas.drawText(sizeLabel, badgeRect.centerX(), badgeRect.centerY() + dpToPx(4f), badgeTextPaint)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {

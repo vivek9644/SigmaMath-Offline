@@ -39,7 +39,75 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         private val MATH_OPERATOR_PATTERN = Pattern.compile("""[\+\-\*\/×÷=\^√π∫%±≈≠≤≥∑∂∆]|d\/dx|lim|sin|cos|tan|log|ln|det\(""")
         private val EQUATION_STRUCTURE_PATTERN = Pattern.compile("""[-+]?([0-9a-zA-Z\(\)\.\s]+)\s*(=|<|>|≤|≥|≈)\s*([0-9a-zA-Z\(\)\.\s]+)""")
         private val ARITHMETIC_EXPRESSION_PATTERN = Pattern.compile("""[-+]?\(?[-+]?\d+(\.\d+)?\)?\s*[\+\-\*\/×÷\^]\s*\(?[-+]?\d+(\.\d+)?\)?""")
+
+        private val SEARCH_OR_URL_TOKENS = listOf(
+            "search", "url_bar", "omnibox", "address", "location_bar",
+            "search_box", "search_src_text", "search_plate", "search_bar",
+            "find_in_page", "query", "खोज", "खोजें", "सर्च", "web address", "type url"
+        )
+        private val BROWSER_PACKAGES = setOf(
+            "com.android.chrome", "com.chrome.beta", "com.chrome.dev",
+            "org.mozilla.firefox", "com.sec.android.app.sbrowser",
+            "com.microsoft.emmx", "com.opera.browser", "com.brave.browser",
+            "com.duckduckgo.mobile.android"
+        )
+        private val ANSWER_FIELD_TOKENS = listOf(
+            "answer", "ans", "result", "solution", "value", "input", "captcha",
+            "reply", "message", "comment", "उत्तर", "जवाब", "मान"
+        )
+
+        /**
+         * Pure testable guard that identifies search bars, browser URL/omnibox fields,
+         * and top chrome filter inputs so Auto-Fill never dumps answers into the wrong box.
+         */
+        fun isSearchOrAddressField(
+            viewIdResourceName: String?,
+            hintText: String?,
+            contentDescription: String?,
+            currentText: String?,
+            inputType: Int,
+            topPx: Int,
+            screenHeightPx: Int,
+            packageName: String?,
+            isExplicitlyFocused: Boolean = false
+        ): Boolean {
+            val idLower = viewIdResourceName?.lowercase().orEmpty()
+            val hintLower = hintText?.lowercase().orEmpty()
+            val descLower = contentDescription?.lowercase().orEmpty()
+            val pkgLower = packageName?.lowercase().orEmpty()
+
+            // Always block browser URL/address bars even if accidentally focused
+            if (idLower.contains("url_bar") || idLower.contains("omnibox") || idLower.contains("location_bar")) {
+                return true
+            }
+            if (isExplicitlyFocused) {
+                return false
+            }
+
+            // When not explicitly focused, strictly reject any search/query/URL input
+            val combinedMeta = "$idLower $hintLower $descLower"
+            if (SEARCH_OR_URL_TOKENS.any { token -> combinedMeta.contains(token) }) {
+                return true
+            }
+
+            val variation = inputType and android.text.InputType.TYPE_MASK_VARIATION
+            if (variation == android.text.InputType.TYPE_TEXT_VARIATION_URI) {
+                return true
+            }
+
+            // Reject top toolbar fields (top 14% of screen) in browsers/search apps when unfocused
+            if (screenHeightPx > 0 && topPx < (screenHeightPx * 0.14f).toInt()) {
+                val isBrowser = BROWSER_PACKAGES.any { pkgLower.contains(it) }
+                val looksLikeUrl = currentText?.let { it.startsWith("http") || it.contains(".com") || it.contains(".org") } == true
+                if (isBrowser || looksLikeUrl) {
+                    return true
+                }
+            }
+            return false
+        }
     }
+
+    private val ocrExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     @Volatile
     private var currentForegroundPackage: String? = null
@@ -78,24 +146,46 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Identifies the focused or nearest editable node in the active window hierarchy
-     * and sets the final computed answer via ACTION_SET_TEXT.
+     * Safely identifies the focused (or verified non-search answer) editable node in the active window
+     * hierarchy and sets the computed answer via ACTION_SET_TEXT.
+     *
+     * Guardrails:
+     * 1. Prioritizes the currently focused (`FOCUS_INPUT`) editable field (blocking passwords & browser URL bars).
+     * 2. If no field is focused, NEVER blindly fills the first EditText (which is often a Search/URL bar).
+     *    Instead collects candidate editable fields, strictly excludes search/address bars, and only fills
+     *    when a safe, unambiguous answer/input target exists (preferring numeric/answer-hinted fields).
+     * 3. Returns `false` when no safe target is found so the caller copies cleanly to clipboard.
      */
-    fun autoFillAnswer(answer: String): Boolean {
+    fun autoFillAnswer(answer: String, anchorX: Int = -1, anchorY: Int = -1): Boolean {
         if (isActiveWindowSensitive()) return false
         val roots = getActiveRoots()
         if (roots.isEmpty()) return false
+        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
         try {
             val args = android.os.Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, answer)
             }
 
-            // 1. Try currently focused input node
+            // 1. Try currently focused input node first
             for (root in roots) {
                 val focusedNode = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 if (focusedNode != null) {
                     try {
-                        if (focusedNode.isEditable && !focusedNode.isPassword &&
+                        val bounds = Rect()
+                        focusedNode.getBoundsInScreen(bounds)
+                        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusedNode.hintText?.toString() else null
+                        val isBlocked = isSearchOrAddressField(
+                            viewIdResourceName = focusedNode.viewIdResourceName,
+                            hintText = hint,
+                            contentDescription = focusedNode.contentDescription?.toString(),
+                            currentText = focusedNode.text?.toString(),
+                            inputType = focusedNode.inputType,
+                            topPx = bounds.top,
+                            screenHeightPx = screenH,
+                            packageName = focusedNode.packageName?.toString(),
+                            isExplicitlyFocused = true
+                        )
+                        if (focusedNode.isEditable && !focusedNode.isPassword && !isBlocked &&
                             !InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(focusedNode.packageName?.toString())
                         ) {
                             val performed = focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
@@ -110,19 +200,80 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             }
 
-            // 2. Try first editable node in the tree hierarchy
-            for (root in roots) {
-                val editableNode = findFirstEditableNode(root, 0, 25)
-                if (editableNode != null) {
-                    try {
-                        val performed = editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                        if (performed) {
-                            Logger.i("AutoFill successful on nearest editable node", TAG)
-                            return true
+            // 2. Fallback: Collect safe non-search editable nodes and rank them carefully
+            data class EditableCandidate(val node: AccessibilityNodeInfo, val score: Double)
+            val candidates = mutableListOf<EditableCandidate>()
+
+            fun collectSafeEditables(node: AccessibilityNodeInfo?, depth: Int) {
+                if (node == null || depth > 25) return
+                if (node.isPassword || InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(node.packageName?.toString())) {
+                    return
+                }
+                try {
+                    if (node.isEditable && node.isVisibleToUser && node.isEnabled) {
+                        val bounds = Rect()
+                        node.getBoundsInScreen(bounds)
+                        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString() else null
+                        val isSearchOrUrl = isSearchOrAddressField(
+                            viewIdResourceName = node.viewIdResourceName,
+                            hintText = hint,
+                            contentDescription = node.contentDescription?.toString(),
+                            currentText = node.text?.toString(),
+                            inputType = node.inputType,
+                            topPx = bounds.top,
+                            screenHeightPx = screenH,
+                            packageName = node.packageName?.toString(),
+                            isExplicitlyFocused = false
+                        )
+                        if (!isSearchOrUrl && bounds.width() > 20 && bounds.height() > 20) {
+                            val meta = "${node.viewIdResourceName.orEmpty()} ${hint.orEmpty()} ${node.contentDescription?.toString().orEmpty()}".lowercase()
+                            var score = 10.0
+                            if (ANSWER_FIELD_TOKENS.any { meta.contains(it) }) score += 50.0
+                            val inputClass = node.inputType and android.text.InputType.TYPE_MASK_CLASS
+                            if (inputClass == android.text.InputType.TYPE_CLASS_NUMBER || inputClass == android.text.InputType.TYPE_CLASS_PHONE) {
+                                score += 35.0
+                            }
+                            if (node.text.isNullOrBlank()) score += 15.0
+                            if (anchorX >= 0 && anchorY >= 0) {
+                                val dist = Math.hypot((bounds.centerX() - anchorX).toDouble(), (bounds.centerY() - anchorY).toDouble())
+                                score += (30.0 - dist * 0.04).coerceAtLeast(0.0)
+                            }
+                            candidates.add(EditableCandidate(AccessibilityNodeInfo.obtain(node), score))
                         }
-                    } finally {
-                        try { editableNode.recycle() } catch (_: Exception) {}
                     }
+                    val count = node.childCount
+                    for (i in 0 until count) {
+                        val child = node.getChild(i) ?: continue
+                        try {
+                            collectSafeEditables(child, depth + 1)
+                        } finally {
+                            try { child.recycle() } catch (_: Exception) {}
+                        }
+                    }
+                } catch (e: Exception) {
+                    Logger.e("Error collecting editable candidates", e, TAG)
+                }
+            }
+
+            try {
+                for (root in roots) {
+                    collectSafeEditables(root, 0)
+                }
+
+                // Fill ONLY if there is a clear high-confidence target (answer/numeric hint OR single unambiguous safe input)
+                val best = candidates.maxByOrNull { it.score }
+                val isSafeUnambiguous = best != null && (candidates.size == 1 || best.score >= 55.0)
+                if (isSafeUnambiguous && best != null) {
+                    best.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    val performed = best.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    if (performed) {
+                        Logger.i("AutoFill successful on verified safe editable candidate (score=${best.score})", TAG)
+                        return true
+                    }
+                }
+            } finally {
+                candidates.forEach {
+                    try { it.node.recycle() } catch (_: Exception) {}
                 }
             }
         } catch (e: Exception) {
@@ -133,31 +284,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             }
         }
         return false
-    }
-
-    private fun findFirstEditableNode(node: AccessibilityNodeInfo?, depth: Int, maxDepth: Int): AccessibilityNodeInfo? {
-        if (node == null || depth > maxDepth) return null
-        if (node.isPassword || InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(node.packageName?.toString())) {
-            return null
-        }
-        try {
-            if (node.isEditable && node.isVisibleToUser) {
-                return node
-            }
-            val count = node.childCount
-            for (i in 0 until count) {
-                val child = node.getChild(i) ?: continue
-                val editable = findFirstEditableNode(child, depth + 1, maxDepth)
-                if (editable != null) {
-                    return editable
-                } else {
-                    try { child.recycle() } catch (_: Exception) {}
-                }
-            }
-        } catch (e: Exception) {
-            Logger.e("Error searching editable node", e, TAG)
-        }
-        return null
     }
 
     data class ScanResult(
@@ -286,6 +412,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         super.onDestroy()
         resetSensitiveOverlayLock()
         latestDetectedMath = null
+        try { ocrExecutor.shutdown() } catch (_: Exception) {}
         if (instance == this) {
             instance = null
         }
@@ -431,7 +558,9 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Level 2: Captures a zero-permission screenshot using Accessibility API (Android 11+ / API 30+)
+     * Level 2: Captures a clean screen Bitmap across all supported Android versions (API 26+):
+     * - Android 11+ (API 30+): Zero-permission Accessibility `takeScreenshot()` API.
+     * - Android 8, 9 & 10 (API 26–29): One-tap `MediaProjection` fallback via [LegacyScreenCaptureManager].
      */
     fun captureScreenBitmap(onResult: (Bitmap?) -> Unit) {
         if (isActiveWindowSensitive()) {
@@ -470,15 +599,15 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 onResult(null)
             }
         } else {
-            // Android 10 and below does not have Accessibility takeScreenshot
-            onResult(null)
+            // Android 8, 9 & 10 (API 26–29) seamless MediaProjection fallback
+            LegacyScreenCaptureManager.captureScreenBitmap(applicationContext, onResult)
         }
     }
 
     /**
-     * Level 2: Target Area OCR for Drag-and-Aim Lens.
-     * Takes screenshot, crops the target area under the crosshair (X, Y), optimizes contrast for small characters,
-     * and runs On-Device ML Kit OCR.
+     * Level 2: Target Area OCR for Drag-and-Aim Lens & Area Snip.
+     * Works on ALL Android 8+ (API 26+) devices via Accessibility `takeScreenshot` (API 30+)
+     * or `MediaProjection` fallback (API 26–29), running ML Kit Dual-Script OCR off the main thread.
      */
     fun extractMathWithOcrAtPosition(
         screenX: Int,
@@ -488,15 +617,15 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         onBitmapCaptured: (() -> Unit)? = null,
         onResult: (detectedMath: String?, croppedBitmap: Bitmap?) -> Unit
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            captureScreenBitmap { fullBitmap ->
-                onBitmapCaptured?.invoke()
-                if (fullBitmap == null) {
-                    val fallbackText = extractTextAtPosition(screenX, screenY)
-                    onResult(fallbackText, null)
-                    return@captureScreenBitmap
-                }
+        captureScreenBitmap { fullBitmap ->
+            onBitmapCaptured?.invoke()
+            if (fullBitmap == null) {
+                val fallbackText = extractTextAtPosition(screenX, screenY)
+                onResult(fallbackText, null)
+                return@captureScreenBitmap
+            }
 
+            ocrExecutor.execute {
                 try {
                     val cropLeft = (screenX - boxWidthPx / 2).coerceIn(0, (fullBitmap.width - 1).coerceAtLeast(0))
                     val cropTop = (screenY - boxHeightPx / 2).coerceIn(0, (fullBitmap.height - 1).coerceAtLeast(0))
@@ -506,7 +635,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     val rawCropped = Bitmap.createBitmap(fullBitmap, cropLeft, cropTop, cropWidth, cropHeight)
                     try { fullBitmap.recycle() } catch (_: Exception) {}
 
-                    // Preprocess small font/canvas text: 1.5x upscaling if height is small + high contrast
                     val processedBitmap = preprocessOcrBitmap(rawCropped)
                     val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
                     try {
@@ -537,12 +665,10 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     }
                 } catch (e: Exception) {
                     Logger.e("Error in extractMathWithOcrAtPosition", e, TAG)
+                    try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
                     onResult(null, null)
                 }
             }
-        } else {
-            val fallbackText = extractTextAtPosition(screenX, screenY)
-            onResult(fallbackText, null)
         }
     }
 
@@ -582,19 +708,19 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Level 2: Full-Screen OCR for Scan Screen Button.
-     * Takes screenshot and runs On-Device ML Kit OCR on the entire screen.
+     * Level 2: Full-Screen OCR for Scan Screen Button (supported on Android 8+ / API 26+).
+     * Takes screenshot and runs On-Device ML Kit Dual-Script OCR off the main thread.
      */
     fun extractMathWithOcrFullScreen(
         onResult: (equations: List<String>, fullBitmap: Bitmap?) -> Unit
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            captureScreenBitmap { fullBitmap ->
-                if (fullBitmap == null) {
-                    onResult(emptyList(), null)
-                    return@captureScreenBitmap
-                }
+        captureScreenBitmap { fullBitmap ->
+            if (fullBitmap == null) {
+                onResult(emptyList(), null)
+                return@captureScreenBitmap
+            }
 
+            ocrExecutor.execute {
                 val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
                 try {
                     val recognizedText = ocrProcessor.recognizeBitmap(
@@ -615,8 +741,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     ocrProcessor.close()
                 }
             }
-        } else {
-            onResult(emptyList(), null)
         }
     }
 

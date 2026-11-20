@@ -21,7 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.data.local.ProblemEntity
+import com.sigmamath.solver.ui.components.BackupExportDialog
 import com.sigmamath.solver.ui.components.PrettyMathText
+import com.sigmamath.solver.ui.components.rememberBackupExportActions
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -42,6 +44,8 @@ fun HistoryScreen(
     val displayList by viewModel.filteredHistory.collectAsState()
 
     var showClearDialog by remember { mutableStateOf(false) }
+    var showBackupDialog by remember { mutableStateOf(false) }
+    val backupActions = rememberBackupExportActions(viewModel = viewModel, isHindi = isHindi)
 
     val categories = if (isHindi) {
         listOf(
@@ -130,16 +134,33 @@ fun HistoryScreen(
                     }
                 }
 
-                if (displayList.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { showClearDialog = true },
-                        modifier = Modifier.testTag("clear_history_btn")
+                        onClick = { showBackupDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("history_backup_btn")
                     ) {
                         Icon(
-                            Icons.Default.DeleteSweep,
-                            contentDescription = "Clear All",
-                            tint = MaterialTheme.colorScheme.error
+                            Icons.Default.ImportExport,
+                            contentDescription = if (isHindi) "बैकअप और एक्सपोर्ट" else "Backup & Export",
+                            tint = MaterialTheme.colorScheme.primary
                         )
+                    }
+
+                    if (displayList.isNotEmpty()) {
+                        IconButton(
+                            onClick = { showClearDialog = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("clear_history_btn")
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteSweep,
+                                contentDescription = if (isHindi) "सब हटाएँ" else "Clear All",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
             }
@@ -220,6 +241,19 @@ fun HistoryScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = backupActions.importJson,
+                        enabled = !backupActions.isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("history_empty_restore_btn")
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isHindi) "JSON बैकअप से रिस्टोर करें" else "Restore from JSON Backup")
+                    }
                 }
             }
         } else {
@@ -276,6 +310,17 @@ fun HistoryScreen(
                     Text(if (isHindi) "रद्द करें" else "Cancel")
                 }
             }
+        )
+    }
+
+    if (showBackupDialog) {
+        BackupExportDialog(
+            isHindi = isHindi,
+            isBusy = backupActions.isBusy,
+            onExportJson = backupActions.exportJson,
+            onExportCsv = backupActions.exportCsv,
+            onImportJson = backupActions.importJson,
+            onDismiss = { showBackupDialog = false }
         )
     }
 }

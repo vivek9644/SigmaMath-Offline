@@ -72,6 +72,12 @@ interface ProblemDao {
     @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
     suspend fun findLatestByEquation(equation: String): ProblemEntity?
 
+    @Query("SELECT * FROM math_problems ORDER BY timestamp DESC")
+    suspend fun getAllProblemsSnapshot(): List<ProblemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProblems(problems: List<ProblemEntity>)
+
     @Query("DELETE FROM math_problems")
     suspend fun clearAll()
 }

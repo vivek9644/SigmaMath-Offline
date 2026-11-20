@@ -352,8 +352,11 @@ private fun InteractiveGraphSection(
         AnimatedVisibility(visible = is3DMode) {
             val presets3D = remember(expr) {
                 listOf(
-                    expr to (if (isHindi) "वर्तमान f(x) 3D" else "Current f(x) 3D"),
+                    expr to (if (isHindi) "वर्तमान सूत्र 3D" else "Current 3D"),
                     "sin(r)/r" to "sin(r)/r",
+                    "x*y" to "x·y",
+                    "sin(x) + cos(y)" to "sin(x)+cos(y)",
+                    "x^2 + 2*y" to "x² + 2y",
                     "x^2 + y^2" to "x² + y²",
                     "x^2 - y^2" to "x² − y²",
                     "cos(x)*sin(y)" to "cos(x)sin(y)"
@@ -376,12 +379,14 @@ private fun InteractiveGraphSection(
             }
         }
 
-        // Tangent Slope bar (2D mode only)
-        AnimatedVisibility(visible = !is3DMode && showTangent) {
+        // Tangent Slope bar (2D explicit mode only)
+        val compiled2DCard = remember(expr) { com.sigmamath.solver.lens.MathGraphEngineCore.compile2DGraph(expr) }
+        AnimatedVisibility(visible = !is3DMode && showTangent && compiled2DCard.mode == com.sigmamath.solver.lens.Graph2DMode.EXPLICIT_Y_FX) {
             val xVal = tangentX0.toDouble()
-            val y0 = SmartMathEngine.evaluateFunctionAt(expr, xVal)
+            val y0 = com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2DCard, xVal)
             val h = 1e-3
-            val slope = (SmartMathEngine.evaluateFunctionAt(expr, xVal + h) - SmartMathEngine.evaluateFunctionAt(expr, xVal - h)) / (2.0 * h)
+            val slope = (com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2DCard, xVal + h) -
+                com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2DCard, xVal - h)) / (2.0 * h)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(10.dp),
@@ -418,7 +423,7 @@ private fun InteractiveGraphSection(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp)
+                .height(248.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
@@ -451,7 +456,9 @@ private fun InteractiveGraphSection(
                 )
 
                 // Coordinates Tooltip overlay when user taps on graph
-                if (tappedX != null && tappedY != null && !tappedY.isNaN() && !tappedY.isInfinite()) {
+                if (compiled2DCard.mode == com.sigmamath.solver.lens.Graph2DMode.EXPLICIT_Y_FX &&
+                    tappedX != null && tappedY != null && !tappedY.isNaN() && !tappedY.isInfinite()
+                ) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -471,8 +478,12 @@ private fun InteractiveGraphSection(
                     }
                 }
             } else {
-                val meshPrimary = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-                val meshSecondary = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                val compiled3DSurface = remember(surface3DExpr) {
+                    com.sigmamath.solver.lens.MathGraphEngineCore.compile3DSurface(surface3DExpr)
+                }
+                val lowColor = Color(0xFF0EA5E9)
+                val midColor = MaterialTheme.colorScheme.tertiary
+                val highColor = Color(0xFFF59E0B)
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -502,32 +513,84 @@ private fun InteractiveGraphSection(
                         )
                     }
 
-                    val steps = 16
+                    // 3D Reference Axes
+                    val oPt = project(0f, 0f, 0f)
+                    drawLine(Color(0x88EF4444), oPt, project(4.3f, 0f, 0f), strokeWidth = 1.5f)
+                    drawLine(Color(0x8822C55E), oPt, project(0f, 4.3f, 0f), strokeWidth = 1.5f)
+                    drawLine(Color(0x883B82F6), oPt, project(0f, 0f, 3.0f), strokeWidth = 1.5f)
+
+                    if (!compiled3DSurface.isValid) return@Canvas
+
+                    val steps = 18
                     val range = 4.0f
                     val stepSize = (range * 2f) / steps
+                    val gridN = steps + 1
+                    val zGrid = FloatArray(gridN * gridN) { Float.NaN }
+                    var minZ = Float.POSITIVE_INFINITY
+                    var maxZ = Float.NEGATIVE_INFINITY
 
                     for (i in 0..steps) {
                         val u = -range + i * stepSize
-                        val pathU = Path()
                         for (j in 0..steps) {
                             val v = -range + j * stepSize
-                            val z = evaluate3DSurface(surface3DExpr, u.toDouble(), v.toDouble()).toFloat()
-                            val pt = project(u, v, z)
-                            if (j == 0) pathU.moveTo(pt.x, pt.y) else pathU.lineTo(pt.x, pt.y)
+                            val z = com.sigmamath.solver.lens.MathGraphEngineCore.evaluate3DCompiled(
+                                compiled3DSurface, u.toDouble(), v.toDouble(), exact = false
+                            )
+                            if (!z.isNaN() && !z.isInfinite()) {
+                                val zf = z.toFloat()
+                                zGrid[i * gridN + j] = zf
+                                if (zf < minZ) minZ = zf
+                                if (zf > maxZ) maxZ = zf
+                            }
                         }
-                        drawPath(pathU, color = meshSecondary, style = Stroke(width = 1.2f))
+                    }
+
+                    if (!minZ.isFinite() || !maxZ.isFinite()) return@Canvas
+                    val zSpan = (maxZ - minZ).coerceAtLeast(1e-3f)
+                    val maxAbsZ = max(abs(minZ), abs(maxZ)).coerceAtLeast(1f)
+                    val zVisualScale = if (maxAbsZ > 3.5f) 3.1f / maxAbsZ else 1.0f
+
+                    fun elevColor(zVal: Float): Color {
+                        val t = ((zVal - minZ) / zSpan).coerceIn(0f, 1f)
+                        return if (t < 0.5f) {
+                            androidx.compose.ui.graphics.lerp(lowColor, midColor, t * 2f)
+                        } else {
+                            androidx.compose.ui.graphics.lerp(midColor, highColor, (t - 0.5f) * 2f)
+                        }
+                    }
+
+                    for (i in 0..steps) {
+                        val u = -range + i * stepSize
+                        for (j in 0 until steps) {
+                            val z1 = zGrid[i * gridN + j]
+                            val z2 = zGrid[i * gridN + (j + 1)]
+                            if (z1.isNaN() || z2.isNaN()) continue
+                            val v1 = -range + j * stepSize
+                            val v2 = -range + (j + 1) * stepSize
+                            drawLine(
+                                color = elevColor((z1 + z2) * 0.5f).copy(alpha = 0.72f),
+                                start = project(u, v1, z1 * zVisualScale),
+                                end = project(u, v2, z2 * zVisualScale),
+                                strokeWidth = 1.3f
+                            )
+                        }
                     }
 
                     for (j in 0..steps) {
                         val v = -range + j * stepSize
-                        val pathV = Path()
-                        for (i in 0..steps) {
-                            val u = -range + i * stepSize
-                            val z = evaluate3DSurface(surface3DExpr, u.toDouble(), v.toDouble()).toFloat()
-                            val pt = project(u, v, z)
-                            if (i == 0) pathV.moveTo(pt.x, pt.y) else pathV.lineTo(pt.x, pt.y)
+                        for (i in 0 until steps) {
+                            val z1 = zGrid[i * gridN + j]
+                            val z2 = zGrid[(i + 1) * gridN + j]
+                            if (z1.isNaN() || z2.isNaN()) continue
+                            val u1 = -range + i * stepSize
+                            val u2 = -range + (i + 1) * stepSize
+                            drawLine(
+                                color = elevColor((z1 + z2) * 0.5f).copy(alpha = 0.88f),
+                                start = project(u1, v, z1 * zVisualScale),
+                                end = project(u2, v, z2 * zVisualScale),
+                                strokeWidth = 1.4f
+                            )
                         }
-                        drawPath(pathV, color = meshPrimary, style = Stroke(width = 1.4f))
                     }
                 }
 
@@ -641,7 +704,20 @@ fun InteractiveGraphCanvas(
     onTapAt: (Offset) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val curveColor = MaterialTheme.colorScheme.primary
+    val compiled2D = remember(graphData.functionExpression) {
+        com.sigmamath.solver.lens.MathGraphEngineCore.compile2DGraph(graphData.functionExpression)
+    }
+    val polarSamples = remember(compiled2D) {
+        if (compiled2D.mode == com.sigmamath.solver.lens.Graph2DMode.POLAR_R_THETA) {
+            com.sigmamath.solver.lens.MathGraphEngineCore.samplePolarPoints(compiled2D, steps = 420)
+        } else emptyList()
+    }
+
+    val curveColor = when (compiled2D.mode) {
+        com.sigmamath.solver.lens.Graph2DMode.IMPLICIT_FXY_ZERO -> Color(0xFF0284C7)
+        com.sigmamath.solver.lens.Graph2DMode.POLAR_R_THETA -> Color(0xFFDB2777)
+        else -> MaterialTheme.colorScheme.primary
+    }
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -671,11 +747,13 @@ fun InteractiveGraphCanvas(
         val originX = width / 2f + panX
         val originY = height / 2f + panY
 
+        val isIsotropic = compiled2D.mode == com.sigmamath.solver.lens.Graph2DMode.IMPLICIT_FXY_ZERO ||
+            compiled2D.mode == com.sigmamath.solver.lens.Graph2DMode.POLAR_R_THETA
         val xHalfRange = baseHalfSpan / zoomScale
-        val yHalfRange = autoYHalfSpan / zoomScale
+        val yHalfRange = if (isIsotropic) (xHalfRange * (height / width)) else (autoYHalfSpan / zoomScale)
 
         val scaleX = (width / 2f) / xHalfRange.toFloat()
-        val scaleY = (height / 2f) / yHalfRange.toFloat()
+        val scaleY = if (isIsotropic) scaleX else ((height / 2f) / yHalfRange.toFloat())
 
         // 1. Dynamic Grid Step
         val xGridStep = when {
@@ -732,69 +810,110 @@ fun InteractiveGraphCanvas(
             drawLine(color = axisColor, start = Offset(originX, 0f), end = Offset(originX, height), strokeWidth = 2f)
         }
 
-        // 3. Real AST-based Function Curve with Asymptote Discontinuity Breaks
-        val path = Path()
-        val numSamples = 220
-        var firstPoint = true
-        var prevScreenY = Float.NaN
-
-        for (i in 0..numSamples) {
-            val screenX = (i.toFloat() / numSamples.toFloat()) * width
-            val mathX = ((screenX - originX) / scaleX).toDouble()
-            val mathY = SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, mathX)
-
-            if (!mathY.isNaN() && !mathY.isInfinite()) {
-                val screenY = originY - (mathY.toFloat() * scaleY)
-                val inBounds = screenY in (-height * 0.5f)..(height * 1.5f)
-                val isJump = !prevScreenY.isNaN() && abs(screenY - prevScreenY) > height * 0.75f
-
-                if (inBounds && !isJump) {
-                    if (firstPoint) {
-                        path.moveTo(screenX, screenY)
-                        firstPoint = false
-                    } else {
-                        path.lineTo(screenX, screenY)
-                    }
-                    prevScreenY = screenY
-                } else {
-                    firstPoint = true
-                    prevScreenY = Float.NaN
-                }
-            } else {
-                firstPoint = true
-                prevScreenY = Float.NaN
-            }
-        }
-
-        drawPath(
-            path = path,
-            color = curveColor,
-            style = Stroke(width = 3.5f, cap = StrokeCap.Round)
-        )
-
-        // 4. Optional Tangent Line dy/dx
-        if (showTangent) {
-            val y0 = SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, tangentX0)
-            val h = 1e-3
-            val slope = (SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, tangentX0 + h) -
-                    SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, tangentX0 - h)) / (2.0 * h)
-            if (!y0.isNaN() && !slope.isNaN() && !slope.isInfinite()) {
-                val tx = originX + tangentX0.toFloat() * scaleX
-                val ty = originY - y0.toFloat() * scaleY
-                val x1 = minMathX
-                val y1 = y0 + slope * (x1 - tangentX0)
-                val x2 = maxMathX
-                val y2 = y0 + slope * (x2 - tangentX0)
-                drawLine(
-                    color = tangentColor,
-                    start = Offset(originX + x1.toFloat() * scaleX, originY - y1.toFloat() * scaleY),
-                    end = Offset(originX + x2.toFloat() * scaleX, originY - y2.toFloat() * scaleY),
-                    strokeWidth = 2.5f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+        // 3. Plot Curve (Explicit / Implicit Marching Squares / Polar r(theta))
+        when (compiled2D.mode) {
+            com.sigmamath.solver.lens.Graph2DMode.IMPLICIT_FXY_ZERO -> {
+                val segments = com.sigmamath.solver.lens.MathGraphEngineCore.extractImplicitSegments(
+                    compiled = compiled2D,
+                    minX = minMathX,
+                    maxX = maxMathX,
+                    minY = minMathY,
+                    maxY = maxMathY,
+                    gridCols = 56,
+                    gridRows = 56
                 )
-                drawCircle(color = Color.White, radius = 7f, center = Offset(tx, ty))
-                drawCircle(color = tangentColor, radius = 5f, center = Offset(tx, ty))
+                val path = Path()
+                for (seg in segments) {
+                    path.moveTo(originX + seg.x1 * scaleX, originY - seg.y1 * scaleY)
+                    path.lineTo(originX + seg.x2 * scaleX, originY - seg.y2 * scaleY)
+                }
+                drawPath(path = path, color = curveColor, style = Stroke(width = 3.5f, cap = StrokeCap.Round))
             }
+            com.sigmamath.solver.lens.Graph2DMode.POLAR_R_THETA -> {
+                val path = Path()
+                var started = false
+                for (sample in polarSamples) {
+                    if (sample == null) {
+                        started = false
+                        continue
+                    }
+                    val sx = originX + sample.first.toFloat() * scaleX
+                    val sy = originY - sample.second.toFloat() * scaleY
+                    if (!started) {
+                        path.moveTo(sx, sy)
+                        started = true
+                    } else {
+                        path.lineTo(sx, sy)
+                    }
+                }
+                drawPath(path = path, color = curveColor, style = Stroke(width = 3.5f, cap = StrokeCap.Round))
+            }
+            com.sigmamath.solver.lens.Graph2DMode.EXPLICIT_Y_FX -> {
+                val path = Path()
+                val numSamples = 220
+                var firstPoint = true
+                var prevScreenY = Float.NaN
+
+                for (i in 0..numSamples) {
+                    val screenX = (i.toFloat() / numSamples.toFloat()) * width
+                    val mathX = ((screenX - originX) / scaleX).toDouble()
+                    val mathY = com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2D, mathX)
+
+                    if (!mathY.isNaN() && !mathY.isInfinite()) {
+                        val screenY = originY - (mathY.toFloat() * scaleY)
+                        val inBounds = screenY in (-height * 0.5f)..(height * 1.5f)
+                        val isJump = !prevScreenY.isNaN() && abs(screenY - prevScreenY) > height * 0.75f
+
+                        if (inBounds && !isJump) {
+                            if (firstPoint) {
+                                path.moveTo(screenX, screenY)
+                                firstPoint = false
+                            } else {
+                                path.lineTo(screenX, screenY)
+                            }
+                            prevScreenY = screenY
+                        } else {
+                            firstPoint = true
+                            prevScreenY = Float.NaN
+                        }
+                    } else {
+                        firstPoint = true
+                        prevScreenY = Float.NaN
+                    }
+                }
+
+                drawPath(
+                    path = path,
+                    color = curveColor,
+                    style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+                )
+
+                // 4. Optional Tangent Line dy/dx
+                if (showTangent) {
+                    val y0 = com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2D, tangentX0)
+                    val h = 1e-3
+                    val slope = (com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2D, tangentX0 + h) -
+                        com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2D, tangentX0 - h)) / (2.0 * h)
+                    if (!y0.isNaN() && !slope.isNaN() && !slope.isInfinite()) {
+                        val tx = originX + tangentX0.toFloat() * scaleX
+                        val ty = originY - y0.toFloat() * scaleY
+                        val x1 = minMathX
+                        val y1 = y0 + slope * (x1 - tangentX0)
+                        val x2 = maxMathX
+                        val y2 = y0 + slope * (x2 - tangentX0)
+                        drawLine(
+                            color = tangentColor,
+                            start = Offset(originX + x1.toFloat() * scaleX, originY - y1.toFloat() * scaleY),
+                            end = Offset(originX + x2.toFloat() * scaleX, originY - y2.toFloat() * scaleY),
+                            strokeWidth = 2.5f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                        )
+                        drawCircle(color = Color.White, radius = 7f, center = Offset(tx, ty))
+                        drawCircle(color = tangentColor, radius = 5f, center = Offset(tx, ty))
+                    }
+                }
+            }
+            com.sigmamath.solver.lens.Graph2DMode.INVALID -> Unit
         }
 
         // 5. Plot Roots (Green Dots)
@@ -827,21 +946,23 @@ fun InteractiveGraphCanvas(
             }
         }
 
-        // 8. Inspected Tap Marker
-        tappedX?.let { txMath ->
-            val tyMath = SmartMathEngine.evaluateFunctionAt(graphData.functionExpression, txMath)
-            if (!tyMath.isNaN() && !tyMath.isInfinite()) {
-                val px = originX + txMath.toFloat() * scaleX
-                val py = originY - tyMath.toFloat() * scaleY
-                drawLine(
-                    color = curveColor.copy(alpha = 0.45f),
-                    start = Offset(px, 0f),
-                    end = Offset(px, height),
-                    strokeWidth = 1.5f
-                )
-                if (py in 0f..height) {
-                    drawCircle(color = Color.White, radius = 7f, center = Offset(px, py))
-                    drawCircle(color = curveColor, radius = 5f, center = Offset(px, py))
+        // 8. Inspected Tap Marker (Explicit mode)
+        if (compiled2D.mode == com.sigmamath.solver.lens.Graph2DMode.EXPLICIT_Y_FX) {
+            tappedX?.let { txMath ->
+                val tyMath = com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(compiled2D, txMath)
+                if (!tyMath.isNaN() && !tyMath.isInfinite()) {
+                    val px = originX + txMath.toFloat() * scaleX
+                    val py = originY - tyMath.toFloat() * scaleY
+                    drawLine(
+                        color = curveColor.copy(alpha = 0.45f),
+                        start = Offset(px, 0f),
+                        end = Offset(px, height),
+                        strokeWidth = 1.5f
+                    )
+                    if (py in 0f..height) {
+                        drawCircle(color = Color.White, radius = 7f, center = Offset(px, py))
+                        drawCircle(color = curveColor, radius = 5f, center = Offset(px, py))
+                    }
                 }
             }
         }

@@ -502,6 +502,19 @@ object SymbolicMathHelper {
         return evalExpr(parsed, mapOf("x" to xVal), trigInDegrees = false)
     }
 
+    /**
+     * Evaluates a pre-parsed AST at arbitrary (x, y) coordinates (also binding r = sqrt(x²+y²) and theta = atan2(y, x)).
+     */
+    fun evaluateFunction2D(parsed: Expr, xVal: Double, yVal: Double): Double {
+        val rVal = sqrt(xVal * xVal + yVal * yVal)
+        val thetaVal = atan2(yVal, xVal)
+        return evalExpr(
+            parsed,
+            mapOf("x" to xVal, "y" to yVal, "r" to rVal, "theta" to thetaVal),
+            trigInDegrees = false
+        )
+    }
+
     // ==========================================
     // SYMBOLIC DIFFERENTIATION (AST + Rules)
     // ==========================================

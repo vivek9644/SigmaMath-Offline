@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -21,6 +22,13 @@ enum class AudioTutorState {
     ERROR
 }
 
+/**
+ * Interactive Bilingual Audio Tutor Engine:
+ * - True Word-Level Pause & Resume via Android API 26+ `UtteranceProgressListener.onRangeStart`
+ *   (with elapsed-time word boundary estimation fallback on OEM TTS engines that omit range callbacks).
+ * - Live word highlight range (`highlightedWordRange`), queue progress (`queueProgress`),
+ *   and dynamic playback speed control (`setSpeechRate`).
+ */
 class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
@@ -33,9 +41,31 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
     private val _currentSentence = MutableStateFlow("")
     val currentSentence: StateFlow<String> = _currentSentence.asStateFlow()
 
+    private val _highlightedWordRange = MutableStateFlow(IntRange.EMPTY)
+    val highlightedWordRange: StateFlow<IntRange> = _highlightedWordRange.asStateFlow()
+
+    private val _queueProgress = MutableStateFlow(0 to 0)
+    val queueProgress: StateFlow<Pair<Int, Int>> = _queueProgress.asStateFlow()
+
+    private val _speechRate = MutableStateFlow(0.95f)
+    val speechRate: StateFlow<Float> = _speechRate.asStateFlow()
+
     private var speechQueue: List<String> = emptyList()
     private var currentQueueIndex = 0
     private var currentLangCode = "en"
+
+    // Word-level resume tracking within the currently active sentence
+    @Volatile
+    private var currentSentenceBaseOffset = 0
+    @Volatile
+    private var lastRangeStartRelative = 0
+    @Volatile
+    private var hasRangeCallbackForUtterance = false
+    @Volatile
+    private var utteranceStartElapsedMs = 0L
+    @Volatile
+    private var pausedResumeOffset = 0
+
     @Volatile
     private var isCancelled = false
     @Volatile
@@ -83,21 +113,42 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
             override fun onStart(utteranceId: String?) {
                 val epoch = parseEpoch(utteranceId)
                 if (!isCancelled && epoch == playbackEpoch) {
+                    utteranceStartElapsedMs = SystemClock.elapsedRealtime()
+                    hasRangeCallbackForUtterance = false
+                    lastRangeStartRelative = 0
                     _state.value = AudioTutorState.SPEAKING
                 }
+            }
+
+            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                val epoch = parseEpoch(utteranceId)
+                if (isCancelled || epoch != playbackEpoch) return
+                hasRangeCallbackForUtterance = true
+                lastRangeStartRelative = start.coerceAtLeast(0)
+
+                val fullText = speechQueue.getOrNull(currentQueueIndex) ?: return
+                val absStart = (currentSentenceBaseOffset + start).coerceIn(0, fullText.length)
+                val absEnd = (currentSentenceBaseOffset + end).coerceIn(absStart, fullText.length)
+                _highlightedWordRange.value = if (absEnd > absStart) absStart until absEnd else IntRange.EMPTY
             }
 
             override fun onDone(utteranceId: String?) {
                 val epoch = parseEpoch(utteranceId)
                 if (isCancelled || epoch != playbackEpoch) return
                 currentQueueIndex++
+                currentSentenceBaseOffset = 0
+                pausedResumeOffset = 0
+                lastRangeStartRelative = 0
+                hasRangeCallbackForUtterance = false
                 if (currentQueueIndex < speechQueue.size) {
-                    speakNextInQueue(epoch)
+                    speakNextInQueue(epoch, startOffset = 0)
                 } else {
                     val cb = onQueueCompleteCallback
                     onQueueCompleteCallback = null
                     _state.value = AudioTutorState.IDLE
                     _currentSentence.value = ""
+                    _highlightedWordRange.value = IntRange.EMPTY
+                    _queueProgress.value = 0 to 0
                     cb?.let { mainHandler.post(it) }
                 }
             }
@@ -126,6 +177,8 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         onQueueCompleteCallback = null
         _state.value = AudioTutorState.ERROR
         _currentSentence.value = ""
+        _highlightedWordRange.value = IntRange.EMPTY
+        _queueProgress.value = 0 to 0
         cb?.let { mainHandler.post(it) }
     }
 
@@ -143,14 +196,26 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
             tts?.setLanguage(Locale.US)
         }
-        tts?.setSpeechRate(0.92f)
+        tts?.setSpeechRate(_speechRate.value)
         tts?.setPitch(1.02f)
     }
 
     /**
-     * Converts a MathSolution into clear, student-friendly spoken audio paragraphs.
-     * Automatically speaks in the exact same language (Hindi or English) in which the solution was generated!
+     * Dynamically adjusts TTS speech rate (`0.75f` .. `1.5f`).
+     * If currently speaking, immediately restarts cleanly at the exact current word with the new speed!
      */
+    fun setSpeechRate(rate: Float) {
+        val clamped = rate.coerceIn(0.65f, 1.6f)
+        _speechRate.value = clamped
+        if (isInitialized && tts != null) {
+            tts?.setSpeechRate(clamped)
+            if (_state.value == AudioTutorState.SPEAKING) {
+                pause()
+                resume()
+            }
+        }
+    }
+
     fun speakSolution(solution: MathSolution, language: String? = null) {
         val targetLang = when {
             language == "hi" -> "hi"
@@ -213,10 +278,6 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         startQueuePlayback(sentences, targetLang, onComplete = null)
     }
 
-    /**
-     * Speaks a single step or sentence with completion callback for synchronized UI step playback.
-     * Returns true if TTS playback was started or queued, false if TTS is unavailable on this device.
-     */
     fun speakStep(
         rawStepText: String,
         language: String? = null,
@@ -247,37 +308,59 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         isCancelled = false
         speechQueue = sentences
         currentQueueIndex = 0
+        currentSentenceBaseOffset = 0
+        pausedResumeOffset = 0
+        lastRangeStartRelative = 0
+        hasRangeCallbackForUtterance = false
         onQueueCompleteCallback = onComplete
+        _queueProgress.value = (if (sentences.isNotEmpty()) 1 else 0) to sentences.size
         _state.value = AudioTutorState.PREPARING
 
         if (!isInitialized) {
             pendingInitAction = {
                 if (!isCancelled && epoch == playbackEpoch && isInitialized) {
                     setTtsLanguage(targetLang)
-                    speakNextInQueue(epoch)
+                    speakNextInQueue(epoch, startOffset = 0)
                 }
             }
             return true
         }
 
         setTtsLanguage(targetLang)
-        speakNextInQueue(epoch)
+        speakNextInQueue(epoch, startOffset = 0)
         return true
     }
 
-    private fun speakNextInQueue(epoch: Long) {
+    private fun speakNextInQueue(epoch: Long, startOffset: Int) {
         if (isCancelled || epoch != playbackEpoch) return
         if (currentQueueIndex < speechQueue.size) {
-            val text = speechQueue[currentQueueIndex]
-            _currentSentence.value = text
+            val fullText = speechQueue[currentQueueIndex]
+            val safeOffset = computeWordBoundaryResumeOffset(fullText, startOffset)
+            val textToSpeak = if (safeOffset < fullText.length) fullText.substring(safeOffset) else ""
+
+            if (textToSpeak.isBlank()) {
+                // Already finished this sentence -> advance to next sentence seamlessly
+                currentQueueIndex++
+                currentSentenceBaseOffset = 0
+                pausedResumeOffset = 0
+                speakNextInQueue(epoch, startOffset = 0)
+                return
+            }
+
+            currentSentenceBaseOffset = safeOffset
+            lastRangeStartRelative = 0
+            hasRangeCallbackForUtterance = false
+            utteranceStartElapsedMs = SystemClock.elapsedRealtime()
+            _currentSentence.value = fullText
+            _queueProgress.value = (currentQueueIndex + 1) to speechQueue.size
             _state.value = AudioTutorState.SPEAKING
 
             try {
-                val utteranceId = "utt_${epoch}_$currentQueueIndex"
+                val utteranceId = "utt_${epoch}_${currentQueueIndex}_$safeOffset"
                 val params = Bundle().apply {
                     putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
                 }
-                val speakResult = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                val speakResult = tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
                 if (speakResult == TextToSpeech.ERROR) {
                     handleUtteranceError(utteranceId)
                 }
@@ -287,6 +370,8 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
                 onQueueCompleteCallback = null
                 _state.value = AudioTutorState.ERROR
                 _currentSentence.value = ""
+                _highlightedWordRange.value = IntRange.EMPTY
+                _queueProgress.value = 0 to 0
                 cb?.let { mainHandler.post(it) }
             }
         } else {
@@ -294,12 +379,31 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
             onQueueCompleteCallback = null
             _state.value = AudioTutorState.IDLE
             _currentSentence.value = ""
+            _highlightedWordRange.value = IntRange.EMPTY
+            _queueProgress.value = 0 to 0
             cb?.let { mainHandler.post(it) }
         }
     }
 
+    /**
+     * Pauses playback and snapshots the exact word offset inside the current sentence so
+     * [resume] continues seamlessly from that word rather than restarting the whole sentence!
+     */
     fun pause() {
         if (_state.value != AudioTutorState.SPEAKING) return
+        val fullText = speechQueue.getOrNull(currentQueueIndex)
+        if (fullText != null) {
+            val relativeOffset = if (hasRangeCallbackForUtterance) {
+                lastRangeStartRelative
+            } else {
+                val elapsed = (SystemClock.elapsedRealtime() - utteranceStartElapsedMs).coerceAtLeast(0L)
+                val currentSlice = fullText.substring(currentSentenceBaseOffset.coerceIn(0, fullText.length))
+                estimateCharOffsetByElapsedMs(currentSlice, elapsed, _speechRate.value)
+            }
+            val (nextBaseOffset, _) = computeResumeSlice(fullText, currentSentenceBaseOffset, relativeOffset)
+            pausedResumeOffset = nextBaseOffset
+        }
+
         isCancelled = true
         playbackEpoch++
         try {
@@ -310,12 +414,15 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         _state.value = AudioTutorState.PAUSED
     }
 
+    /**
+     * Resumes playback from the exact paused word within the current sentence!
+     */
     fun resume() {
         if (_state.value != AudioTutorState.PAUSED || !isInitialized || tts == null) return
         if (currentQueueIndex < speechQueue.size) {
             val epoch = ++playbackEpoch
             isCancelled = false
-            speakNextInQueue(epoch)
+            speakNextInQueue(epoch, startOffset = pausedResumeOffset)
         } else {
             _state.value = AudioTutorState.IDLE
         }
@@ -332,8 +439,14 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
             Log.e("AudioTutorEngine", "Error stopping TTS", e)
         }
         _currentSentence.value = ""
+        _highlightedWordRange.value = IntRange.EMPTY
+        _queueProgress.value = 0 to 0
         speechQueue = emptyList()
         currentQueueIndex = 0
+        currentSentenceBaseOffset = 0
+        pausedResumeOffset = 0
+        lastRangeStartRelative = 0
+        hasRangeCallbackForUtterance = false
     }
 
     fun stop() {
@@ -352,17 +465,65 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         }
     }
 
-    /**
-     * Converts mathematical equations and symbols into natural verbal words without corrupting English words.
-     */
     private fun cleanMathForSpeech(text: String, isHi: Boolean): String {
         return formatSpeechText(text, isHi)
     }
 
     companion object {
+        /**
+         * Pure JVM-testable helper: snaps [charPosition] cleanly to the start of the word
+         * containing it (skipping leading whitespace), so word-level resume never slices a word in half.
+         */
+        fun computeWordBoundaryResumeOffset(fullText: String, charPosition: Int): Int {
+            if (fullText.isEmpty()) return 0
+            val clamped = charPosition.coerceIn(0, fullText.length)
+            if (clamped == 0 || clamped >= fullText.length) return clamped
+
+            var idx = clamped
+            // If currently mid-word, step back to the start of that word
+            while (idx > 0 && !fullText[idx - 1].isWhitespace()) {
+                idx--
+            }
+            // Skip any leading whitespace
+            while (idx < fullText.length && fullText[idx].isWhitespace()) {
+                idx++
+            }
+            return idx
+        }
+
+        /**
+         * Pure JVM-testable helper: computes `(newAbsoluteOffset, remainingSubstring)` across
+         * single or multiple Pause/Resume cycles within the same sentence!
+         */
+        fun computeResumeSlice(
+            fullText: String,
+            spokenBaseOffset: Int,
+            relativeRangeStart: Int
+        ): Pair<Int, String> {
+            if (fullText.isEmpty()) return 0 to ""
+            val rawTarget = (spokenBaseOffset + relativeRangeStart).coerceIn(0, fullText.length)
+            val wordBoundary = computeWordBoundaryResumeOffset(fullText, rawTarget)
+            val remaining = if (wordBoundary < fullText.length) fullText.substring(wordBoundary) else ""
+            return wordBoundary to remaining
+        }
+
+        /**
+         * Fallback word-position estimator when an OEM TTS engine does not emit `onRangeStart`.
+         * Assumes ~14.5 characters/second at 1.0x speech rate.
+         */
+        fun estimateCharOffsetByElapsedMs(
+            remainingText: String,
+            elapsedMs: Long,
+            speechRate: Float
+        ): Int {
+            if (remainingText.isEmpty() || elapsedMs <= 250L) return 0
+            val charsPerSec = 14.5f * speechRate.coerceIn(0.65f, 1.6f)
+            val estimatedChars = ((elapsedMs / 1000f) * charsPerSec).toInt()
+            return estimatedChars.coerceIn(0, (remainingText.length - 1).coerceAtLeast(0))
+        }
+
         internal fun formatSpeechText(text: String, isHi: Boolean): String {
             var clean = text
-                // Strip decorative symbols & markdown
                 .replace(Regex("""[✓⚠️🎯💡⚡📋📐🎙️🔄📝📊🔴🟢🟡⚪━*_`]"""), " ")
                 .replace("\\frac{", " ")
                 .replace("\\sqrt{", if (isHi) " वर्गमूल " else " square root of ")
@@ -383,7 +544,6 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
                 .replace("^2", if (isHi) " स्क्वायर " else " squared ")
                 .replace("^3", if (isHi) " क्यूब " else " cubed ")
                 .replace("^", if (isHi) " की घात " else " to the power ")
-                // Word-boundary math keywords ONLY (never corrupts point, intercept, interval, determinant)
                 .replace(Regex("""\bint\b"""), if (isHi) " समाकलन " else " integral of ")
                 .replace("∫", if (isHi) " समाकलन " else " integral of ")
                 .replace(Regex("""\bdet\b"""), if (isHi) " सारणिक " else " determinant ")
@@ -414,7 +574,6 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
                 .replace("·", if (isHi) " गुणा " else " times ")
                 .replace("×", if (isHi) " गुणा " else " multiplied by ")
                 .replace("÷", if (isHi) " भाग " else " divided by ")
-                // Speak math fractions/divisions without corrupting prose slashes like "BODMAS / PEMDAS" or "LHS / RHS"
                 .replace(Regex("""(\d|\)|[xyzxyzXYZ])\s*/\s*(\d|\(|[xyzXYZ])""")) { mr ->
                     val sep = if (isHi) " बटा " else " over "
                     "${mr.groupValues[1]}$sep${mr.groupValues[2]}"

@@ -1,25 +1,42 @@
 package com.sigmamath.solver.data.repository
 
+import com.sigmamath.solver.core.util.BackupImportResult
+import com.sigmamath.solver.core.util.HistoryBackupManager
 import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.data.engine.SmartMathEngine
+import com.sigmamath.solver.data.local.CustomFormulaEntity
+import com.sigmamath.solver.data.local.FormulaBookmarkEntity
+import com.sigmamath.solver.data.local.FormulaDao
 import com.sigmamath.solver.data.local.ProblemDao
 import com.sigmamath.solver.data.local.ProblemEntity
+import com.sigmamath.solver.data.model.MathFormula
 import com.sigmamath.solver.data.model.MathSolution
 import com.sigmamath.solver.data.model.SolutionStep
 import com.sigmamath.solver.lens.EquationNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 class MathRepository(
-    private val problemDao: ProblemDao
+    private val problemDao: ProblemDao,
+    private val formulaDao: FormulaDao? = null
 ) {
     val allProblems: Flow<List<ProblemEntity>> = problemDao.getAllProblems()
     val allHistory: Flow<List<ProblemEntity>> = problemDao.getAllHistoryFlow().flowOn(Dispatchers.IO)
     val favoriteProblems: Flow<List<ProblemEntity>> = problemDao.getFavoriteProblems()
+
+    val customFormulas: Flow<List<MathFormula>> =
+        formulaDao?.getAllCustomFormulasFlow()?.map { list -> list.map { it.toMathFormula() } }
+            ?: flowOf(emptyList())
+
+    val bookmarkedFormulaIds: Flow<Set<String>> =
+        formulaDao?.getBookmarkedFormulaIdsFlow()?.map { it.toSet() }
+            ?: flowOf(emptySet())
 
     fun searchProblems(query: String): Flow<List<ProblemEntity>> {
         return problemDao.searchProblems(query)
@@ -158,6 +175,104 @@ class MathRepository(
 
     suspend fun clearHistory() {
         problemDao.clearAll()
+    }
+
+    // =========================================================================
+    // CUSTOM FORMULAS & FORMULA BOOKMARKS
+    // =========================================================================
+    suspend fun addCustomFormula(
+        title: String,
+        titleHi: String,
+        category: String,
+        formula: String,
+        description: String,
+        example: String
+    ) = withContext(Dispatchers.IO) {
+        val dao = formulaDao ?: return@withContext
+        val entity = CustomFormulaEntity(
+            id = "custom_${System.currentTimeMillis()}_${(1000..9999).random()}",
+            title = title.trim(),
+            titleHi = titleHi.trim().ifBlank { title.trim() },
+            category = category.trim().ifBlank { "Custom" },
+            formula = formula.trim(),
+            description = description.trim(),
+            descriptionHi = description.trim(),
+            example = example.trim().ifBlank { formula.trim() }
+        )
+        dao.insertCustomFormula(entity)
+    }
+
+    suspend fun deleteCustomFormula(id: String) = withContext(Dispatchers.IO) {
+        val dao = formulaDao ?: return@withContext
+        dao.deleteCustomFormulaById(id)
+        dao.removeBookmark(id)
+    }
+
+    suspend fun setFormulaBookmarked(formulaId: String, bookmarked: Boolean) = withContext(Dispatchers.IO) {
+        val dao = formulaDao ?: return@withContext
+        if (bookmarked) {
+            dao.addBookmark(FormulaBookmarkEntity(formulaId = formulaId))
+        } else {
+            dao.removeBookmark(formulaId)
+        }
+    }
+
+    // =========================================================================
+    // LOSSLESS JSON BACKUP / RESTORE & CSV EXPORT
+    // =========================================================================
+    suspend fun exportHistoryToJson(): String = withContext(Dispatchers.IO) {
+        val problems = problemDao.getAllProblemsSnapshot()
+        val customFormulas = formulaDao?.getAllCustomFormulasSnapshot() ?: emptyList()
+        val bookmarks = formulaDao?.getAllBookmarksSnapshot()?.map { it.formulaId } ?: emptyList()
+        HistoryBackupManager.exportToJson(problems, customFormulas, bookmarks)
+    }
+
+    suspend fun exportHistoryToCsv(): String = withContext(Dispatchers.IO) {
+        val problems = problemDao.getAllProblemsSnapshot()
+        HistoryBackupManager.exportToCsv(problems)
+    }
+
+    suspend fun importHistoryFromJson(rawJson: String): BackupImportResult = withContext(Dispatchers.IO) {
+        val parsed = HistoryBackupManager.parseBackupJson(rawJson)
+        val existingKeys = problemDao.getAllProblemsSnapshot()
+            .map { HistoryBackupManager.dedupKey(it) }
+            .toHashSet()
+
+        val toInsert = mutableListOf<ProblemEntity>()
+        var skipped = 0
+        for (p in parsed.problems) {
+            val key = HistoryBackupManager.dedupKey(p)
+            if (existingKeys.add(key)) {
+                toInsert.add(p)
+            } else {
+                skipped++
+            }
+        }
+        if (toInsert.isNotEmpty()) {
+            problemDao.insertProblems(toInsert)
+        }
+
+        val dao = formulaDao
+        var importedFormulas = 0
+        var importedBookmarks = 0
+        if (dao != null) {
+            if (parsed.customFormulas.isNotEmpty()) {
+                dao.insertCustomFormulas(parsed.customFormulas)
+                importedFormulas = parsed.customFormulas.size
+            }
+            if (parsed.bookmarkedFormulaIds.isNotEmpty()) {
+                val bookmarkEntities = parsed.bookmarkedFormulaIds.map { FormulaBookmarkEntity(formulaId = it) }
+                dao.insertBookmarks(bookmarkEntities)
+                importedBookmarks = bookmarkEntities.size
+            }
+        }
+
+        BackupImportResult(
+            importedProblems = toInsert.size,
+            skippedDuplicates = skipped,
+            importedFormulas = importedFormulas,
+            importedBookmarks = importedBookmarks
+        )
     }
 
     fun decodeSolution(entity: ProblemEntity): MathSolution {

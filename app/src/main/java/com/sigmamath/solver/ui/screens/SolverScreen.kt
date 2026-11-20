@@ -92,9 +92,14 @@ fun SolverScreen(
     val language by viewModel.language.collectAsState()
     val isHindi = language == "hi"
     val audioTutorState by viewModel.audioTutorState.collectAsState()
+    val audioTutorSentence by viewModel.audioTutorSentence.collectAsState()
+    val audioHighlightedWordRange by viewModel.audioHighlightedWordRange.collectAsState()
+    val audioQueueProgress by viewModel.audioQueueProgress.collectAsState()
+    val audioSpeechRate by viewModel.audioSpeechRate.collectAsState()
     val practiceProblem by viewModel.practiceProblem.collectAsState()
     val isSpeaking = audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.SPEAKING ||
         audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.PREPARING
+    val isAudioPaused = audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.PAUSED
 
     var textFieldValue by remember {
         mutableStateOf(
@@ -124,6 +129,7 @@ fun SolverScreen(
     val voiceState by voiceRecognizer.voiceState.collectAsState()
     val voiceRms by voiceRecognizer.rmsLevel.collectAsState()
     val voicePartial by voiceRecognizer.partialText.collectAsState()
+    val voiceNormalizedPartial by voiceRecognizer.normalizedPartialText.collectAsState()
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -839,6 +845,17 @@ fun SolverScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            if (voiceNormalizedPartial.isNotBlank() && voiceNormalizedPartial != voicePartial) {
+                                                Text(
+                                                    text = "📐 $voiceNormalizedPartial",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                         FilledTonalButton(
                                             onClick = { voiceRecognizer.stopListening() },
@@ -1004,13 +1021,21 @@ fun SolverScreen(
                             solution = state.solution,
                             isHindi = isHindi,
                             isSpeaking = isSpeaking,
+                            isAudioPaused = isAudioPaused,
+                            currentAudioSentence = audioTutorSentence,
+                            highlightedWordRange = audioHighlightedWordRange,
+                            audioQueueProgress = audioQueueProgress,
+                            audioSpeechRate = audioSpeechRate,
                             onToggleAudio = { activeSolution ->
-                                if (isSpeaking) {
-                                    viewModel.stopAudioSolution()
-                                } else {
-                                    viewModel.playAudioSolution(activeSolution)
+                                when {
+                                    isSpeaking -> viewModel.pauseAudioSolution()
+                                    isAudioPaused -> viewModel.resumeAudioSolution()
+                                    else -> viewModel.playAudioSolution(activeSolution)
                                 }
                             },
+                            onPauseAudio = { viewModel.pauseAudioSolution() },
+                            onResumeAudio = { viewModel.resumeAudioSolution() },
+                            onChangeAudioSpeed = { rate -> viewModel.setAudioSpeechRate(rate) },
                             onSpeakStep = { stepSpeech, onDone ->
                                 viewModel.playAudioStep(stepSpeech, isHindi, onDone)
                             },

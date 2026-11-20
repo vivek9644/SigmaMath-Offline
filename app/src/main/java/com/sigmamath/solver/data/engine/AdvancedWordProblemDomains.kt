@@ -388,7 +388,7 @@ object AdvancedWordProblemDomains {
         isHi: Boolean
     ): MathSolution? {
         if (total <= 0L || fav < 0L || fav > total) return null
-        val frac = SmartMathEngine.Fraction(fav, total).reduce()
+        val frac = FractionAndPercentageSolver.Fraction(fav, total).reduce()
         val dec = frac.toDecimal()
         val pct = dec * 100.0
         val fracStr = if (frac.den == 1L) "${frac.num}" else "${frac.num}/${frac.den}"

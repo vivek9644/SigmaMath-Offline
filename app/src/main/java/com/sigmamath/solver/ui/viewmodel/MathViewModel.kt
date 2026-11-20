@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.sigmamath.solver.SigmaMathApplication
 import com.sigmamath.solver.core.audio.AudioTutorEngine
 import com.sigmamath.solver.core.audio.AudioTutorState
+import com.sigmamath.solver.core.util.BackupImportResult
 import com.sigmamath.solver.core.util.Result
 import com.sigmamath.solver.data.engine.PracticeProblem
 import com.sigmamath.solver.data.engine.PracticeProblemGenerator
@@ -16,9 +17,11 @@ import com.sigmamath.solver.data.local.PreferencesManager
 import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.local.UserPreferences
 import com.sigmamath.solver.data.model.ErrorType
+import com.sigmamath.solver.data.model.MathFormula
 import com.sigmamath.solver.data.model.MathSolution
 import com.sigmamath.solver.data.model.MathUiState
 import com.sigmamath.solver.data.model.SolverUiState
+import com.sigmamath.solver.data.repository.FormulaRepository
 import com.sigmamath.solver.data.repository.MathRepository
 import com.sigmamath.solver.di.DefaultAppContainer
 import com.sigmamath.solver.domain.exception.ErrorHandler
@@ -77,6 +80,16 @@ open class MathViewModel(
 
     val favoriteHistory: StateFlow<List<ProblemEntity>> = getHistoryUseCase.getFavoriteHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customFormulas: StateFlow<List<MathFormula>> = repository.customFormulas
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allFormulas: StateFlow<List<MathFormula>> = customFormulas
+        .map { custom -> custom + FormulaRepository.formulas }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FormulaRepository.formulas)
+
+    val bookmarkedFormulaIds: StateFlow<Set<String>> = repository.bookmarkedFormulaIds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -371,6 +384,40 @@ open class MathViewModel(
         }
     }
 
+    fun toggleFormulaBookmark(formulaId: String) {
+        val currentlySaved = bookmarkedFormulaIds.value.contains(formulaId)
+        viewModelScope.launch {
+            repository.setFormulaBookmarked(formulaId, !currentlySaved)
+        }
+    }
+
+    fun addCustomFormula(
+        title: String,
+        titleHi: String,
+        category: String,
+        formula: String,
+        description: String,
+        example: String
+    ) {
+        if (title.isBlank() || formula.isBlank()) return
+        viewModelScope.launch {
+            repository.addCustomFormula(title, titleHi, category, formula, description, example)
+        }
+    }
+
+    fun deleteCustomFormula(id: String) {
+        viewModelScope.launch {
+            repository.deleteCustomFormula(id)
+        }
+    }
+
+    suspend fun exportHistoryToJson(): String = repository.exportHistoryToJson()
+
+    suspend fun exportHistoryToCsv(): String = repository.exportHistoryToCsv()
+
+    suspend fun importHistoryFromJson(rawJson: String): BackupImportResult =
+        repository.importHistoryFromJson(rawJson)
+
     fun updateLanguage(lang: String) {
         viewModelScope.launch {
             val currentPrefs = _userPreferences.value
@@ -402,6 +449,10 @@ open class MathViewModel(
 
     val audioTutorEngine by lazy { AudioTutorEngine(getApplication()) }
     val audioTutorState: StateFlow<AudioTutorState> by lazy { audioTutorEngine.state }
+    val audioTutorSentence: StateFlow<String> by lazy { audioTutorEngine.currentSentence }
+    val audioHighlightedWordRange: StateFlow<IntRange> by lazy { audioTutorEngine.highlightedWordRange }
+    val audioQueueProgress: StateFlow<Pair<Int, Int>> by lazy { audioTutorEngine.queueProgress }
+    val audioSpeechRate: StateFlow<Float> by lazy { audioTutorEngine.speechRate }
 
     private val _practiceProblem = MutableStateFlow<PracticeProblem?>(null)
     val practiceProblem: StateFlow<PracticeProblem?> = _practiceProblem.asStateFlow()
@@ -432,6 +483,10 @@ open class MathViewModel(
 
     fun stopAudioSolution() {
         audioTutorEngine.stop()
+    }
+
+    fun setAudioSpeechRate(rate: Float) {
+        audioTutorEngine.setSpeechRate(rate)
     }
 
     fun generateSimilarPracticeProblem(problem: String, category: String) {

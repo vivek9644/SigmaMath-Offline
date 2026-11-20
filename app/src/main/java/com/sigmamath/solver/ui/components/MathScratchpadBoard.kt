@@ -1,27 +1,35 @@
 package com.sigmamath.solver.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,6 +37,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,11 +62,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.core.util.Logger
+import com.sigmamath.solver.lens.InkModelStatus
 import com.sigmamath.solver.lens.InkScriptMode
 import com.sigmamath.solver.lens.InkStrokeData
 import com.sigmamath.solver.lens.MathDigitalInkHelper
@@ -74,10 +87,10 @@ enum class ScratchpadBoardState {
 }
 
 /**
- * Reusable Digital Ink Handwriting Pad:
- * Captures stroke trajectories with timestamps, recognizes equations & Hindi word problems via
- * ML Kit Digital Ink Recognition (+ 2D spatial fraction/superscript parsing + offline OCR fallback),
- * and feeds recognized math directly into SigmaMath's solver.
+ * Modern Reusable Digital Ink Handwriting Pad:
+ * - Multi-fraction 2D spatial recognition (`1/2 + 3/4`, `(x+1)/2 + (x-1)/3 = 5`)
+ * - Offline Smart Mode works immediately on first install (with 1-tap ML Kit Digital Ink model download pill)
+ * - Notebook dot-grid guide, Undo/Redo, editable recognized preview + quick math symbol chips
  */
 @Composable
 fun MathScratchpadBoard(
@@ -87,13 +100,14 @@ fun MathScratchpadBoard(
     modifier: Modifier = Modifier
 ) {
     val strokes = remember { mutableStateListOf<InkStrokeData>() }
+    val redoStack = remember { mutableStateListOf<InkStrokeData>() }
     val currentPoints = remember { mutableStateListOf<Offset>() }
     val currentTimestamps = remember { mutableStateListOf<Long>() }
 
     var scriptMode by remember(isHindi) {
         mutableStateOf(if (isHindi) InkScriptMode.HINDI_DEVA else InkScriptMode.MATH_EN)
     }
-    var isInkModelReady by remember { mutableStateOf(false) }
+    var modelStatus by remember { mutableStateOf(InkModelStatus.CHECKING) }
 
     val availableColors = remember(darkSurfaceStyle) {
         if (darkSurfaceStyle) {
@@ -120,20 +134,42 @@ fun MathScratchpadBoard(
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var boardState by remember { mutableStateOf(ScratchpadBoardState.EMPTY) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var editablePreview by remember { mutableStateOf("") }
+    var showPreviewBar by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val isSolving = boardState == ScratchpadBoardState.SOLVING
 
-    LaunchedEffect(scriptMode) {
-        isInkModelReady = withContext(Dispatchers.IO) {
-            MathDigitalInkHelper.isModelDownloaded(scriptMode) ||
-                MathDigitalInkHelper.ensureModelDownloadedAsync(scriptMode)
+    fun refreshOrDownloadModel(forceDownload: Boolean) {
+        scope.launch {
+            modelStatus = InkModelStatus.CHECKING
+            val already = withContext(Dispatchers.IO) { MathDigitalInkHelper.isModelDownloaded(scriptMode) }
+            if (already) {
+                modelStatus = InkModelStatus.READY
+                return@launch
+            }
+            if (forceDownload) {
+                modelStatus = InkModelStatus.DOWNLOADING
+                val ok = MathDigitalInkHelper.ensureModelDownloadedAsync(scriptMode)
+                modelStatus = if (ok) InkModelStatus.READY else InkModelStatus.OFFLINE_FALLBACK
+            } else {
+                // Try silent download once, gracefully settle into Offline Smart Mode without blocking user
+                modelStatus = InkModelStatus.DOWNLOADING
+                val ok = MathDigitalInkHelper.ensureModelDownloadedAsync(scriptMode)
+                modelStatus = if (ok) InkModelStatus.READY else InkModelStatus.OFFLINE_FALLBACK
+            }
         }
     }
 
+    LaunchedEffect(scriptMode) {
+        refreshOrDownloadModel(forceDownload = false)
+    }
+
     val containerBg = if (darkSurfaceStyle) Color(0xFF0B0F19) else MaterialTheme.colorScheme.surface
-    val canvasBg = if (darkSurfaceStyle) Color(0xFF121826) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    val canvasBg = if (darkSurfaceStyle) Color(0xFF121826) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
     val canvasBorder = if (darkSurfaceStyle) Color(0xFF232D42) else MaterialTheme.colorScheme.outlineVariant
+    val dotGridColor = if (darkSurfaceStyle) Color(0x2294A3B8) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val buttonBg = if (darkSurfaceStyle) Color(0xFF1E2638) else MaterialTheme.colorScheme.surfaceVariant
+    val primaryTextColor = if (darkSurfaceStyle) Color.White else MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = modifier
@@ -141,7 +177,7 @@ fun MathScratchpadBoard(
             .background(containerBg)
             .padding(10.dp)
     ) {
-        // Top Toolbar: Pen Colors + Script Switch + Width + Undo + Clear
+        // Top Toolbar: Pen Colors + Script Switch + Width + Undo + Redo + Clear
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,7 +193,7 @@ fun MathScratchpadBoard(
                     val isSelected = color == selectedColor
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(22.dp)
                             .clip(CircleShape)
                             .background(if (isSolving) color.copy(alpha = 0.45f) else color)
                             .border(
@@ -171,7 +207,6 @@ fun MathScratchpadBoard(
 
                 Spacer(Modifier.width(4.dp))
 
-                // Script toggle: EN/Math vs HI/Devanagari
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = buttonBg,
@@ -202,45 +237,64 @@ fun MathScratchpadBoard(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = { strokeWidth = if (strokeWidth < 7f) 9f else 5f },
                     enabled = !isSolving,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .background(buttonBg, RoundedCornerShape(8.dp))
                 ) {
                     Icon(
                         Icons.Default.Edit,
                         contentDescription = if (isHindi) "स्ट्रोक मोटाई" else "Stroke Width",
-                        tint = if (strokeWidth >= 7f) Color(0xFF00E5FF) else (if (darkSurfaceStyle) Color.White else MaterialTheme.colorScheme.onSurface),
-                        modifier = Modifier.size(17.dp)
+                        tint = if (strokeWidth >= 7f) Color(0xFF00E5FF) else primaryTextColor,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
                 IconButton(
                     onClick = {
                         if (strokes.isNotEmpty() && !isSolving) {
-                            strokes.removeAt(strokes.lastIndex)
+                            redoStack.add(strokes.removeAt(strokes.lastIndex))
                             statusMessage = null
                             boardState = if (strokes.isEmpty()) ScratchpadBoardState.EMPTY else ScratchpadBoardState.DRAWING
                         }
                     },
                     enabled = strokes.isNotEmpty() && !isSolving,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .background(buttonBg, RoundedCornerShape(8.dp))
                         .testTag("scratchpad_undo_btn")
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Undo,
                         contentDescription = if (isHindi) "पूर्ववत" else "Undo",
-                        tint = if (strokes.isNotEmpty() && !isSolving) {
-                            if (darkSurfaceStyle) Color.White else MaterialTheme.colorScheme.onSurface
-                        } else Color(0xFF64748B),
-                        modifier = Modifier.size(17.dp)
+                        tint = if (strokes.isNotEmpty() && !isSolving) primaryTextColor else Color(0xFF64748B),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        if (redoStack.isNotEmpty() && !isSolving) {
+                            strokes.add(redoStack.removeAt(redoStack.lastIndex))
+                            boardState = ScratchpadBoardState.DRAWING
+                        }
+                    },
+                    enabled = redoStack.isNotEmpty() && !isSolving,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(buttonBg, RoundedCornerShape(8.dp))
+                        .testTag("scratchpad_redo_btn")
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = if (isHindi) "पुनः करें" else "Redo",
+                        tint = if (redoStack.isNotEmpty() && !isSolving) primaryTextColor else Color(0xFF64748B),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
@@ -248,29 +302,32 @@ fun MathScratchpadBoard(
                     onClick = {
                         if (!isSolving) {
                             strokes.clear()
+                            redoStack.clear()
                             currentPoints.clear()
                             currentTimestamps.clear()
                             statusMessage = null
+                            editablePreview = ""
+                            showPreviewBar = false
                             boardState = ScratchpadBoardState.EMPTY
                         }
                     },
-                    enabled = (strokes.isNotEmpty() || currentPoints.isNotEmpty() || statusMessage != null) && !isSolving,
+                    enabled = (strokes.isNotEmpty() || currentPoints.isNotEmpty() || statusMessage != null || showPreviewBar) && !isSolving,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .background(buttonBg, RoundedCornerShape(8.dp))
                         .testTag("scratchpad_clear_btn")
                 ) {
                     Icon(
                         Icons.Default.Clear,
                         contentDescription = if (isHindi) "साफ़ करें" else "Clear",
-                        tint = if (!isSolving && (strokes.isNotEmpty() || statusMessage != null)) Color(0xFFFF5252) else Color(0xFF64748B),
-                        modifier = Modifier.size(17.dp)
+                        tint = if (!isSolving && (strokes.isNotEmpty() || statusMessage != null || showPreviewBar)) Color(0xFFFF5252) else Color(0xFF64748B),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
         }
 
-        // Drawing Canvas Surface
+        // Drawing Canvas Surface with subtle Dot-Grid writing guide
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -285,6 +342,7 @@ fun MathScratchpadBoard(
                         onDragStart = { offset ->
                             boardState = ScratchpadBoardState.DRAWING
                             statusMessage = null
+                            redoStack.clear()
                             currentPoints.clear()
                             currentTimestamps.clear()
                             currentPoints.add(offset)
@@ -328,6 +386,18 @@ fun MathScratchpadBoard(
                 .testTag("scratchpad_canvas")
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                // Subtle notebook dot grid for tidy alignment of multi-fractions
+                val spacing = 26.dp.toPx()
+                var gx = spacing
+                while (gx < size.width) {
+                    var gy = spacing
+                    while (gy < size.height) {
+                        drawCircle(color = dotGridColor, radius = 1.4f, center = Offset(gx, gy))
+                        gy += spacing
+                    }
+                    gx += spacing
+                }
+
                 strokes.forEach { stroke ->
                     if (stroke.points.size == 1) {
                         drawCircle(
@@ -379,19 +449,74 @@ fun MathScratchpadBoard(
                 }
             }
 
+            // Floating top-end Model Status Pill (clickable to retry download if offline)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = when (modelStatus) {
+                    InkModelStatus.READY -> Color(0xFF10B981).copy(alpha = 0.16f)
+                    InkModelStatus.OFFLINE_FALLBACK -> Color(0xFFF59E0B).copy(alpha = 0.16f)
+                    else -> buttonBg.copy(alpha = 0.85f)
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = modelStatus == InkModelStatus.OFFLINE_FALLBACK) {
+                        refreshOrDownloadModel(forceDownload = true)
+                    }
+                    .testTag("scratchpad_model_status_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    when (modelStatus) {
+                        InkModelStatus.READY -> {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(12.dp))
+                            Text(
+                                text = if (isHindi) "Digital Ink तैयार" else "Digital Ink Ready",
+                                color = Color(0xFF10B981),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        InkModelStatus.DOWNLOADING, InkModelStatus.CHECKING -> {
+                            CircularProgressIndicator(strokeWidth = 1.5.dp, modifier = Modifier.size(11.dp), color = Color(0xFF38BDF8))
+                            Text(
+                                text = if (isHindi) "इंक पैक लोड हो रहा..." else "Loading Ink Pack...",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        InkModelStatus.OFFLINE_FALLBACK -> {
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(12.dp))
+                            Text(
+                                text = if (isHindi) "ऑफ़लाइन स्मार्ट मोड • डाउनलोड" else "Offline Smart Mode • Get Ink",
+                                color = Color(0xFFF59E0B),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             if (strokes.isEmpty() && currentPoints.isEmpty()) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (isHindi) "✍️ उंगली से समीकरण या भिन्न यहाँ लिखें" else "✍️ Write equations or fractions here",
+                        text = if (isHindi) "✍️ समीकरण या एक से अधिक भिन्न यहाँ लिखें" else "✍️ Write equations or multiple fractions here",
                         color = if (darkSurfaceStyle) Color(0xFF7B8CA8) else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (isHindi) "उदा. 2x + 5 = 15, x², या (3/4)" else "e.g. 2x + 5 = 15, x^2, or 3/4",
+                        text = if (isHindi) "उदा. 1/2 + 3/4,  2x + 5 = 15,  √144" else "e.g. 1/2 + 3/4,  2x + 5 = 15,  √144",
                         color = if (darkSurfaceStyle) Color(0xFF52627E) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontSize = 11.sp
                     )
@@ -399,6 +524,90 @@ fun MathScratchpadBoard(
             }
         }
 
+        // Editable Quick-Fix Recognized Preview Bar (lets offline users polish √ / ∫ / x² in 1 tap)
+        AnimatedVisibility(visible = showPreviewBar) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = editablePreview,
+                        onValueChange = { editablePreview = it },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("scratchpad_preview_edit"),
+                        textStyle = TextStyle(
+                            color = primaryTextColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        ),
+                        label = {
+                            Text(
+                                text = if (isHindi) "पहचाना गया समीकरण (सुधारें या हल करें)" else "Recognized Equation (Edit or Solve)",
+                                fontSize = 10.sp
+                            )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFF38BDF8),
+                            unfocusedBorderColor = canvasBorder,
+                            focusedTextColor = primaryTextColor,
+                            unfocusedTextColor = primaryTextColor
+                        )
+                    )
+                    Button(
+                        onClick = {
+                            val trimmed = editablePreview.trim()
+                            if (trimmed.isNotBlank()) onSolveEquation(trimmed)
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981), contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(if (isHindi) "हल" else "Go", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Quick Math Symbol Helper Chips (especially helpful offline for √, ∫, ^2, ÷)
+                val quickSymbols = remember { listOf("+", "-", "*", "/", "=", "^2", "sqrt(", "∫", "(", ")") }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    quickSymbols.forEach { sym ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = buttonBg,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { editablePreview += sym }
+                        ) {
+                            Text(
+                                text = sym,
+                                color = primaryTextColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Status & Instant Solve Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -406,10 +615,10 @@ fun MathScratchpadBoard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val defaultHint = if (isInkModelReady) {
-                if (isHindi) "Digital Ink तैयार है" else "Digital Ink Ready"
-            } else {
-                if (isHindi) "ऑफ़लाइन लिखावट मोड" else "Offline Ink Mode"
+            val defaultHint = when (modelStatus) {
+                InkModelStatus.READY -> if (isHindi) "मल्टी-भिन्न व हस्तलेखन तैयार ✓" else "Multi-fraction & Ink ready ✓"
+                InkModelStatus.OFFLINE_FALLBACK -> if (isHindi) "ऑफ़लाइन स्मार्ट मोड सक्रिय (इंटरनेट बिना)" else "Offline Smart Mode active (no internet)"
+                else -> if (isHindi) "इंक इंजन तैयार हो रहा है..." else "Preparing ink engine..."
             }
             Text(
                 text = statusMessage ?: defaultHint,
@@ -436,15 +645,20 @@ fun MathScratchpadBoard(
 
                     scope.launch {
                         try {
-                            val recognized = MathDigitalInkHelper.recognizeHandwriting(
+                            val result = MathDigitalInkHelper.recognizeHandwritingDetailed(
                                 strokes = strokes.toList(),
                                 canvasSize = canvasSize,
                                 scriptMode = scriptMode
                             )
-                            if (!recognized.isNullOrBlank()) {
+                            if (result != null && result.text.isNotBlank()) {
                                 boardState = ScratchpadBoardState.SOLVED
-                                statusMessage = if (isHindi) "पहचाना गया: $recognized" else "Recognized: $recognized"
-                                onSolveEquation(recognized)
+                                editablePreview = result.text
+                                showPreviewBar = true
+                                val fracNote = if (result.fractionCount > 1) {
+                                    if (isHindi) " (${result.fractionCount} भिन्न)" else " (${result.fractionCount} fractions)"
+                                } else ""
+                                statusMessage = if (isHindi) "पहचाना गया$fracNote: ${result.text}" else "Recognized$fracNote: ${result.text}"
+                                onSolveEquation(result.text)
                             } else {
                                 boardState = ScratchpadBoardState.ERROR
                                 statusMessage = if (isHindi) "लिखावट स्पष्ट नहीं पढ़ी जा सकी। थोड़ा बड़ा लिखकर देखें!" else "Could not clearly read writing. Try writing larger!"

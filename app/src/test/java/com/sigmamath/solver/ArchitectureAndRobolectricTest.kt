@@ -88,15 +88,17 @@ class ArchitectureAndRobolectricTest {
     }
 
     @Test
-    fun testInstallationIdPersistenceAndUniqueness() {
+    fun testConsentAndThemePreferencesPersistence() {
         val prefs = appContainer.preferencesManager
-        val id1 = prefs.getOrCreateInstallationId()
-        assertNotNull("Installation ID should not be null", id1)
-        assertTrue("Installation ID should start with inst_", id1.startsWith("inst_"))
-        assertTrue("Installation ID should have sufficient length", id1.length > 15)
+        prefs.setTermsAndPrivacyAccepted(true)
+        prefs.setThemeMode("light")
 
-        val id2 = prefs.getOrCreateInstallationId()
-        assertEquals("Installation ID must be persistent across calls", id1, id2)
+        assertTrue("Consent acceptance should persist", prefs.getPreferences().hasAcceptedTermsAndPrivacy)
+        assertEquals("light", prefs.getPreferences().themeMode)
+
+        // Invalid theme mode falls back safely to "system"
+        prefs.setThemeMode("invalid_mode")
+        assertEquals("system", prefs.getPreferences().themeMode)
     }
 
     @Test

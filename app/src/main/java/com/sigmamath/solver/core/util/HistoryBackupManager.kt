@@ -31,6 +31,12 @@ data class BackupImportResult(
 object HistoryBackupManager {
 
     const val CURRENT_SCHEMA_VERSION = 2
+    const val MAX_BACKUP_CHARS = 5_000_000
+    const val MAX_IMPORT_PROBLEMS = 10_000
+    const val MAX_IMPORT_FORMULAS = 1_000
+    const val MAX_IMPORT_BOOKMARKS = 1_000
+    const val MAX_FIELD_LEN = 4_000
+    private const val MAX_STEPS_LEN = 64_000
     private const val UTF8_BOM = "\uFEFF"
 
     fun exportToJson(
@@ -123,15 +129,27 @@ object HistoryBackupManager {
     }
 
     fun escapeCsvField(raw: String): String {
-        val needsQuoting = raw.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        val trimmedLeading = raw.trimStart(' ')
+        val isFormulaTrigger = trimmedLeading.isNotEmpty() &&
+            (trimmedLeading[0] == '=' ||
+                trimmedLeading[0] == '+' ||
+                trimmedLeading[0] == '-' ||
+                trimmedLeading[0] == '@' ||
+                trimmedLeading[0] == '\t' ||
+                trimmedLeading[0] == '\r')
+        val safeValue = if (isFormulaTrigger) "'$raw" else raw
+        val needsQuoting = safeValue.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
         return if (needsQuoting) {
-            "\"" + raw.replace("\"", "\"\"") + "\""
+            "\"" + safeValue.replace("\"", "\"\"") + "\""
         } else {
-            raw
+            safeValue
         }
     }
 
     fun parseBackupJson(rawJson: String): ParsedBackupData {
+        if (rawJson.length > MAX_BACKUP_CHARS) {
+            throw IllegalArgumentException("Backup file exceeds maximum allowed size.")
+        }
         val trimmed = rawJson.trim().removePrefix(UTF8_BOM)
         if (trimmed.isBlank()) {
             throw IllegalArgumentException("Backup file is empty.")
@@ -139,8 +157,8 @@ object HistoryBackupManager {
 
         val root = try {
             JSONObject(trimmed)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Invalid JSON backup format: ${e.message}")
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Invalid JSON backup format.")
         }
 
         val schemaVersion = root.optInt("schemaVersion", 1)
@@ -150,33 +168,34 @@ object HistoryBackupManager {
         val problemsArr = root.optJSONArray("problems")
             ?: throw IllegalArgumentException("Missing 'problems' array in backup file.")
 
-        for (i in 0 until problemsArr.length()) {
+        val maxProblems = minOf(problemsArr.length(), MAX_IMPORT_PROBLEMS)
+        for (i in 0 until maxProblems) {
             val obj = problemsArr.optJSONObject(i) ?: continue
-            val equation = obj.optString("equation", "").trim()
-            val finalAnswer = obj.optString("finalAnswer", "").trim()
+            val equation = obj.optString("equation", "").trim().take(MAX_FIELD_LEN)
+            val finalAnswer = obj.optString("finalAnswer", "").trim().take(MAX_FIELD_LEN)
             if (equation.isBlank() && finalAnswer.isBlank()) continue
 
             problemsList.add(
                 ProblemEntity(
                     id = 0,
                     equation = equation,
-                    category = obj.optString("category", "General"),
+                    category = obj.optString("category", "General").take(120),
                     finalAnswer = finalAnswer,
-                    approach = obj.optString("approach", ""),
-                    stepsRaw = obj.optString("stepsRaw", "[]"),
-                    formulaUsed = obj.optNullableString("formulaUsed"),
-                    coreConcept = obj.optNullableString("coreConcept"),
-                    verification = obj.optNullableString("verification"),
-                    commonMistakes = obj.optNullableString("commonMistakes"),
-                    proTip = obj.optNullableString("proTip"),
-                    alternativeMethodsRaw = obj.optNullableString("alternativeMethodsRaw"),
-                    graphDataRaw = obj.optNullableString("graphDataRaw"),
+                    approach = obj.optString("approach", "").take(MAX_FIELD_LEN),
+                    stepsRaw = obj.optString("stepsRaw", "[]").take(MAX_STEPS_LEN),
+                    formulaUsed = obj.optNullableString("formulaUsed", MAX_FIELD_LEN),
+                    coreConcept = obj.optNullableString("coreConcept", MAX_FIELD_LEN),
+                    verification = obj.optNullableString("verification", MAX_FIELD_LEN),
+                    commonMistakes = obj.optNullableString("commonMistakes", MAX_FIELD_LEN),
+                    proTip = obj.optNullableString("proTip", MAX_FIELD_LEN),
+                    alternativeMethodsRaw = obj.optNullableString("alternativeMethodsRaw", MAX_STEPS_LEN),
+                    graphDataRaw = obj.optNullableString("graphDataRaw", MAX_FIELD_LEN),
                     timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                     isFavorite = obj.optBoolean("isFavorite", false),
-                    language = obj.optString("language", "hi"),
+                    language = obj.optString("language", "hi").take(16),
                     isAiGenerated = false,
-                    difficulty = obj.optString("difficulty", "MEDIUM"),
-                    syncStatus = obj.optString("syncStatus", "LOCAL_COMPLETED")
+                    difficulty = obj.optString("difficulty", "MEDIUM").take(32),
+                    syncStatus = obj.optString("syncStatus", "LOCAL_COMPLETED").take(32)
                 )
             )
         }
@@ -184,22 +203,24 @@ object HistoryBackupManager {
         val formulasList = mutableListOf<CustomFormulaEntity>()
         val formulasArr = root.optJSONArray("customFormulas")
         if (formulasArr != null) {
-            for (i in 0 until formulasArr.length()) {
+            val maxFormulas = minOf(formulasArr.length(), MAX_IMPORT_FORMULAS)
+            for (i in 0 until maxFormulas) {
                 val obj = formulasArr.optJSONObject(i) ?: continue
-                val title = obj.optString("title", "").trim()
-                val formula = obj.optString("formula", "").trim()
+                val title = obj.optString("title", "").trim().take(240)
+                val formula = obj.optString("formula", "").trim().take(MAX_FIELD_LEN)
                 if (title.isBlank() || formula.isBlank()) continue
-                val id = obj.optString("id", "").ifBlank { "custom_${System.currentTimeMillis()}_$i" }
+                val id = obj.optString("id", "").trim().take(128)
+                    .ifBlank { "custom_${System.currentTimeMillis()}_$i" }
                 formulasList.add(
                     CustomFormulaEntity(
                         id = id,
                         title = title,
-                        titleHi = obj.optString("titleHi", title).ifBlank { title },
-                        category = obj.optString("category", "Custom").ifBlank { "Custom" },
+                        titleHi = obj.optString("titleHi", title).ifBlank { title }.take(240),
+                        category = obj.optString("category", "Custom").ifBlank { "Custom" }.take(64),
                         formula = formula,
-                        description = obj.optString("description", ""),
-                        descriptionHi = obj.optString("descriptionHi", obj.optString("description", "")),
-                        example = obj.optString("example", formula).ifBlank { formula },
+                        description = obj.optString("description", "").take(MAX_FIELD_LEN),
+                        descriptionHi = obj.optString("descriptionHi", obj.optString("description", "")).take(MAX_FIELD_LEN),
+                        example = obj.optString("example", formula).ifBlank { formula }.take(MAX_FIELD_LEN),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                     )
                 )
@@ -209,8 +230,9 @@ object HistoryBackupManager {
         val bookmarkIds = mutableListOf<String>()
         val bookmarksArr = root.optJSONArray("bookmarkedFormulaIds")
         if (bookmarksArr != null) {
-            for (i in 0 until bookmarksArr.length()) {
-                val id = bookmarksArr.optString(i, "").trim()
+            val maxBookmarks = minOf(bookmarksArr.length(), MAX_IMPORT_BOOKMARKS)
+            for (i in 0 until maxBookmarks) {
+                val id = bookmarksArr.optString(i, "").trim().take(128)
                 if (id.isNotBlank()) bookmarkIds.add(id)
             }
         }
@@ -231,9 +253,9 @@ object HistoryBackupManager {
         return "${entity.equation.trim().lowercase()}|${entity.finalAnswer.trim().lowercase()}|${entity.timestamp}"
     }
 
-    private fun JSONObject.optNullableString(key: String): String? {
+    private fun JSONObject.optNullableString(key: String, maxLen: Int = MAX_FIELD_LEN): String? {
         if (!has(key) || isNull(key)) return null
-        val v = optString(key, "")
+        val v = optString(key, "").take(maxLen)
         return v.ifBlank { null }
     }
 }

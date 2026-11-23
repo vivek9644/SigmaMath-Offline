@@ -20,15 +20,6 @@ interface ProblemDao {
     @Query("SELECT * FROM math_problems WHERE category = :category ORDER BY timestamp DESC")
     fun getProblemsByCategory(category: String): Flow<List<ProblemEntity>>
 
-    @Query("SELECT * FROM math_problems WHERE syncStatus = 'PENDING_SYNC' ORDER BY timestamp ASC")
-    suspend fun getPendingSyncProblems(): List<ProblemEntity>
-
-    @Query("SELECT COUNT(*) FROM math_problems WHERE syncStatus = 'PENDING_SYNC'")
-    fun getPendingSyncCountFlow(): Flow<Int>
-
-    @Query("UPDATE math_problems SET syncStatus = :status WHERE id = :id")
-    suspend fun updateSyncStatus(id: Long, status: String)
-
     @Query("""
         SELECT * FROM math_problems 
         WHERE equation LIKE '%' || :query || '%' 

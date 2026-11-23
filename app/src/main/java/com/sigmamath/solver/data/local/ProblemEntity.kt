@@ -1,8 +1,8 @@
 package com.sigmamath.solver.data.local
 
-import android.util.Log
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.data.model.SolutionStep
 import org.json.JSONArray
 
@@ -63,7 +63,7 @@ data class ProblemEntity(
             }
             stepsList
         } catch (e: Exception) {
-            Log.e("ProblemEntity", "Failed to parse steps JSON", e)
+            Logger.e("Failed to parse steps JSON", e, "ProblemEntity")
             emptyList()
         }
     }
@@ -102,7 +102,7 @@ data class ProblemEntity(
             }
             list
         } catch (e: Exception) {
-            Log.e("ProblemEntity", "Failed to parse alternativeMethods JSON", e)
+            Logger.e("Failed to parse alternativeMethods JSON", e, "ProblemEntity")
             emptyList()
         }
     }
@@ -136,7 +136,7 @@ data class ProblemEntity(
                 isPlotCalculated = true
             )
         } catch (e: Exception) {
-            Log.e("ProblemEntity", "Failed to parse graphData JSON", e)
+            Logger.e("Failed to parse graphData JSON", e, "ProblemEntity")
             null
         }
     }

@@ -280,4 +280,111 @@ class ArchitecturePdfFormulaBackupTest {
             AppDatabase.ALL_MIGRATIONS.any { it.startVersion == 6 && it.endVersion == 7 }
         )
     }
+
+    // -------------------------------------------------------------------------
+    // 5. Security Audit Verification Tests (5.1, 5.6, 12.3)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun historyBackupManager_neutralizesCsvFormulaInjection() {
+        val maliciousProblems = listOf(
+            ProblemEntity(
+                equation = "=2+2",
+                category = "+SUM(A1:A2)",
+                finalAnswer = "-5+3",
+                approach = "@HYPERLINK(\"http://example.com\",\"click\")",
+                stepsRaw = "[]",
+                formulaUsed = "\t=CMD|' /C calc'!A0",
+                timestamp = 1710000000000L
+            )
+        )
+        val csv = HistoryBackupManager.exportToCsv(maliciousProblems)
+        val dataRow = csv.lines().drop(1).first { it.isNotBlank() }
+
+        // Every formula-triggering cell must be prefixed with a single quote so Excel/Sheets treats it as plain text
+        assertTrue("Leading '=' must be neutralized", dataRow.contains("'=2+2"))
+        assertTrue("Leading '+' must be neutralized", dataRow.contains("'+SUM(A1:A2)"))
+        assertTrue("Leading '-' must be neutralized", dataRow.contains("'-5+3"))
+        assertTrue("Leading '@' must be neutralized", dataRow.contains("'@HYPERLINK"))
+        assertTrue("Leading tab+formula must be neutralized", dataRow.contains("'\t=CMD"))
+    }
+
+    @Test
+    fun historyBackupManager_rejectsOversizedJsonPayloadAndTruncatesHugeFields() {
+        val hugePayload = "{" + " ".repeat(HistoryBackupManager.MAX_BACKUP_CHARS + 10) + "}"
+        try {
+            HistoryBackupManager.parseBackupJson(hugePayload)
+            fail("Expected IllegalArgumentException for oversized backup JSON")
+        } catch (_: IllegalArgumentException) {
+            // Expected bounded rejection
+        }
+
+        val longEquation = "x".repeat(HistoryBackupManager.MAX_FIELD_LEN + 500)
+        val json = """
+            {
+              "schemaVersion": 1,
+              "problems": [
+                { "equation": "$longEquation", "category": "Algebra", "finalAnswer": "1" }
+              ],
+              "customFormulas": [],
+              "bookmarkedFormulaIds": []
+            }
+        """.trimIndent()
+        val parsed = HistoryBackupManager.parseBackupJson(json)
+        assertEquals(1, parsed.problems.size)
+        assertEquals(HistoryBackupManager.MAX_FIELD_LEN, parsed.problems[0].equation.length)
+    }
+
+    @Test
+    fun clearAllLocalData_deletesProblemsCustomFormulasBookmarksAndCachedPdfs() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // Seed Room DB tables
+        db.problemDao().insertProblem(
+            ProblemEntity(
+                equation = "x + 2 = 5",
+                category = "Algebra",
+                finalAnswer = "x = 3",
+                approach = "Subtract 2",
+                stepsRaw = "[]"
+            )
+        )
+        repository.addCustomFormula(
+            title = "Test Law",
+            titleHi = "परीक्षण सूत्र",
+            category = "Algebra",
+            formula = "a = b + c",
+            description = "Desc",
+            example = "1 = 0 + 1"
+        )
+        repository.setFormulaBookmarked("alg_1", true)
+
+        // Seed cached PDF file in cacheDir/solutions
+        val pdfDir = java.io.File(context.cacheDir, "solutions").apply { mkdirs() }
+        val dummyPdf = java.io.File(pdfDir, "SigmaMath_Solution_test.pdf").apply {
+            writeText("%PDF-1.4 dummy")
+        }
+        assertTrue("Dummy cached PDF should exist before clear", dummyPdf.exists())
+
+        // Execute complete local data erasure
+        repository.clearAllLocalData(context)
+
+        assertTrue("Solved history must be empty", db.problemDao().getAllProblemsSnapshot().isEmpty())
+        assertTrue("Custom formulas must be empty", repository.customFormulas.first().isEmpty())
+        assertTrue("Formula bookmarks must be empty", repository.bookmarkedFormulaIds.first().isEmpty())
+        assertFalse("Cached PDF must be deleted", dummyPdf.exists())
+    }
+
+    @Test
+    fun errorHandler_sanitizesUnknownExceptionMessages() {
+        val internalFailure = RuntimeException("SQLiteCantOpenDatabaseException at /data/user/0/com.sigmamath.solver/databases/secret.db")
+        val mapped = com.sigmamath.solver.domain.exception.ErrorHandler.handle(internalFailure)
+        val enMessage = com.sigmamath.solver.domain.exception.ErrorHandler.getLocalizedMessage(mapped, isHindi = false)
+        val hiMessage = com.sigmamath.solver.domain.exception.ErrorHandler.getLocalizedMessage(mapped, isHindi = true)
+
+        assertFalse("English error must not leak internal file path", enMessage.contains("/data/user/0"))
+        assertFalse("English error must not leak internal exception class", enMessage.contains("SQLiteCantOpenDatabaseException"))
+        assertFalse("Hindi error must not leak internal file path", hiMessage.contains("/data/user/0"))
+        assertTrue("Hindi error must remain user-friendly", hiMessage.isNotBlank())
+    }
 }

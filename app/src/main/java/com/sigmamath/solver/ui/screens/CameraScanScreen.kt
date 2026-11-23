@@ -10,8 +10,8 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.widget.Toast
+import com.sigmamath.solver.core.util.Logger
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -310,10 +310,16 @@ fun CameraScanScreen(
                         }
                     }
                 } catch (e: Exception) {
+                    Logger.e("Gallery OCR error", e, "CameraScanScreen")
                     mainHandler.post {
                         if (isDisposed.get()) return@post
                         scanState = CameraScanState.LiveScanning
-                        Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            if (isHindi) "फोटो स्कैन करने में समस्या आई। कृपया पुनः प्रयास करें।"
+                            else "Could not scan the selected photo. Please try again.",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 } finally {
                     try {
@@ -348,7 +354,7 @@ fun CameraScanScreen(
                 ocrProcessor.close()
                 cameraExecutor.shutdown()
             } catch (e: Exception) {
-                Log.e("CameraCleanup", "Error during camera executor cleanup", e)
+                Logger.e("Error during camera executor cleanup", e, "CameraCleanup")
             }
         }
     }
@@ -636,7 +642,7 @@ fun CameraScanScreen(
                                         }
                                     }
                                 } catch (e: Exception) {
-                                    Log.e("CameraAnalyzer", "Analyzer frame error", e)
+                                    Logger.e("Analyzer frame error", e, "CameraAnalyzer")
                                     try {
                                         imageProxy.close()
                                     } finally {
@@ -658,7 +664,7 @@ fun CameraScanScreen(
                                 )
                                 cameraControlRef = camera.cameraControl
                             } catch (exc: Exception) {
-                                Log.e("CameraScan", "Use case binding failed", exc)
+                                Logger.e("Use case binding failed", exc, "CameraScan")
                             }
                         }, ContextCompat.getMainExecutor(ctx))
 
@@ -1234,7 +1240,7 @@ fun CameraScanScreen(
                                                         mainHandler.post {
                                                             if (isDisposed.get()) return@post
                                                             scanState = CameraScanState.LiveScanning
-                                                            Log.e("CameraScan", "Capture failed: ${exception.message}", exception)
+                                                            Logger.e("Image capture failed", exception, "CameraScan")
                                                         }
                                                     }
                                                 }
@@ -1343,10 +1349,10 @@ private fun imageProxyToBitmap(imageProxy: ImageProxy): Bitmap? {
         }
         rotated
     } catch (e: OutOfMemoryError) {
-        Log.e("ImageCapture", "Out of memory during bitmap conversion", e)
+        Logger.e("Out of memory during bitmap conversion", e, "ImageCapture")
         null
     } catch (e: Exception) {
-        Log.e("ImageCapture", "Bitmap conversion failed", e)
+        Logger.e("Bitmap conversion failed", e, "ImageCapture")
         null
     } finally {
         imageProxy.close()

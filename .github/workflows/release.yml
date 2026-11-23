@@ -63,9 +63,9 @@ jobs:
       - name: Set up Release and Debug Signing Keystores
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'sigmamathrelease' }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'android' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           echo "=== Keystore Setup & Verification ==="
 
@@ -88,29 +88,20 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-          # 2. Setup Production / Release Keystore
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "Restoring release keystore from GitHub Secret RELEASE_KEYSTORE_BASE64..."
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > ./release.keystore
-          elif [ -f "./release.keystore" ]; then
-            echo "Using existing release keystore at ./release.keystore."
-          else
-            echo "No secret provided; generating CI Release Keystore..."
-            keytool -genkey -v \
-              -keystore ./release.keystore \
-              -storepass "$KEYSTORE_PASSWORD" \
-              -alias "$KEY_ALIAS" \
-              -keypass "$KEY_PASSWORD" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=SigmaMath,OU=Engineering,O=SigmaMath,C=IN"
-          fi
-
-          if [ ! -f "./release.keystore" ]; then
-            echo "::error::Release keystore file could not be created."
+          # 2. Enforce Required Production Signing Secrets (Fail Fast — never use weak default passwords or ephemeral keys)
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing required production signing secrets! Configure RELEASE_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Repository Secrets before running a release build."
             exit 1
           fi
+
+          echo "Restoring release keystore from GitHub Secret RELEASE_KEYSTORE_BASE64..."
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > ./release.keystore
+
+          if [ ! -s "./release.keystore" ]; then
+            echo "::error::Decoded release.keystore is empty or invalid."
+            exit 1
+          fi
+          chmod 600 ./release.keystore
           echo "Release keystore verified at ./release.keystore"
 
       - name: Verify Policy-Compliant Android Manifest
@@ -169,9 +160,9 @@ jobs:
 
       - name: Sign and Align Release APK & AAB
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'sigmamathrelease' }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'android' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           echo "=== Release Binary Signing & Verification ==="
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"

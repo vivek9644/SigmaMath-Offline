@@ -1121,30 +1121,87 @@ fun SettingsScreen(
         SettingsDialogState.CLEAR_ALL_CONFIRM -> {
             AlertDialog(
                 onDismissRequest = { activeDialog = SettingsDialogState.NONE },
-                title = { Text(if (isHindi) "पूरा डेटा साफ़ करें?" else "Clear All Data?") },
-                text = {
-                    Text(
-                        if (isHindi)
-                            "यह स्थानीय डेटाबेस से सभी सहेजे गए समाधानों को हटा देगा। क्या आप जारी रखना चाहते हैं?"
-                        else
-                            "This will delete all saved math solutions from the local database. Continue?"
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.WarningAmber,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(32.dp)
                     )
+                },
+                title = {
+                    Text(
+                        text = if (isHindi) "चेतावनी: पूरा डेटा हटाएँ?" else "Warning: Clear All Data?",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isHindi)
+                                "क्या आप वाकई इस डिवाइस से अपना पूरा स्थानीय डेटा स्थायी रूप से हटाना चाहते हैं? इसमें शामिल हैं:"
+                            else
+                                "Are you sure you want to permanently erase all local data from this device? This will remove:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isHindi)
+                                    "• सभी सहेजे गए गणितीय हल और पसंदीदा इतिहास\n• आपके बनाए गए सभी कस्टम सूत्र\n• सभी सूत्र बुकमार्क\n• कैश की गई एक्सपोर्टेड PDF फ़ाइलें"
+                                else
+                                    "• All saved math solutions & favorite history\n• All user-created custom formulas\n• All saved formula bookmarks\n• Cached exported PDF files",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 19.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                        Text(
+                            text = if (isHindi)
+                                "यह क्रिया पूर्ववत (Undo) नहीं की जा सकती। यदि चाहें तो पहले ऊपर से JSON बैकअप सहेज लें।"
+                            else
+                                "This action cannot be undone. Consider saving a JSON backup above before proceeding.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 },
                 confirmButton = {
                     Button(
                         onClick = {
-                            viewModel.clearAllHistory()
+                            viewModel.clearAllLocalData()
                             activeDialog = SettingsDialogState.NONE
-                            Toast.makeText(context, if (isHindi) "इतिहास साफ़ कर दिया गया" else "History cleared", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                if (isHindi) "सारा स्थानीय डेटा, कस्टम सूत्र और कैश PDF साफ़ कर दिए गए"
+                                else "All local data, custom formulas, and cached PDFs cleared",
+                                Toast.LENGTH_LONG
+                            ).show()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_clear_all_yes_btn")
                     ) {
-                        Text(if (isHindi) "साफ़ करें" else "Clear")
+                        Text(
+                            text = if (isHindi) "हाँ, हटाएँ (Yes)" else "Yes, Delete All",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { activeDialog = SettingsDialogState.NONE }) {
-                        Text(if (isHindi) "रद्द करें" else "Cancel")
+                    OutlinedButton(
+                        onClick = { activeDialog = SettingsDialogState.NONE },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_clear_all_cancel_btn")
+                    ) {
+                        Text(if (isHindi) "नहीं / रद्द करें" else "No / Cancel")
                     }
                 }
             )

@@ -22,11 +22,11 @@ object ErrorHandler {
             is TimeoutCancellationException -> MathSolverException.ComputationException.TimeoutException(cause = exception)
             is SQLiteException -> MathSolverException.DataException.DatabaseException(cause = exception)
             is IllegalArgumentException -> MathSolverException.ValidationException.InvalidInputException(
-                message = exception.localizedMessage ?: "Invalid math expression format.",
+                message = "Invalid math expression format.",
                 cause = exception
             )
             else -> MathSolverException.UnknownException(
-                message = exception.localizedMessage ?: "Unknown error occurred",
+                message = "Unexpected error occurred. Please try again.",
                 cause = exception
             )
         }
@@ -72,7 +72,8 @@ object ErrorHandler {
             else "Failed to parse math expression. Please check syntax."
         }
         else -> {
-            if (isHindi) "त्रुटि: ${exception.message}" else exception.message
+            if (isHindi) "कुछ अप्रत्याशित त्रुटि हुई। कृपया पुनः प्रयास करें।"
+            else "Something went wrong. Please try again."
         }
     }
 }

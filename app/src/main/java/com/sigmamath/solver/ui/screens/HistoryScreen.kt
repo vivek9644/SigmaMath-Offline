@@ -283,15 +283,26 @@ fun HistoryScreen(
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(32.dp)
+                )
+            },
             title = {
-                Text(if (isHindi) "पूरा इतिहास साफ़ करें?" else "Clear All History?")
+                Text(
+                    text = if (isHindi) "चेतावनी: पूरा इतिहास साफ़ करें?" else "Warning: Clear All History?",
+                    fontWeight = FontWeight.Bold
+                )
             },
             text = {
                 Text(
                     if (isHindi)
-                        "क्या आप वाकई सभी सहेजे गए समीकरण समाधान हटाना चाहते हैं? यह क्रिया पूर्ववत नहीं की जा सकती।"
+                        "क्या आप वाकई सभी सहेजे गए समीकरण समाधान स्थायी रूप से हटाना चाहते हैं? यह क्रिया पूर्ववत (Undo) नहीं की जा सकती।"
                     else
-                        "Are you sure you want to delete all saved solutions? This action cannot be undone."
+                        "Are you sure you want to permanently delete all saved solutions? This action cannot be undone."
                 )
             },
             confirmButton = {
@@ -300,14 +311,25 @@ fun HistoryScreen(
                         viewModel.clearAllHistory()
                         showClearDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("history_confirm_clear_yes_btn")
                 ) {
-                    Text(if (isHindi) "हटाएँ" else "Delete")
+                    Text(
+                        text = if (isHindi) "हाँ, हटाएँ (Yes)" else "Yes, Delete",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text(if (isHindi) "रद्द करें" else "Cancel")
+                OutlinedButton(
+                    onClick = { showClearDialog = false },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("history_confirm_clear_cancel_btn")
+                ) {
+                    Text(if (isHindi) "नहीं / रद्द करें" else "No / Cancel")
                 }
             }
         )

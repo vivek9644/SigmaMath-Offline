@@ -177,6 +177,19 @@ class MathRepository(
         problemDao.clearAll()
     }
 
+    /**
+     * Complete local data erasure (DPDP Act 2023): deletes all solved problem history,
+     * user-created custom formulas, formula bookmarks, and cached exported solution PDFs.
+     */
+    suspend fun clearAllLocalData(context: android.content.Context? = null) = withContext(Dispatchers.IO) {
+        problemDao.clearAll()
+        formulaDao?.clearAllCustomFormulas()
+        formulaDao?.clearAllBookmarks()
+        if (context != null) {
+            com.sigmamath.solver.core.util.SolutionPdfExporter.clearCachedPdfs(context)
+        }
+    }
+
     // =========================================================================
     // CUSTOM FORMULAS & FORMULA BOOKMARKS
     // =========================================================================

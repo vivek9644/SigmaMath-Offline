@@ -67,7 +67,31 @@ object SolutionPdfExporter {
                 ).show()
             }
         } catch (e: Exception) {
-            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            Logger.e("Failed to export or share solution PDF", e, "SolutionPdfExporter")
+            Toast.makeText(
+                context,
+                if (isHindi) "PDF एक्सपोर्ट करने में समस्या आई। कृपया पुनः प्रयास करें।"
+                else "Unable to export PDF right now. Please try again.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    /**
+     * Permanently deletes all cached exported PDF files from app private cache (`cacheDir/solutions`).
+     */
+    fun clearCachedPdfs(context: Context) {
+        try {
+            val outDir = File(context.cacheDir, "solutions")
+            if (outDir.exists() && outDir.isDirectory) {
+                outDir.listFiles()?.forEach { file ->
+                    if (file.isFile) {
+                        runCatching { file.delete() }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Logger.e("Failed to clear cached solution PDFs", e, "SolutionPdfExporter")
         }
     }
 
@@ -552,6 +576,12 @@ object SolutionPdfExporter {
 
         val outDir = File(context.cacheDir, "solutions")
         if (!outDir.exists()) outDir.mkdirs()
+        // Auto-prune older cached solution PDFs so exported files never accumulate indefinitely
+        outDir.listFiles()?.forEach { oldFile ->
+            if (oldFile.isFile && oldFile.name.endsWith(".pdf")) {
+                runCatching { oldFile.delete() }
+            }
+        }
         val file = File(outDir, "sigmamath_solution_${System.currentTimeMillis()}.pdf")
         FileOutputStream(file).use { outStream ->
             pdfDoc.writeTo(outStream)

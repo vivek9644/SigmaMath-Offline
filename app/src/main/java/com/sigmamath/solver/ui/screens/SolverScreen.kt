@@ -299,7 +299,13 @@ fun SolverScreen(
                         ).show()
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                    com.sigmamath.solver.core.util.Logger.e("Gallery photo OCR failed", e, "SolverScreen")
+                    Toast.makeText(
+                        context,
+                        if (isHindi) "फोटो प्रोसेस करने में समस्या आई। कृपया पुनः प्रयास करें।"
+                        else "Could not process the selected photo. Please try again.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }

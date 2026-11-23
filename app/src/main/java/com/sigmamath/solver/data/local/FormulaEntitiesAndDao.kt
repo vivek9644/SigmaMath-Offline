@@ -73,4 +73,10 @@ interface FormulaDao {
 
     @Query("DELETE FROM formula_bookmarks WHERE formulaId = :formulaId")
     suspend fun removeBookmark(formulaId: String)
+
+    @Query("DELETE FROM custom_formulas")
+    suspend fun clearAllCustomFormulas()
+
+    @Query("DELETE FROM formula_bookmarks")
+    suspend fun clearAllBookmarks()
 }

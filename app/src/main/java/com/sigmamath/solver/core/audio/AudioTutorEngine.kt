@@ -7,7 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.util.Log
+import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.data.model.MathSolution
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,7 +80,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         try {
             tts = TextToSpeech(context.applicationContext, this)
         } catch (e: Exception) {
-            Log.e("AudioTutorEngine", "Error initializing TTS", e)
+            Logger.e("Error initializing TTS", e, "AudioTutorEngine")
             _state.value = AudioTutorState.ERROR
         }
     }
@@ -104,7 +104,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
             onQueueCompleteCallback = null
             _state.value = AudioTutorState.ERROR
             cb?.let { mainHandler.post(it) }
-            Log.e("AudioTutorEngine", "TTS Init failed with status: $status")
+            Logger.e("TTS Init failed with status: $status", null, "AudioTutorEngine")
         }
     }
 
@@ -365,7 +365,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
                     handleUtteranceError(utteranceId)
                 }
             } catch (e: Exception) {
-                Log.w("AudioTutorEngine", "TTS speak failed safely: ${e.message}")
+                Logger.w("TTS speak failed safely", "AudioTutorEngine")
                 val cb = onQueueCompleteCallback
                 onQueueCompleteCallback = null
                 _state.value = AudioTutorState.ERROR
@@ -409,7 +409,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         try {
             tts?.stop()
         } catch (e: Exception) {
-            Log.e("AudioTutorEngine", "Error pausing TTS", e)
+            Logger.e("Error pausing TTS", e, "AudioTutorEngine")
         }
         _state.value = AudioTutorState.PAUSED
     }
@@ -436,7 +436,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         try {
             tts?.stop()
         } catch (e: Exception) {
-            Log.e("AudioTutorEngine", "Error stopping TTS", e)
+            Logger.e("Error stopping TTS", e, "AudioTutorEngine")
         }
         _currentSentence.value = ""
         _highlightedWordRange.value = IntRange.EMPTY
@@ -461,7 +461,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
             tts = null
             isInitialized = false
         } catch (e: Exception) {
-            Log.e("AudioTutorEngine", "Error shutting down TTS", e)
+            Logger.e("Error shutting down TTS", e, "AudioTutorEngine")
         }
     }
 

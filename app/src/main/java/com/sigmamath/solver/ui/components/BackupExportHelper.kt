@@ -23,15 +23,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MB safety limit
 
 data class BackupExportActions(
     val isBusy: Boolean,
@@ -68,10 +70,11 @@ fun rememberBackupExportActions(
                     Toast.LENGTH_LONG
                 ).show()
             } catch (e: Exception) {
+                Logger.e("JSON backup export failed", e, "BackupExportHelper")
                 Toast.makeText(
                     context,
-                    if (isHindi) "बैकअप सहेजने में त्रुटि: ${e.localizedMessage ?: "अज्ञात"}"
-                    else "Backup save failed: ${e.localizedMessage ?: "Unknown error"}",
+                    if (isHindi) "बैकअप सहेजने में समस्या आई। कृपया पुनः प्रयास करें।"
+                    else "Could not save JSON backup. Please try again.",
                     Toast.LENGTH_LONG
                 ).show()
             } finally {
@@ -95,10 +98,11 @@ fun rememberBackupExportActions(
                     Toast.LENGTH_LONG
                 ).show()
             } catch (e: Exception) {
+                Logger.e("CSV export failed", e, "BackupExportHelper")
                 Toast.makeText(
                     context,
-                    if (isHindi) "CSV एक्सपोर्ट विफल: ${e.localizedMessage ?: "अज्ञात"}"
-                    else "CSV export failed: ${e.localizedMessage ?: "Unknown error"}",
+                    if (isHindi) "CSV एक्सपोर्ट करने में समस्या आई। कृपया पुनः प्रयास करें।"
+                    else "Could not export CSV file. Please try again.",
                     Toast.LENGTH_LONG
                 ).show()
             } finally {
@@ -180,7 +184,19 @@ private suspend fun readTextFromUri(context: Context, uri: Uri): String =
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("Unable to read selected document")
         stream.use { input ->
-            BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
+            val buffer = ByteArray(8192)
+            val output = ByteArrayOutputStream()
+            var totalBytes = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                totalBytes += read
+                if (totalBytes > MAX_BACKUP_BYTES) {
+                    throw IllegalArgumentException("Backup file exceeds maximum 5 MB size limit.")
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toString(Charsets.UTF_8.name())
         }
     }
 

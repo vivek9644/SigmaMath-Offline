@@ -384,6 +384,17 @@ open class MathViewModel(
         }
     }
 
+    fun clearAllLocalData() {
+        activeSolveJob?.cancel()
+        activeSolveJob = null
+        _inputEquation.value = ""
+        _practiceProblem.value = null
+        _uiState.value = SolverUiState.Idle
+        viewModelScope.launch {
+            repository.clearAllLocalData(getApplication())
+        }
+    }
+
     fun toggleFormulaBookmark(formulaId: String) {
         val currentlySaved = bookmarkedFormulaIds.value.contains(formulaId)
         viewModelScope.launch {

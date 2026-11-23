@@ -29,8 +29,8 @@
   <main class="container">
     <article class="doc-section">
       <span class="badge">
-        <span data-lang="en">Effective Date: November 17, 2026</span>
-        <span data-lang="hi">प्रभावी तिथि: 17 नवंबर 2026</span>
+        <span data-lang="en">Effective Date: November 23, 2026</span>
+        <span data-lang="hi">प्रभावी तिथि: 23 नवंबर 2026</span>
       </span>
       <h1>
         <span data-lang="en">Privacy Policy for SigmaMath</span>
@@ -94,12 +94,16 @@
           <span data-lang="hi"><strong>सहेजा गया इतिहास व पसंदीदा प्रश्न (Room SQLite):</strong> आपके द्वारा हल किए गए समीकरण और चरणबद्ध उत्तर केवल आपके फ़ोन पर रहते हैं।</span>
         </li>
         <li>
+          <span data-lang="en"><strong>Custom Formulas &amp; Formula Bookmarks (Room SQLite):</strong> Any custom formulas you add and built-in formulas you bookmark are saved strictly inside the local device database.</span>
+          <span data-lang="hi"><strong>कस्टम सूत्र और बुकमार्क (Room SQLite):</strong> आपके द्वारा जोड़े गए कस्टम सूत्र और बुकमार्क किए गए सूत्र केवल आपके डिवाइस के स्थानीय डेटाबेस में सहेजे जाते हैं।</span>
+        </li>
+        <li>
           <span data-lang="en"><strong>App Preferences (SharedPreferences):</strong> UI language (English/Hindi), theme mode, bubble size/opacity, and consent status.</span>
           <span data-lang="hi"><strong>ऐप सेटिंग्स:</strong> भाषा (हिंदी/अंग्रेज़ी), थीम मोड, बबल आकार/पारदर्शिता और सहमति स्थिति।</span>
         </li>
         <li>
-          <span data-lang="en"><strong>Exported PDFs:</strong> Generated locally via Android's <code>PdfDocument</code> only when you tap Export/Share, using Android's secure <code>FileProvider</code>.</span>
-          <span data-lang="hi"><strong>निर्यातित PDF:</strong> जब आप Export/Share दबाते हैं, तब स्थानीय रूप से PDF बनती है और आपके चुने हुए ऐप के माध्यम से साझा होती है।</span>
+          <span data-lang="en"><strong>User-Initiated Exports &amp; Backups (PDF / JSON / CSV):</strong> PDF solutions are generated locally via Android's <code>PdfDocument</code> and shared through Android's secure <code>FileProvider</code> (older cached PDFs are automatically pruned). Optional JSON Backup/Restore and CSV spreadsheet exports use Android's zero-permission Storage Access Framework (SAF) and save files only to the location you choose.</span>
+          <span data-lang="hi"><strong>उपयोगकर्ता द्वारा निर्यात और बैकअप (PDF / JSON / CSV):</strong> PDF समाधान स्थानीय रूप से <code>PdfDocument</code> द्वारा बनते हैं और सुरक्षित <code>FileProvider</code> से साझा होते हैं (पुराने कैश PDF स्वतः साफ़ होते रहते हैं)। वैकल्पिक JSON बैकअप/रीस्टोर और CSV स्प्रेडशीट एक्सपोर्ट बिना स्टोरेज अनुमति के Android SAF का उपयोग करते हैं और फ़ाइल केवल आपके चुने हुए स्थान पर सहेजते हैं।</span>
         </li>
       </ul>
 
@@ -187,17 +191,19 @@
       </p>
 
       <h2>
-        <span data-lang="en">5. Children's Privacy</span>
-        <span data-lang="hi">5. बच्चों की गोपनीयता</span>
+        <span data-lang="en">5. Children's Privacy (Under-18 Students &amp; Parents)</span>
+        <span data-lang="hi">5. बच्चों की गोपनीयता (18 वर्ष से कम छात्र और अभिभावक)</span>
       </h2>
       <p>
         <span data-lang="en">
-          SigmaMath is safe for students and learners of all ages. Because the app is offline-first and collects zero personal data,
-          no personal information from children or adults is ever collected, transmitted, or stored on any developer server.
+          SigmaMath is designed for students and learners of all ages, including school students under 18. Because the app is offline-first and collects zero personal data,
+          no personal information from children or adults is ever collected, profiled, tracked, or stored on any developer server (aligned with India's DPDP Act 2023).
+          Parents and guardians should note that if a student voluntarily exports a PDF, JSON backup, or CSV file or shares it via another app, that file remains solely under the device owner's control.
         </span>
         <span data-lang="hi">
-          SigmaMath सभी उम्र के छात्रों और शिक्षार्थियों के लिए सुरक्षित है। चूँकि यह ऐप ऑफ़लाइन-फ़र्स्ट है और कोई व्यक्तिगत डेटा एकत्र नहीं करता,
-          इसलिए बच्चों या वयस्कों की कोई भी जानकारी किसी डेवलपर सर्वर पर नहीं जाती।
+          SigmaMath सभी उम्र के छात्रों (18 वर्ष से कम आयु के स्कूल छात्रों सहित) के लिए सुरक्षित रूप से डिज़ाइन किया गया है। चूँकि यह ऐप ऑफ़लाइन-फ़र्स्ट है और कोई व्यक्तिगत डेटा एकत्र नहीं करता,
+          इसलिए बच्चों या वयस्कों की कोई भी जानकारी किसी डेवलपर सर्वर पर एकत्र, ट्रैक या संग्रहीत नहीं होती (भारत के DPDP Act 2023 के अनुरूप)।
+          अभिभावकों के लिए नोट: यदि कोई छात्र स्वेच्छा से PDF, JSON बैकअप या CSV फ़ाइल एक्सपोर्ट या अन्य ऐप से शेयर करता है, तो वह फ़ाइल पूरी तरह डिवाइस उपयोगकर्ता/अभिभावक के नियंत्रण में रहती है।
         </span>
       </p>
 
@@ -207,13 +213,14 @@
       </h2>
       <p>
         <span data-lang="en">
-          You have full control over all locally stored history. Open <strong>Settings → Clear All Saved Solutions</strong> inside the app
-          to erase all Room database entries immediately, or uninstall the app to remove all local app data.
+          You have full control over all locally stored data. Open <strong>Settings → Clear All Data</strong> inside the app
+          and confirm the warning prompt to immediately erase all solved history, custom formulas, formula bookmarks, and cached PDF exports.
+          You can also uninstall the app at any time to remove all local app data and preferences.
           Details are available on our <a href="/data-safety">Data Safety &amp; Deletion page</a>.
         </span>
         <span data-lang="hi">
-          अपने स्थानीय डेटा पर आपका पूरा नियंत्रण है। आप ऐप के अंदर <strong>सेटिंग्स → सभी सहेजे गए समाधान हटाएँ</strong> पर टैप करके तुरंत सारा इतिहास मिटा सकते हैं,
-          या ऐप अनइंस्टॉल करके पूरा स्थानीय डेटा हटा सकते हैं। अधिक जानकारी <a href="/data-safety">डेटा सुरक्षा पृष्ठ</a> पर देखें।
+          अपने स्थानीय डेटा पर आपका पूरा नियंत्रण है। आप ऐप के अंदर <strong>सेटिंग्स → सभी डेटा साफ़ करें (Clear All Data)</strong> पर टैप करके और चेतावनी संवाद की पुष्टि करके तुरंत पूरा हल इतिहास, कस्टम सूत्र, सूत्र बुकमार्क और कैश PDF फ़ाइलें मिटा सकते हैं,
+          या ऐप अनइंस्टॉल करके पूरा स्थानीय डेटा और सेटिंग्स हटा सकते हैं। अधिक जानकारी <a href="/data-safety">डेटा सुरक्षा पृष्ठ</a> पर देखें।
         </span>
       </p>
 

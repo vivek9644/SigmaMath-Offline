@@ -86,20 +86,7 @@ class PreferencesManager(
         )
     }
 
-    @Synchronized
-    fun getOrCreateInstallationId(): String {
-        var installId = prefs.getString(KEY_INSTALLATION_ID, null)
-        if (installId.isNullOrBlank()) {
-            installId = "inst_" + java.util.UUID.randomUUID().toString().replace("-", "")
-            prefs.edit().putString(KEY_INSTALLATION_ID, installId).apply()
-        }
-        return installId
-    }
-
-    fun getInstallationId(): String = getOrCreateInstallationId()
-
     companion object {
         private const val KEY_LANGUAGE = "pref_language"
-        private const val KEY_INSTALLATION_ID = "pref_installation_id"
     }
 }

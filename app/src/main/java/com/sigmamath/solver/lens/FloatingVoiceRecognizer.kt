@@ -480,7 +480,7 @@ class FloatingVoiceRecognizer(private val context: Context) {
             Logger.e("Failed to start speech recognizer", e, "FloatingVoiceRecognizer")
             destroy()
             _voiceState.value = VoiceState.Error(
-                e.localizedMessage ?: if (isHindi) "माइक्रोफ़ोन शुरू नहीं हो सका" else "Failed to start microphone"
+                if (isHindi) "माइक्रोफ़ोन शुरू नहीं हो सका" else "Failed to start microphone"
             )
         }
     }

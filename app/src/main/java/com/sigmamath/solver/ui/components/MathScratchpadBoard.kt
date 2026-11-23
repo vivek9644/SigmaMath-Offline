@@ -669,7 +669,8 @@ fun MathScratchpadBoard(
                         } catch (e: Exception) {
                             Logger.e("Error recognizing ink strokes", e, "MathScratchpadBoard")
                             boardState = ScratchpadBoardState.ERROR
-                            statusMessage = if (isHindi) "पहचान त्रुटि: ${e.localizedMessage}" else "Recognition error: ${e.localizedMessage}"
+                            statusMessage = if (isHindi) "लिखावट पहचानने में समस्या आई। कृपया फिर से लिखकर प्रयास करें।"
+                            else "Unable to recognize handwriting right now. Please try writing again."
                         }
                     }
                 },

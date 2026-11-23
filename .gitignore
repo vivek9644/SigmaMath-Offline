@@ -1,0 +1,34 @@
+# Security & Audit artifacts (never push to GitHub)
+AUDIT.md
+.env
+.env.*
+!.env.example
+local.properties
+google-services.json
+firebase-applet-config.json
+
+# Production signing keystores & credentials
+*.jks
+*.keystore
+*.p12
+*.pem
+release.keystore
+!debug.keystore.base64
+
+# Gradle & Android build outputs
+.gradle/
+.kotlin/
+.build-outputs/
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+
+# IDE & OS metadata
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

@@ -12,7 +12,7 @@ materialIconsExtended = "1.7.0"
 gson = "2.11.0"
 camera = "1.5.0"
 mlkitTextRecognition = "16.0.1"
-mlkitDigitalInk = "18.1.0"
+mlkitDigitalInk = "19.0.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

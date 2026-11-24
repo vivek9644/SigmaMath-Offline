@@ -21,7 +21,7 @@
         <a href="/terms"><span data-lang="en">Terms</span><span data-lang="hi">शर्तें</span></a>
         <a href="/data-safety"><span data-lang="en">Data Safety</span><span data-lang="hi">डेटा सुरक्षा</span></a>
         <a href="/accessibility-disclosure"><span data-lang="en">Accessibility</span><span data-lang="hi">एक्सेसिबिलिटी</span></a>
-        <button id="lang-toggle-btn" class="lang-btn" type="button" onclick="toggleSigmaLang()">हिन्दी</button>
+        <button id="lang-toggle-btn" class="lang-btn" type="button">हिन्दी</button>
       </nav>
     </div>
   </header>
@@ -148,10 +148,10 @@
             </td>
           </tr>
           <tr>
-            <td><code>FOREGROUND_SERVICE_SPECIAL_USE</code> &amp; <code>POST_NOTIFICATIONS</code></td>
+            <td><code>FOREGROUND_SERVICE_SPECIAL_USE</code>, <code>FOREGROUND_SERVICE_MEDIA_PROJECTION</code> &amp; <code>POST_NOTIFICATIONS</code></td>
             <td>
-              <span data-lang="en">Keeps the active Smart Lens floating bubble responsive with a persistent notification containing a one-tap Stop action.</span>
-              <span data-lang="hi">फ़्लोटिंग लेंस सक्रिय रहने के दौरान एक स्थायी नोटिफिकेशन दिखाने के लिए जिसमें इसे तुरंत बंद करने का बटन होता है।</span>
+              <span data-lang="en">Keeps the active Smart Lens floating bubble responsive with a persistent notification containing a one-tap Stop action. On older Android 8–10 devices without Accessibility screenshot support, <code>MEDIA_PROJECTION</code> is requested strictly on-demand (with Android's system consent dialog) to crop a single math equation in RAM and discard it immediately.</span>
+              <span data-lang="hi">फ़्लोटिंग लेंस सक्रिय रहने के दौरान एक स्थायी नोटिफिकेशन और तुरंत बंद करने का बटन दिखाने के लिए। पुराने Android 8–10 उपकरणों में केवल आपके द्वारा स्क्रीन स्कैन चुनने पर (सिस्टम सहमति डायलॉग के साथ) <code>MEDIA_PROJECTION</code> का उपयोग कर RAM में समीकरण पढ़कर इमेज तुरंत नष्ट कर दी जाती है।</span>
             </td>
           </tr>
           <tr>

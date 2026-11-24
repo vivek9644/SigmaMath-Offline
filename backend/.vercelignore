@@ -1,0 +1,7 @@
+# Prevent documentation or sensitive local files from ever being deployed to Vercel
+*.md
+AUDIT.md
+.env
+.env.*
+.DS_Store
+Thumbs.db

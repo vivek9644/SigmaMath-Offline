@@ -35,8 +35,17 @@
     applyLang(next);
   };
 
+  function bindToggleButton() {
+    var btn = document.getElementById("lang-toggle-btn");
+    if (btn && !btn.dataset.sigmaBound) {
+      btn.addEventListener("click", window.toggleSigmaLang);
+      btn.dataset.sigmaBound = "true";
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     applyLang(resolveInitialLang());
+    bindToggleButton();
   });
 
   applyLang(resolveInitialLang());

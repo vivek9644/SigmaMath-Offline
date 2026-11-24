@@ -10,12 +10,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Build & Sign Release APK and AAB
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -203,9 +205,9 @@ jobs:
           echo "2. Signing Release APK with apksigner (v2 & v3 signature)..."
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks ./release.keystore \
-            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" \
-            --key-pass "pass:$KEY_PASSWORD" \
+            --key-pass env:KEY_PASSWORD \
             --out "$SIGNED_RELEASE_APK" \
             "$ALIGNED_RELEASE_APK"
 
@@ -217,8 +219,8 @@ jobs:
             -sigalg SHA256withRSA \
             -digestalg SHA-256 \
             -keystore ./release.keystore \
-            -storepass "$KEYSTORE_PASSWORD" \
-            -keypass "$KEY_PASSWORD" \
+            -storepass:env KEYSTORE_PASSWORD \
+            -keypass:env KEY_PASSWORD \
             "$RELEASE_AAB" \
             "$KEY_ALIAS"
 
@@ -344,6 +346,11 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Clean Up Decoded Release Keystore
+        if: always()
+        run: |
+          rm -f ./release.keystore
 
       - name: Report Build Summary
         if: always()

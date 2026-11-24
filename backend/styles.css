@@ -237,6 +237,10 @@ p {
   box-shadow: var(--shadow);
 }
 
+.doc-section-spaced {
+  margin-top: 24px;
+}
+
 .callout {
   background: var(--primary-soft);
   border-left: 4px solid var(--primary);
@@ -262,6 +266,11 @@ th, td {
   padding: 10px 12px;
   border: 1px solid var(--border);
   vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+code {
+  overflow-wrap: anywhere;
 }
 
 th {

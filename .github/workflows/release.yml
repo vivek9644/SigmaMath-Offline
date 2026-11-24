@@ -58,7 +58,7 @@ jobs:
           echo "Java environment verified successfully: Major version $MAJOR_VER (>= 21)."
 
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.3.1'
 

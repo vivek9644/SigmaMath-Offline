@@ -14,7 +14,9 @@ fun MathKeypad(
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onSolve: () -> Unit,
-    isHindi: Boolean = true
+    isHindi: Boolean = true,
+    angleUnit: String = "DEG",
+    onToggleAngleUnit: (() -> Unit)? = null
 ) {
     ScientificSmartKeypad(
         modifier = modifier,
@@ -22,6 +24,8 @@ fun MathKeypad(
         onBackspace = onBackspace,
         onClear = onClear,
         onSolve = onSolve,
-        isHindi = isHindi
+        isHindi = isHindi,
+        angleUnit = angleUnit,
+        onToggleAngleUnit = onToggleAngleUnit
     )
 }

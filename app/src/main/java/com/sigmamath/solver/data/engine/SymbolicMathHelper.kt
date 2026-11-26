@@ -384,8 +384,13 @@ object SymbolicMathHelper {
      */
     fun evaluateArithmeticStrict(raw: String): Double? {
         val lower = normalizeInput(raw).lowercase()
-        val hasRadHint = lower.contains("rad") || (Regex("""\bpi\b""").containsMatchIn(lower) && !lower.contains("deg") && !raw.contains("°"))
-        val trigInDegrees = !hasRadHint
+        val hasExplicitDeg = lower.contains("deg") || raw.contains("°")
+        val hasExplicitRad = lower.contains("rad") || (Regex("""\bpi\b""").containsMatchIn(lower) && !hasExplicitDeg)
+        val trigInDegrees = when {
+            hasExplicitDeg -> true
+            hasExplicitRad -> false
+            else -> !SmartMathEngine.isRadiansDefault()
+        }
 
         // Direct mod handling for top-level or simple `a % b` / `a mod b`
         val sanitizedMod = lower.replace(Regex("(?i)\\bmod\\b"), "%")

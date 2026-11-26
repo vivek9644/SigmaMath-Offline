@@ -68,6 +68,10 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             activeInstance?.updateVisibilityForSensitiveApp(hidden)
         }
 
+        fun refreshBubbleAppearanceIfRunning(resetPosition: Boolean = false) {
+            activeInstance?.applySavedBubbleAppearance(resetPosition = resetPosition)
+        }
+
         fun startService(context: Context): Boolean {
             return try {
                 val intent = Intent(context, FloatingSmartLensService::class.java).apply {
@@ -188,6 +192,27 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     )
                 }
             }
+        }
+    }
+
+    fun applySavedBubbleAppearance(resetPosition: Boolean = false) {
+        serviceScope.launch(Dispatchers.Main) {
+            val savedOpacity = overlayWindowManager.getSavedBubbleOpacity()
+            val savedSizeDp = overlayWindowManager.getSavedBubbleSizeDp()
+            val newPx = overlayWindowManager.dpToPx(savedSizeDp)
+            lensGestureController.updateNormalSize(newPx)
+            val p = overlayWindowManager.bubbleParams ?: return@launch
+            p.alpha = savedOpacity
+            p.width = newPx
+            p.height = newPx
+            if (resetPosition) {
+                p.x = overlayWindowManager.dpToPx(8f)
+                p.y = overlayWindowManager.screenHeight / 3
+                overlayWindowManager.clampInsideScreen(p, newPx, newPx)
+            }
+            bubbleView?.layoutParams?.width = newPx
+            bubbleView?.layoutParams?.height = newPx
+            overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
         }
     }
 

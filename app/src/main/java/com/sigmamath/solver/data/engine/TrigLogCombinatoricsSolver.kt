@@ -299,7 +299,13 @@ internal object TrigLogCombinatoricsSolver {
         if (singleMatch != null) {
             val func = singleMatch.groupValues[1]
             val argRaw = singleMatch.groupValues[2]
-            val hasRad = argRaw.contains("rad") || (Regex("""\bpi\b""").containsMatchIn(argRaw) && !argRaw.contains("deg"))
+            val hasExplicitDeg = argRaw.contains("deg") || eq.contains("°")
+            val hasExplicitRad = argRaw.contains("rad") || (Regex("""\bpi\b""").containsMatchIn(argRaw) && !hasExplicitDeg)
+            val hasRad = when {
+                hasExplicitDeg -> false
+                hasExplicitRad -> true
+                else -> SmartMathEngine.isRadiansDefault()
+            }
 
             if (func in setOf("asin", "acos", "atan")) {
                 val arg = SymbolicMathHelper.evaluateArithmeticStrict(argRaw) ?: return null
@@ -309,7 +315,11 @@ internal object TrigLogCombinatoricsSolver {
                     else -> atan(arg)
                 }
                 val deg = Math.toDegrees(rad)
-                val ans = "${SmartMathEngine.formatNumber(deg)}° (${SmartMathEngine.formatNumber(rad)} rad)"
+                val ans = if (SmartMathEngine.isRadiansDefault()) {
+                    "${SmartMathEngine.formatNumber(rad)} rad (${SmartMathEngine.formatNumber(deg)}°)"
+                } else {
+                    "${SmartMathEngine.formatNumber(deg)}° (${SmartMathEngine.formatNumber(rad)} rad)"
+                }
                 val fmtArg = SmartMathEngine.formatNumber(arg)
                 val steps = listOf(
                     SolutionStep(
@@ -407,6 +417,12 @@ internal object TrigLogCombinatoricsSolver {
                 }
                 else -> SmartMathEngine.formatNumber(if (abs(value) < 1e-10) 0.0 else value)
             }
+            val finalExactVal = if (SmartMathEngine.isDecimalPrimary() && !value.isNaN()) {
+                val numeric = SmartMathEngine.formatNumber(if (abs(value) < 1e-10) 0.0 else value)
+                if (exactVal.contains("/") || exactVal.contains("√")) "$numeric ($exactVal)" else numeric
+            } else {
+                exactVal
+            }
 
             val fmtDeg = SmartMathEngine.formatNumber(angleDeg)
             val fmtRad = SmartMathEngine.formatNumber(radians)
@@ -422,15 +438,15 @@ internal object TrigLogCombinatoricsSolver {
                 SolutionStep(
                     stepNumber = 2,
                     title = if (isHi) "त्रिकोणमितीय मान ज्ञात करें" else "Evaluate Trigonometric Ratio",
-                    explanation = if (isHi) "$func($fmtDeg°) का मान निकाला गया।" else "Evaluated trigonometric ratio value.",
-                    expression = "$func($fmtDeg°) = $exactVal"
+                    explanation = if (isHi) "$func(${if (hasRad) "$fmtRad rad" else "$fmtDeg°"}) का मान निकाला गया।" else "Evaluated trigonometric ratio value.",
+                    expression = "$func(${if (hasRad) "$fmtRad rad" else "$fmtDeg°"}) = $finalExactVal"
                 )
             )
 
             return MathSolution(
                 problem = eq,
                 category = if (isHi) "त्रिकोणमिति (Trigonometry)" else "Trigonometry",
-                finalAnswer = exactVal,
+                finalAnswer = finalExactVal,
                 approach = if (isHi) "त्रिकोणमितीय सारणी मूल्यांकन" else "Trigonometric Ratio Evaluation",
                 steps = steps,
                 formulaUsed = "$func(θ) = Ratio",

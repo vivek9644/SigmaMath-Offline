@@ -1,6 +1,7 @@
 package com.sigmamath.solver.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,10 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -77,6 +81,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.hypot
 
 enum class ScratchpadBoardState {
     EMPTY,
@@ -86,11 +91,18 @@ enum class ScratchpadBoardState {
     ERROR
 }
 
+private enum class ScratchpadTool {
+    PEN,
+    ERASER
+}
+
 /**
  * Modern Reusable Digital Ink Handwriting Pad:
+ * - Always defaults to MATH_EN (`x²/EN`) so math equations work accurately even in Hindi UI
+ *   (users can toggle `अ/HI` in 1 tap for Devanagari word problems)
+ * - Dedicated Finger-Drag Stroke Eraser tool with visual eraser ring & full snapshot Undo/Redo
+ * - Preview-before-Solve workflow: lets users inspect & tweak recognized math in 1 tap before solving
  * - Multi-fraction 2D spatial recognition (`1/2 + 3/4`, `(x+1)/2 + (x-1)/3 = 5`)
- * - Offline Smart Mode works immediately on first install (with 1-tap ML Kit Digital Ink model download pill)
- * - Notebook dot-grid guide, Undo/Redo, editable recognized preview + quick math symbol chips
  */
 @Composable
 fun MathScratchpadBoard(
@@ -100,14 +112,16 @@ fun MathScratchpadBoard(
     modifier: Modifier = Modifier
 ) {
     val strokes = remember { mutableStateListOf<InkStrokeData>() }
-    val redoStack = remember { mutableStateListOf<InkStrokeData>() }
+    val undoHistory = remember { mutableStateListOf<List<InkStrokeData>>() }
+    val redoHistory = remember { mutableStateListOf<List<InkStrokeData>>() }
     val currentPoints = remember { mutableStateListOf<Offset>() }
     val currentTimestamps = remember { mutableStateListOf<Long>() }
 
-    var scriptMode by remember(isHindi) {
-        mutableStateOf(if (isHindi) InkScriptMode.HINDI_DEVA else InkScriptMode.MATH_EN)
-    }
+    // Always default to Math/En so `2x + 5 = 15` & `1/2 + 3/4` work accurately regardless of app UI language
+    var scriptMode by remember { mutableStateOf(InkScriptMode.MATH_EN) }
     var modelStatus by remember { mutableStateOf(InkModelStatus.CHECKING) }
+    var activeTool by remember { mutableStateOf(ScratchpadTool.PEN) }
+    var eraserPointer by remember { mutableStateOf<Offset?>(null) }
 
     val availableColors = remember(darkSurfaceStyle) {
         if (darkSurfaceStyle) {
@@ -136,8 +150,37 @@ fun MathScratchpadBoard(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var editablePreview by remember { mutableStateOf("") }
     var showPreviewBar by remember { mutableStateOf(false) }
+    var strokesModifiedSinceRead by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val isSolving = boardState == ScratchpadBoardState.SOLVING
+    val eraserRadiusPx = with(LocalDensity.current) { 26.dp.toPx() }
+
+    fun pushUndoSnapshot() {
+        undoHistory.add(strokes.toList())
+        if (undoHistory.size > 30) {
+            undoHistory.removeAt(0)
+        }
+        redoHistory.clear()
+    }
+
+    fun eraseStrokesNear(point: Offset): Boolean {
+        val hitIndices = mutableListOf<Int>()
+        for (i in strokes.indices) {
+            val s = strokes[i]
+            val threshold = eraserRadiusPx + s.strokeWidth * 0.5f
+            val hit = s.points.any { pt ->
+                hypot(pt.x - point.x, pt.y - point.y) <= threshold
+            }
+            if (hit) hitIndices.add(i)
+        }
+        if (hitIndices.isEmpty()) return false
+        for (idx in hitIndices.asReversed()) {
+            strokes.removeAt(idx)
+        }
+        strokesModifiedSinceRead = true
+        boardState = if (strokes.isEmpty()) ScratchpadBoardState.EMPTY else ScratchpadBoardState.DRAWING
+        return true
+    }
 
     fun refreshOrDownloadModel(forceDownload: Boolean) {
         scope.launch {
@@ -147,15 +190,15 @@ fun MathScratchpadBoard(
                 modelStatus = InkModelStatus.READY
                 return@launch
             }
-            if (forceDownload) {
-                modelStatus = InkModelStatus.DOWNLOADING
-                val ok = MathDigitalInkHelper.ensureModelDownloadedAsync(scriptMode)
-                modelStatus = if (ok) InkModelStatus.READY else InkModelStatus.OFFLINE_FALLBACK
-            } else {
-                // Try silent download once, gracefully settle into Offline Smart Mode without blocking user
-                modelStatus = InkModelStatus.DOWNLOADING
-                val ok = MathDigitalInkHelper.ensureModelDownloadedAsync(scriptMode)
-                modelStatus = if (ok) InkModelStatus.READY else InkModelStatus.OFFLINE_FALLBACK
+            modelStatus = InkModelStatus.DOWNLOADING
+            val ok = MathDigitalInkHelper.ensureModelDownloadedAsync(scriptMode)
+            modelStatus = if (ok) InkModelStatus.READY else InkModelStatus.OFFLINE_FALLBACK
+            if (forceDownload && !ok) {
+                statusMessage = if (isHindi) {
+                    "डाउनलोड हेतु इंटरनेट चालू करें — अभी ऑफ़लाइन स्मार्ट मोड सक्रिय है"
+                } else {
+                    "Connect to internet once to fetch Google ML Kit Ink pack — Offline Smart Mode active"
+                }
             }
         }
     }
@@ -177,7 +220,7 @@ fun MathScratchpadBoard(
             .background(containerBg)
             .padding(10.dp)
     ) {
-        // Top Toolbar: Pen Colors + Script Switch + Width + Undo + Redo + Clear
+        // Top Toolbar: Pen Colors + Script Switch + Pen/Eraser + Width + Undo + Redo + Clear
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -187,26 +230,33 @@ fun MathScratchpadBoard(
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
             ) {
                 availableColors.forEach { color ->
-                    val isSelected = color == selectedColor
+                    val isSelected = color == selectedColor && activeTool == ScratchpadTool.PEN
                     Box(
                         modifier = Modifier
                             .size(22.dp)
                             .clip(CircleShape)
                             .background(if (isSolving) color.copy(alpha = 0.45f) else color)
                             .border(
-                                width = if (isSelected) 2.dp else 0.dp,
+                                width = if (isSelected) 2.2.dp else 0.dp,
                                 color = if (isSelected) (if (darkSurfaceStyle) Color.White else MaterialTheme.colorScheme.primary) else Color.Transparent,
                                 shape = CircleShape
                             )
-                            .clickable(enabled = !isSolving) { selectedColor = color }
+                            .clickable(enabled = !isSolving) {
+                                selectedColor = color
+                                activeTool = ScratchpadTool.PEN
+                            }
                     )
                 }
 
                 Spacer(Modifier.width(4.dp))
 
+                // Script mode switch (Default: x²/EN for Math; tap to switch to अ/HI for Hindi text)
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = buttonBg,
@@ -219,6 +269,7 @@ fun MathScratchpadBoard(
                             } else {
                                 InkScriptMode.MATH_EN
                             }
+                            strokesModifiedSinceRead = true
                         }
                         .testTag("scratchpad_script_toggle")
                 ) {
@@ -236,12 +287,60 @@ fun MathScratchpadBoard(
                 }
             }
 
+            Spacer(Modifier.width(4.dp))
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Dedicated Pen / Eraser Toggle Pill
+                val isEraser = activeTool == ScratchpadTool.ERASER
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isEraser) Color(0xFFEF4444).copy(alpha = 0.22f) else buttonBg,
+                    border = if (isEraser) BorderStroke(1.2.dp, Color(0xFFEF4444)) else null,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !isSolving) {
+                            activeTool = if (isEraser) ScratchpadTool.PEN else ScratchpadTool.ERASER
+                            eraserPointer = null
+                        }
+                        .testTag("scratchpad_eraser_btn")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isEraser) Icons.Default.AutoFixNormal else Icons.Default.Draw,
+                            contentDescription = if (isHindi) {
+                                if (isEraser) "इरेज़र चालू" else "पेन चालू (इरेज़र के लिए टैप करें)"
+                            } else {
+                                if (isEraser) "Eraser Active" else "Pen Active (Tap for Eraser)"
+                            },
+                            tint = if (isEraser) Color(0xFFEF4444) else Color(0xFF00E5FF),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = if (isHindi) {
+                                if (isEraser) "इरेज़र" else "पेन"
+                            } else {
+                                if (isEraser) "Erase" else "Pen"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isEraser) Color(0xFFEF4444) else primaryTextColor
+                        )
+                    }
+                }
+
                 IconButton(
-                    onClick = { strokeWidth = if (strokeWidth < 7f) 9f else 5f },
+                    onClick = {
+                        strokeWidth = if (strokeWidth < 7f) 9f else 5f
+                        activeTool = ScratchpadTool.PEN
+                    },
                     enabled = !isSolving,
                     modifier = Modifier
                         .size(34.dp)
@@ -250,20 +349,24 @@ fun MathScratchpadBoard(
                     Icon(
                         Icons.Default.Edit,
                         contentDescription = if (isHindi) "स्ट्रोक मोटाई" else "Stroke Width",
-                        tint = if (strokeWidth >= 7f) Color(0xFF00E5FF) else primaryTextColor,
+                        tint = if (strokeWidth >= 7f && !isEraser) Color(0xFF00E5FF) else primaryTextColor,
                         modifier = Modifier.size(16.dp)
                     )
                 }
 
                 IconButton(
                     onClick = {
-                        if (strokes.isNotEmpty() && !isSolving) {
-                            redoStack.add(strokes.removeAt(strokes.lastIndex))
+                        if (undoHistory.isNotEmpty() && !isSolving) {
+                            redoHistory.add(strokes.toList())
+                            val previous = undoHistory.removeAt(undoHistory.lastIndex)
+                            strokes.clear()
+                            strokes.addAll(previous)
+                            strokesModifiedSinceRead = true
                             statusMessage = null
                             boardState = if (strokes.isEmpty()) ScratchpadBoardState.EMPTY else ScratchpadBoardState.DRAWING
                         }
                     },
-                    enabled = strokes.isNotEmpty() && !isSolving,
+                    enabled = undoHistory.isNotEmpty() && !isSolving,
                     modifier = Modifier
                         .size(34.dp)
                         .background(buttonBg, RoundedCornerShape(8.dp))
@@ -272,19 +375,23 @@ fun MathScratchpadBoard(
                     Icon(
                         Icons.AutoMirrored.Filled.Undo,
                         contentDescription = if (isHindi) "पूर्ववत" else "Undo",
-                        tint = if (strokes.isNotEmpty() && !isSolving) primaryTextColor else Color(0xFF64748B),
+                        tint = if (undoHistory.isNotEmpty() && !isSolving) primaryTextColor else Color(0xFF64748B),
                         modifier = Modifier.size(16.dp)
                     )
                 }
 
                 IconButton(
                     onClick = {
-                        if (redoStack.isNotEmpty() && !isSolving) {
-                            strokes.add(redoStack.removeAt(redoStack.lastIndex))
-                            boardState = ScratchpadBoardState.DRAWING
+                        if (redoHistory.isNotEmpty() && !isSolving) {
+                            undoHistory.add(strokes.toList())
+                            val next = redoHistory.removeAt(redoHistory.lastIndex)
+                            strokes.clear()
+                            strokes.addAll(next)
+                            strokesModifiedSinceRead = true
+                            boardState = if (strokes.isEmpty()) ScratchpadBoardState.EMPTY else ScratchpadBoardState.DRAWING
                         }
                     },
-                    enabled = redoStack.isNotEmpty() && !isSolving,
+                    enabled = redoHistory.isNotEmpty() && !isSolving,
                     modifier = Modifier
                         .size(34.dp)
                         .background(buttonBg, RoundedCornerShape(8.dp))
@@ -293,7 +400,7 @@ fun MathScratchpadBoard(
                     Icon(
                         Icons.AutoMirrored.Filled.Redo,
                         contentDescription = if (isHindi) "पुनः करें" else "Redo",
-                        tint = if (redoStack.isNotEmpty() && !isSolving) primaryTextColor else Color(0xFF64748B),
+                        tint = if (redoHistory.isNotEmpty() && !isSolving) primaryTextColor else Color(0xFF64748B),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -301,13 +408,18 @@ fun MathScratchpadBoard(
                 IconButton(
                     onClick = {
                         if (!isSolving) {
+                            if (strokes.isNotEmpty()) {
+                                pushUndoSnapshot()
+                            }
                             strokes.clear()
-                            redoStack.clear()
                             currentPoints.clear()
                             currentTimestamps.clear()
                             statusMessage = null
                             editablePreview = ""
                             showPreviewBar = false
+                            strokesModifiedSinceRead = true
+                            activeTool = ScratchpadTool.PEN
+                            eraserPointer = null
                             boardState = ScratchpadBoardState.EMPTY
                         }
                     },
@@ -327,34 +439,65 @@ fun MathScratchpadBoard(
             }
         }
 
-        // Drawing Canvas Surface with subtle Dot-Grid writing guide
+        // Drawing Canvas Surface with subtle Dot-Grid writing guide & Eraser Touch Handling
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(canvasBg)
-                .border(1.dp, canvasBorder, RoundedCornerShape(12.dp))
+                .border(
+                    width = if (activeTool == ScratchpadTool.ERASER) 1.5.dp else 1.dp,
+                    color = if (activeTool == ScratchpadTool.ERASER) Color(0xFFEF4444).copy(alpha = 0.65f) else canvasBorder,
+                    shape = RoundedCornerShape(12.dp)
+                )
                 .onSizeChanged { canvasSize = it }
-                .pointerInput(isSolving) {
+                .pointerInput(isSolving, activeTool) {
                     if (isSolving) return@pointerInput
+                    var eraserSnapshotSaved = false
                     detectDragGestures(
                         onDragStart = { offset ->
-                            boardState = ScratchpadBoardState.DRAWING
                             statusMessage = null
-                            redoStack.clear()
-                            currentPoints.clear()
-                            currentTimestamps.clear()
-                            currentPoints.add(offset)
-                            currentTimestamps.add(System.currentTimeMillis())
+                            if (activeTool == ScratchpadTool.ERASER) {
+                                eraserSnapshotSaved = false
+                                eraserPointer = offset
+                                val before = strokes.toList()
+                                if (eraseStrokesNear(offset)) {
+                                    undoHistory.add(before)
+                                    if (undoHistory.size > 30) undoHistory.removeAt(0)
+                                    redoHistory.clear()
+                                    eraserSnapshotSaved = true
+                                }
+                            } else {
+                                boardState = ScratchpadBoardState.DRAWING
+                                currentPoints.clear()
+                                currentTimestamps.clear()
+                                currentPoints.add(offset)
+                                currentTimestamps.add(System.currentTimeMillis())
+                            }
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            currentPoints.add(change.position)
-                            currentTimestamps.add(System.currentTimeMillis())
+                            if (activeTool == ScratchpadTool.ERASER) {
+                                eraserPointer = change.position
+                                val before = if (!eraserSnapshotSaved) strokes.toList() else null
+                                if (eraseStrokesNear(change.position) && before != null) {
+                                    undoHistory.add(before)
+                                    if (undoHistory.size > 30) undoHistory.removeAt(0)
+                                    redoHistory.clear()
+                                    eraserSnapshotSaved = true
+                                }
+                            } else {
+                                currentPoints.add(change.position)
+                                currentTimestamps.add(System.currentTimeMillis())
+                            }
                         },
                         onDragEnd = {
-                            if (currentPoints.isNotEmpty()) {
+                            if (activeTool == ScratchpadTool.ERASER) {
+                                eraserPointer = null
+                                eraserSnapshotSaved = false
+                            } else if (currentPoints.isNotEmpty()) {
+                                pushUndoSnapshot()
                                 strokes.add(
                                     InkStrokeData(
                                         points = currentPoints.toList(),
@@ -363,12 +506,17 @@ fun MathScratchpadBoard(
                                         strokeWidth = strokeWidth
                                     )
                                 )
+                                strokesModifiedSinceRead = true
                                 currentPoints.clear()
                                 currentTimestamps.clear()
                             }
                         },
                         onDragCancel = {
-                            if (currentPoints.isNotEmpty()) {
+                            if (activeTool == ScratchpadTool.ERASER) {
+                                eraserPointer = null
+                                eraserSnapshotSaved = false
+                            } else if (currentPoints.isNotEmpty()) {
+                                pushUndoSnapshot()
                                 strokes.add(
                                     InkStrokeData(
                                         points = currentPoints.toList(),
@@ -377,6 +525,7 @@ fun MathScratchpadBoard(
                                         strokeWidth = strokeWidth
                                     )
                                 )
+                                strokesModifiedSinceRead = true
                                 currentPoints.clear()
                                 currentTimestamps.clear()
                             }
@@ -447,9 +596,24 @@ fun MathScratchpadBoard(
                         )
                     )
                 }
+
+                // Live circular eraser cursor while dragging in Eraser mode
+                eraserPointer?.let { pt ->
+                    drawCircle(
+                        color = Color(0xFFEF4444).copy(alpha = 0.16f),
+                        radius = eraserRadiusPx,
+                        center = pt
+                    )
+                    drawCircle(
+                        color = Color(0xFFEF4444).copy(alpha = 0.85f),
+                        radius = eraserRadiusPx,
+                        center = pt,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
             }
 
-            // Floating top-end Model Status Pill (clickable to retry download if offline)
+            // Floating top-end Model Status Pill (clickable to retry Google ML Kit Digital Ink download)
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = when (modelStatus) {
@@ -475,7 +639,7 @@ fun MathScratchpadBoard(
                         InkModelStatus.READY -> {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(12.dp))
                             Text(
-                                text = if (isHindi) "Digital Ink तैयार" else "Digital Ink Ready",
+                                text = if (isHindi) "ML Kit इंक तैयार" else "ML Kit Ink Ready",
                                 color = Color(0xFF10B981),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -493,7 +657,7 @@ fun MathScratchpadBoard(
                         InkModelStatus.OFFLINE_FALLBACK -> {
                             Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(12.dp))
                             Text(
-                                text = if (isHindi) "ऑफ़लाइन स्मार्ट मोड • डाउनलोड" else "Offline Smart Mode • Get Ink",
+                                text = if (isHindi) "ऑफ़लाइन मोड • इंक पैक लें" else "Offline Mode • Get Ink",
                                 color = Color(0xFFF59E0B),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -509,14 +673,14 @@ fun MathScratchpadBoard(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (isHindi) "✍️ समीकरण या एक से अधिक भिन्न यहाँ लिखें" else "✍️ Write equations or multiple fractions here",
+                        text = if (isHindi) "✍️ समीकरण या भिन्न स्पष्ट व बड़ा लिखें" else "✍️ Write equations or fractions clearly",
                         color = if (darkSurfaceStyle) Color(0xFF7B8CA8) else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (isHindi) "उदा. 1/2 + 3/4,  2x + 5 = 15,  √144" else "e.g. 1/2 + 3/4,  2x + 5 = 15,  √144",
+                        text = if (isHindi) "उदा. 2x + 5 = 15,  1/2 + 3/4,  x^2 - 4 = 0" else "e.g. 2x + 5 = 15,  1/2 + 3/4,  x^2 - 4 = 0",
                         color = if (darkSurfaceStyle) Color(0xFF52627E) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontSize = 11.sp
                     )
@@ -524,7 +688,7 @@ fun MathScratchpadBoard(
             }
         }
 
-        // Editable Quick-Fix Recognized Preview Bar (lets offline users polish √ / ∫ / x² in 1 tap)
+        // Editable Quick-Fix Recognized Preview Bar (shows recognized equation BEFORE solving so user can verify/tweak in 1 tap)
         AnimatedVisibility(visible = showPreviewBar) {
             Column(
                 modifier = Modifier
@@ -548,11 +712,11 @@ fun MathScratchpadBoard(
                             color = primaryTextColor,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 13.sp
                         ),
                         label = {
                             Text(
-                                text = if (isHindi) "पहचाना गया समीकरण (सुधारें या हल करें)" else "Recognized Equation (Edit or Solve)",
+                                text = if (isHindi) "पहचाना गया समीकरण (जाँचें या सुधारें)" else "Recognized Equation (Verify or Edit)",
                                 fontSize = 10.sp
                             )
                         },
@@ -568,17 +732,19 @@ fun MathScratchpadBoard(
                             val trimmed = editablePreview.trim()
                             if (trimmed.isNotBlank()) onSolveEquation(trimmed)
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("scratchpad_confirm_solve_btn"),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981), contentColor = Color.White),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text(if (isHindi) "हल" else "Go", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isHindi) "हल करें" else "Solve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
-                // Quick Math Symbol Helper Chips (especially helpful offline for √, ∫, ^2, ÷)
-                val quickSymbols = remember { listOf("+", "-", "*", "/", "=", "^2", "sqrt(", "∫", "(", ")") }
+                // Quick Math Symbol Helper Chips (1-tap fix for ^2, sqrt, ÷, brackets)
+                val quickSymbols = remember { listOf("+", "-", "*", "/", "=", "^2", "sqrt(", "x", "(", ")") }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -607,7 +773,7 @@ fun MathScratchpadBoard(
             }
         }
 
-        // Bottom Status & Instant Solve Row
+        // Bottom Status & Smart Recognize / Solve Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -615,10 +781,15 @@ fun MathScratchpadBoard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val defaultHint = when (modelStatus) {
-                InkModelStatus.READY -> if (isHindi) "मल्टी-भिन्न व हस्तलेखन तैयार ✓" else "Multi-fraction & Ink ready ✓"
-                InkModelStatus.OFFLINE_FALLBACK -> if (isHindi) "ऑफ़लाइन स्मार्ट मोड सक्रिय (इंटरनेट बिना)" else "Offline Smart Mode active (no internet)"
-                else -> if (isHindi) "इंक इंजन तैयार हो रहा है..." else "Preparing ink engine..."
+            val defaultHint = when {
+                activeTool == ScratchpadTool.ERASER ->
+                    if (isHindi) "इरेज़र सक्रिय — किसी भी स्ट्रोक पर उँगली फेरें" else "Eraser active — drag over strokes to erase"
+                modelStatus == InkModelStatus.READY ->
+                    if (isHindi) "लिखें → पहचानें → जाँचकर हल करें ✓" else "Write → Read → Verify & Solve ✓"
+                modelStatus == InkModelStatus.OFFLINE_FALLBACK ->
+                    if (isHindi) "ऑफ़लाइन स्मार्ट मोड सक्रिय (स्पष्ट व बड़ा लिखें)" else "Offline Smart Mode active (write clearly)"
+                else ->
+                    if (isHindi) "इंक इंजन तैयार हो रहा है..." else "Preparing ink engine..."
             }
             Text(
                 text = statusMessage ?: defaultHint,
@@ -633,8 +804,14 @@ fun MathScratchpadBoard(
                     .padding(end = 8.dp)
             )
 
+            val readyToSolveDirectly = showPreviewBar && !strokesModifiedSinceRead && editablePreview.isNotBlank()
+
             Button(
                 onClick = {
+                    if (readyToSolveDirectly) {
+                        onSolveEquation(editablePreview.trim())
+                        return@Button
+                    }
                     if (strokes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) {
                         boardState = ScratchpadBoardState.ERROR
                         statusMessage = if (isHindi) "कृपया पहले समीकरण लिखें!" else "Please write an equation first!"
@@ -654,14 +831,18 @@ fun MathScratchpadBoard(
                                 boardState = ScratchpadBoardState.SOLVED
                                 editablePreview = result.text
                                 showPreviewBar = true
+                                strokesModifiedSinceRead = false
                                 val fracNote = if (result.fractionCount > 1) {
                                     if (isHindi) " (${result.fractionCount} भिन्न)" else " (${result.fractionCount} fractions)"
                                 } else ""
-                                statusMessage = if (isHindi) "पहचाना गया$fracNote: ${result.text}" else "Recognized$fracNote: ${result.text}"
-                                onSolveEquation(result.text)
+                                statusMessage = if (isHindi) {
+                                    "पहचाना गया$fracNote — ऊपर जाँचकर 'हल करें' दबाएँ ✓"
+                                } else {
+                                    "Recognized$fracNote — verify above & tap Solve ✓"
+                                }
                             } else {
                                 boardState = ScratchpadBoardState.ERROR
-                                statusMessage = if (isHindi) "लिखावट स्पष्ट नहीं पढ़ी जा सकी। थोड़ा बड़ा लिखकर देखें!" else "Could not clearly read writing. Try writing larger!"
+                                statusMessage = if (isHindi) "लिखावट स्पष्ट नहीं पढ़ी जा सकी। थोड़ा बड़ा और अलग-अलग लिखें!" else "Could not read clearly. Try writing larger with small gaps!"
                             }
                         } catch (e: CancellationException) {
                             boardState = if (strokes.isEmpty()) ScratchpadBoardState.EMPTY else ScratchpadBoardState.DRAWING
@@ -674,9 +855,9 @@ fun MathScratchpadBoard(
                         }
                     }
                 },
-                enabled = strokes.isNotEmpty() && !isSolving,
+                enabled = (strokes.isNotEmpty() || readyToSolveDirectly) && !isSolving,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2563EB),
+                    containerColor = if (readyToSolveDirectly) Color(0xFF10B981) else Color(0xFF2563EB),
                     contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(10.dp),
@@ -691,7 +872,15 @@ fun MathScratchpadBoard(
                 } else {
                     Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (isHindi) "तुरंत हल करें" else "Instant Solve", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = when {
+                            readyToSolveDirectly -> if (isHindi) "हल करें →" else "Solve →"
+                            showPreviewBar -> if (isHindi) "दोबारा पढ़ें" else "Re-read"
+                            else -> if (isHindi) "समीकरण पहचानें" else "Read Math"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

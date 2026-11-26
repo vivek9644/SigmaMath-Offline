@@ -68,6 +68,7 @@ import kotlinx.coroutines.withContext
 private enum class SolverSubScreen {
     MAIN,
     CAMERA_SCAN,
+    GALLERY_CROP,
     LIBRARY
 }
 
@@ -90,7 +91,9 @@ fun SolverScreen(
     val uiState by viewModel.uiState.collectAsState()
     val equation by viewModel.inputEquation.collectAsState()
     val language by viewModel.language.collectAsState()
+    val userPrefs by viewModel.userPreferences.collectAsState()
     val isHindi = language == "hi"
+    var pendingGalleryUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val audioTutorState by viewModel.audioTutorState.collectAsState()
     val audioTutorSentence by viewModel.audioTutorSentence.collectAsState()
     val audioHighlightedWordRange by viewModel.audioHighlightedWordRange.collectAsState()
@@ -243,71 +246,13 @@ fun SolverScreen(
         activeSubScreen = SolverSubScreen.MAIN
     }
 
-    // Gallery Photo Picker (On-Device Dual-Script ML Kit OCR + 2D Geometric Math)
+    // Gallery Photo Picker (Zero-Permission Android Photo Picker -> Interactive Crop & Rotate Screen -> On-Device OCR)
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            coroutineScope.launch {
-                try {
-                    val (loaded, detectedText) = withContext(Dispatchers.IO) {
-                        var bitmap: Bitmap? = null
-                        val ocrProcessor = MathOcrProcessor()
-                        try {
-                            bitmap = ImageOptimizationUtil.decodeSampledBitmapFromUri(
-                                context = context,
-                                uri = uri,
-                                reqWidth = 1080,
-                                reqHeight = 1920
-                            )
-                            if (bitmap == null) {
-                                Pair(false, "")
-                            } else {
-                                val ocrText = ocrProcessor.recognizeBitmap(
-                                    bitmap = bitmap,
-                                    forceHighContrastFallback = true,
-                                    preferDevanagariIfPresent = true
-                                )
-                                Pair(true, ocrText)
-                            }
-                        } finally {
-                            try {
-                                ocrProcessor.close()
-                            } catch (_: Exception) {}
-                            try {
-                                if (bitmap != null && !bitmap.isRecycled) {
-                                    bitmap.recycle()
-                                }
-                            } catch (_: Exception) {}
-                        }
-                    }
-
-                    if (!loaded) {
-                        Toast.makeText(
-                            context,
-                            if (isHindi) "फोटो लोड नहीं हो सकी" else "Could not load photo",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else if (detectedText.isNotBlank()) {
-                        viewModel.setEquation(detectedText)
-                        viewModel.solveMath(detectedText)
-                    } else {
-                        Toast.makeText(
-                            context,
-                            if (isHindi) "फोटो में गणित का समीकरण स्पष्ट नहीं पढ़ा जा सका। कृपया साफ फोटो चुनें या टाइप करें।" else "Could not clearly read equation from photo. Please choose a clearer photo or type it.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                } catch (e: Exception) {
-                    com.sigmamath.solver.core.util.Logger.e("Gallery photo OCR failed", e, "SolverScreen")
-                    Toast.makeText(
-                        context,
-                        if (isHindi) "फोटो प्रोसेस करने में समस्या आई। कृपया पुनः प्रयास करें।"
-                        else "Could not process the selected photo. Please try again.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
+            pendingGalleryUri = uri
+            activeSubScreen = SolverSubScreen.GALLERY_CROP
         }
     }
 
@@ -332,6 +277,29 @@ fun SolverScreen(
                 },
                 showTopBar = true
             )
+        }
+        SolverSubScreen.GALLERY_CROP -> {
+            val cropUri = pendingGalleryUri
+            if (cropUri != null) {
+                GalleryCropScreen(
+                    imageUri = cropUri,
+                    isHindi = isHindi,
+                    onNavigateBack = {
+                        pendingGalleryUri = null
+                        activeSubScreen = SolverSubScreen.MAIN
+                    },
+                    onSolveEquation = { scannedText ->
+                        pendingGalleryUri = null
+                        activeSubScreen = SolverSubScreen.MAIN
+                        if (scannedText.isNotBlank()) {
+                            viewModel.setEquation(scannedText)
+                            viewModel.solveMath(scannedText)
+                        }
+                    }
+                )
+            } else {
+                activeSubScreen = SolverSubScreen.MAIN
+            }
         }
         SolverSubScreen.LIBRARY -> {
             HistoryScreen(
@@ -1095,7 +1063,9 @@ fun SolverScreen(
                     viewModel.onClearInput()
                 },
                 onSolve = { viewModel.solve() },
-                isHindi = isHindi
+                isHindi = isHindi,
+                angleUnit = userPrefs.angleUnit,
+                onToggleAngleUnit = { viewModel.toggleAngleUnit() }
             )
         }
             }

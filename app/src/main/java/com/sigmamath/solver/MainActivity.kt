@@ -35,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -100,7 +101,37 @@ class MainActivity : ComponentActivity() {
             val viewModel: MathViewModel = viewModel(factory = MathViewModel.Factory(app))
             val userPrefs by viewModel.userPreferences.collectAsState()
 
-            MyApplicationTheme(themeMode = userPrefs.themeMode) {
+            val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val isEffectiveDark = when (userPrefs.themeMode) {
+                "light" -> false
+                "dark", "amoled" -> true
+                else -> isSystemDark
+            }
+            LaunchedEffect(isEffectiveDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isEffectiveDark) {
+                        androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        androidx.activity.SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    },
+                    navigationBarStyle = if (isEffectiveDark) {
+                        androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        androidx.activity.SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    }
+                )
+            }
+
+            MyApplicationTheme(
+                themeMode = userPrefs.themeMode,
+                dynamicColor = userPrefs.useDynamicColor
+            ) {
                 SigmaMathApp(
                     viewModel = viewModel,
                     pendingLaunchAction = pendingLaunchAction,
@@ -270,11 +301,16 @@ fun SigmaMathApp(
         }
     }
 
+    val showConsentDialog = !userPrefs.hasAcceptedTermsAndPrivacy
+
     // Google Play Policy: First-Time Terms & Conditions / Privacy Policy Consent Dialog
-    if (!userPrefs.hasAcceptedTermsAndPrivacy) {
+    if (showConsentDialog) {
         AlertDialog(
             onDismissRequest = { /* Non-dismissible without agreement */ },
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 10.dp,
             icon = {
                 Image(
                     painter = painterResource(id = R.drawable.ic_app_logo),
@@ -439,8 +475,14 @@ fun SigmaMathApp(
         currentTab = ScreenTab.SOLVER
     }
 
+    val backdropModifier = if (showConsentDialog && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.fillMaxSize().blur(10.dp)
+    } else {
+        Modifier.fillMaxSize()
+    }
+
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = backdropModifier,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             val bottomNavTabs = remember {

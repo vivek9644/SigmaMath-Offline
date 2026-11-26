@@ -2,12 +2,21 @@ package com.sigmamath.solver.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// AMOLED Pitch Black Dark Theme Surfaces (True Black 0% Power Consumption)
+// Standard Dark Slate Surfaces (Rich Navy/Slate Dark Mode)
+val SlateDarkBackground = Color(0xFF0B1120)
+val SlateDarkSurface = Color(0xFF151F32)
+val SlateDarkSurfaceVariant = Color(0xFF1E293B)
+val SlateDarkOutline = Color(0xFF334155)
+val SlateDarkOutlineVariant = Color(0xFF283548)
+val SlateDarkTextPrimary = Color(0xFFF8FAFC)
+val SlateDarkTextSecondary = Color(0xFF94A3B8)
+
+// AMOLED Pitch Black Surfaces (True #000000 0% OLED Power Consumption)
 val CyberBackground = Color(0xFF000000)
-val CyberSurface = Color(0xFF0A0A0A)
-val CyberSurfaceVariant = Color(0xFF141414)
+val CyberSurface = Color(0xFF080808)
+val CyberSurfaceVariant = Color(0xFF121212)
 val CyberOutline = Color(0xFF222222)
-val CyberOutlineVariant = Color(0xFF2E2E2E)
+val CyberOutlineVariant = Color(0xFF2A2A2A)
 val CyberTextPrimary = Color(0xFFFFFFFF)
 val CyberTextSecondary = Color(0xFFA0AEC0)
 

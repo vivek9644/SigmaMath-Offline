@@ -60,6 +60,9 @@ interface ProblemDao {
     """)
     suspend fun pruneOldHistory(keepLimit: Int)
 
+    @Query("DELETE FROM math_problems WHERE isFavorite = 0 AND timestamp < :cutoffMillis")
+    suspend fun deleteOlderThan(cutoffMillis: Long): Int
+
     @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
     suspend fun findLatestByEquation(equation: String): ProblemEntity?
 

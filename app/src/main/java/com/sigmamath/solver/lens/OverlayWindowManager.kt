@@ -77,6 +77,15 @@ class OverlayWindowManager(private val context: Context) {
         }
     }
 
+    fun resetBubblePosition() {
+        try {
+            overlayPrefs.edit()
+                .remove(KEY_LAST_BUBBLE_X)
+                .remove(KEY_LAST_BUBBLE_Y)
+                .apply()
+        } catch (_: Exception) {}
+    }
+
     fun saveBubbleOpacity(alpha: Float) {
         try {
             overlayPrefs.edit().putFloat(KEY_BUBBLE_OPACITY, alpha.coerceIn(0.3f, 1.0f)).apply()

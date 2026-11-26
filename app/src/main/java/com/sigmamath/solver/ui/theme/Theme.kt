@@ -13,8 +13,30 @@ import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
     primary = CyberCyan,
+    onPrimary = Color(0xFF00141A),
+    primaryContainer = Color(0xFF083344),
+    onPrimaryContainer = Color(0xFFE0F7FA),
+    secondary = CyberIndigo,
+    onSecondary = Color(0xFF0F172A),
+    secondaryContainer = SlateDarkSurfaceVariant,
+    onSecondaryContainer = Color(0xFFE0E7FF),
+    tertiary = CyberPurple,
+    onTertiary = Color.Black,
+    background = SlateDarkBackground,
+    onBackground = SlateDarkTextPrimary,
+    surface = SlateDarkSurface,
+    onSurface = SlateDarkTextPrimary,
+    surfaceVariant = SlateDarkSurfaceVariant,
+    onSurfaceVariant = SlateDarkTextSecondary,
+    outline = SlateDarkOutline,
+    outlineVariant = SlateDarkOutlineVariant,
+    error = CyberRose
+)
+
+private val AmoledColorScheme = darkColorScheme(
+    primary = CyberCyan,
     onPrimary = Color(0xFF000000),
-    primaryContainer = Color(0xFF002B33),
+    primaryContainer = Color(0xFF00242B),
     onPrimaryContainer = Color(0xFFE0F7FA),
     secondary = CyberIndigo,
     onSecondary = Color.Black,
@@ -60,17 +82,34 @@ fun MyApplicationTheme(
     themeMode: String = "dark",
     darkTheme: Boolean = when (themeMode) {
         "light" -> false
-        "dark" -> true
+        "dark", "amoled" -> true
         else -> isSystemInDarkTheme()
     },
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val isAmoled = themeMode == "amoled"
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (isAmoled) {
+                dynamicDarkColorScheme(context).copy(
+                    background = Color(0xFF000000),
+                    surface = Color(0xFF080808),
+                    surfaceVariant = Color(0xFF121212),
+                    surfaceContainerLowest = Color(0xFF000000),
+                    surfaceContainerLow = Color(0xFF080808),
+                    surfaceContainer = Color(0xFF0D0D0D),
+                    surfaceContainerHigh = Color(0xFF141414),
+                    surfaceContainerHighest = Color(0xFF1C1C1C)
+                )
+            } else if (darkTheme) {
+                dynamicDarkColorScheme(context)
+            } else {
+                dynamicLightColorScheme(context)
+            }
         }
+        isAmoled -> AmoledColorScheme
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }

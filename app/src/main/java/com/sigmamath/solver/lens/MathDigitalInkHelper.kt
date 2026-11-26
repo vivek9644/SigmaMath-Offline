@@ -193,22 +193,22 @@ object MathDigitalInkHelper {
                 try {
                     if (fractionCount > 0) {
                         val assembled = recognizeMultiFractionElements(layoutElements) { cluster ->
-                            recognizeInkCluster(cluster, canvasSize, recognizer)
+                            recognizeInkCluster(cluster, canvasSize, recognizer, isMathMode = scriptMode == InkScriptMode.MATH_EN)
                                 ?: classifyOfflineMathCluster(cluster)
                         }
                         if (!assembled.isNullOrBlank()) {
                             return@withContext InkRecognitionResult(
-                                text = postProcessMathInkText(assembled),
+                                text = postProcessMathInkText(assembled, isMathMode = scriptMode == InkScriptMode.MATH_EN),
                                 usedOfflineFallback = false,
                                 fractionCount = fractionCount
                             )
                         }
                     }
 
-                    val inkResult = recognizeInkCluster(strokes, canvasSize, recognizer)
+                    val inkResult = recognizeInkCluster(strokes, canvasSize, recognizer, isMathMode = scriptMode == InkScriptMode.MATH_EN)
                     if (!inkResult.isNullOrBlank()) {
                         return@withContext InkRecognitionResult(
-                            text = postProcessMathInkText(inkResult),
+                            text = postProcessMathInkText(inkResult, isMathMode = scriptMode == InkScriptMode.MATH_EN),
                             usedOfflineFallback = false,
                             fractionCount = 0
                         )
@@ -230,7 +230,7 @@ object MathDigitalInkHelper {
         )
         if (!offlineText.isNullOrBlank()) {
             return@withContext InkRecognitionResult(
-                text = postProcessMathInkText(offlineText),
+                text = postProcessMathInkText(offlineText, isMathMode = scriptMode == InkScriptMode.MATH_EN),
                 usedOfflineFallback = true,
                 fractionCount = fractionCount
             )
@@ -556,7 +556,8 @@ object MathDigitalInkHelper {
     private fun recognizeInkCluster(
         cluster: List<InkStrokeData>,
         canvasSize: IntSize,
-        recognizer: com.google.mlkit.vision.digitalink.DigitalInkRecognizer
+        recognizer: com.google.mlkit.vision.digitalink.DigitalInkRecognizer,
+        isMathMode: Boolean = true
     ): String? {
         if (cluster.isEmpty()) return null
         val inkBuilder = Ink.builder()
@@ -577,7 +578,44 @@ object MathDigitalInkHelper {
             .build()
 
         val result = Tasks.await(recognizer.recognize(inkBuilder.build(), context))
-        return result.candidates.firstOrNull()?.text?.trim()
+        val candidates = result.candidates.mapNotNull { it.text.trim().takeIf { t -> t.isNotBlank() } }
+        if (candidates.isEmpty()) return null
+        return if (isMathMode) selectBestMathCandidate(candidates) else candidates.first()
+    }
+
+    /**
+     * Scores ML Kit Digital Ink candidates to favor valid mathematical syntax (digits, operators,
+     * variables x/y/z, balanced parentheses) over English prose words like "Zx + S = IS".
+     */
+    fun selectBestMathCandidate(candidates: List<String>): String {
+        if (candidates.size <= 1) return candidates.firstOrNull().orEmpty()
+        val mathFuncRegex = Regex("""\b(sin|cos|tan|cot|sec|csc|log|ln|sqrt|lim|det|pi)\b""", RegexOption.IGNORE_CASE)
+        var best = candidates.first()
+        var bestScore = Double.NEGATIVE_INFINITY
+
+        candidates.take(8).forEachIndexed { idx, raw ->
+            val cleaned = postProcessMathInkText(raw, isMathMode = true)
+            // Slight preference for higher-ranked ML Kit candidates
+            var score = (8 - idx) * 0.85
+            val strippedFuncs = mathFuncRegex.replace(cleaned, "")
+            for (ch in strippedFuncs) {
+                when {
+                    ch.isDigit() -> score += 2.2
+                    ch in "+-*/=^()√∫÷×%" -> score += 2.6
+                    ch in "xyzXYZabcn" -> score += 1.2
+                    ch == ' ' || ch == '.' -> score += 0.2
+                    ch.isLetter() -> score -= 1.8
+                    else -> score -= 2.2
+                }
+            }
+            if (cleaned.count { it == '(' } == cleaned.count { it == ')' }) score += 1.0 else score -= 1.5
+            if (cleaned.contains("=")) score += 1.2
+            if (score > bestScore) {
+                bestScore = score
+                best = raw
+            }
+        }
+        return best
     }
 
     /**
@@ -697,17 +735,40 @@ object MathDigitalInkHelper {
         }
     }
 
-    fun postProcessMathInkText(raw: String): String {
+    fun postProcessMathInkText(raw: String, isMathMode: Boolean = true): String {
         var text = raw.trim()
         text = text
             .replace("×", "*")
+            .replace("·", "*")
             .replace("÷", "/")
             .replace("−", "-")
+            .replace("–", "-")
+            .replace("—", "-")
             .replace("√", "sqrt(")
             .replace("²", "^2")
             .replace("³", "^3")
             .replace(Regex("""\s+"""), " ")
             .trim()
+
+        val hasDevanagari = text.any { it in '\u0900'..'\u097F' }
+        if (isMathMode && !hasDevanagari) {
+            // Strip stray trailing punctuation often emitted by text models
+            text = text.trimEnd(',', ';', ':')
+            // Fix handwritten `t` between numbers/variables -> `+` (e.g., `2x t 5` -> `2x + 5`)
+            text = text.replace(Regex("""(?<=[\dxyz\)])\s+t\s+(?=[\dxyz\(])"""), " + ")
+            // Fix `I` or `l` or `|` adjacent to digits or operators -> `1` (avoids touching `log`/`ln`/`lim`/`sin`)
+            text = text.replace(Regex("""(?<=[\d+\-*/=^(\s]|^)[Il|](?=[\d+\-*/=^)\s]|$)"""), "1")
+            // Fix uppercase `O` adjacent to digits or operators -> `0`
+            text = text.replace(Regex("""(?<=[\d+\-*/=^(\s]|^)O(?=[\d+\-*/=^)\s]|$)"""), "0")
+            // Fix uppercase `S` directly inside numeric context -> `5` (e.g. `2x + S = 15`)
+            text = text.replace(Regex("""(?<=[\d+\-*/=^(\s]|^)S(?=[\d+\-*/=^)\s]|$)"""), "5")
+            // Normalize uppercase `X` / `Y` in algebraic terms (`2X + 3 = 7` -> `2x + 3 = 7`)
+            text = text.replace(Regex("""(?<=[\d+\-*/=^(\s]|^)X(?=[\d+\-*/=^)\s]|$)"""), "x")
+            text = text.replace(Regex("""(?<=[\d+\-*/=^(\s]|^)Y(?=[\d+\-*/=^)\s]|$)"""), "y")
+            // Clean repeated whitespace
+            text = text.replace(Regex("""\s+"""), " ").trim()
+        }
+
         if (text.contains("sqrt(")) {
             val openCount = text.count { it == '(' }
             val closeCount = text.count { it == ')' }

@@ -40,6 +40,7 @@ class MathOcrProcessor {
 
     @Volatile
     private var isClosed = false
+    private var activeCalls = 0
     private var latinClient: TextRecognizer? = null
     private var devanagariClient: TextRecognizer? = null
 
@@ -59,14 +60,37 @@ class MathOcrProcessor {
         devanagariClient
     }
 
+    /**
+     * Acquires an active-use lease before invoking ML Kit recognition on a background thread.
+     * Prevents [close] from tearing down native JNI recognizers mid-inference.
+     */
+    fun acquireLease(): Boolean = synchronized(this) {
+        if (isClosed) return false
+        activeCalls++
+        true
+    }
+
+    fun releaseLease() = synchronized(this) {
+        if (activeCalls > 0) activeCalls--
+        if (isClosed && activeCalls == 0) {
+            closeClientsLocked()
+        }
+    }
+
     fun close() {
         synchronized(this) {
             isClosed = true
-            try { latinClient?.close() } catch (_: Exception) {}
-            try { devanagariClient?.close() } catch (_: Exception) {}
-            latinClient = null
-            devanagariClient = null
+            if (activeCalls == 0) {
+                closeClientsLocked()
+            }
         }
+    }
+
+    private fun closeClientsLocked() {
+        try { latinClient?.close() } catch (_: Exception) {}
+        try { devanagariClient?.close() } catch (_: Exception) {}
+        latinClient = null
+        devanagariClient = null
     }
 
     /**
@@ -106,28 +130,33 @@ class MathOcrProcessor {
         bitmap: Bitmap,
         preferDevanagariIfPresent: Boolean
     ): String {
-        val inputImage = InputImage.fromBitmap(bitmap, 0)
-        val latinTextObj = getLatinClient()?.let { client ->
-            try {
-                Tasks.await(client.process(inputImage))
-            } catch (_: Exception) {
-                null
-            }
-        }
-        val latinReconstructed = latinTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
-
-        val devTextObj = if (preferDevanagariIfPresent) {
-            getDevanagariClient()?.let { client ->
+        if (!acquireLease()) return ""
+        return try {
+            val inputImage = InputImage.fromBitmap(bitmap, 0)
+            val latinTextObj = getLatinClient()?.let { client ->
                 try {
                     Tasks.await(client.process(inputImage))
                 } catch (_: Exception) {
                     null
                 }
             }
-        } else null
-        val devReconstructed = devTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
+            val latinReconstructed = latinTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
 
-        return selectBestDualOcrResult(latinReconstructed, devReconstructed)
+            val devTextObj = if (preferDevanagariIfPresent) {
+                getDevanagariClient()?.let { client ->
+                    try {
+                        Tasks.await(client.process(inputImage))
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            } else null
+            val devReconstructed = devTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
+
+            selectBestDualOcrResult(latinReconstructed, devReconstructed)
+        } finally {
+            releaseLease()
+        }
     }
 
     data class BoxedSnippet(

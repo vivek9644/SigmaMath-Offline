@@ -55,8 +55,11 @@ class MathRepository(
         val canonical = EquationNormalizer.normalize(rawTrimmed).trim()
         val compact = canonical.replace(" ", "")
 
-        // 1. Local Room DB Cache Pre-Check (0ms latency)
-        if (canonical.isNotBlank() && !forceRefresh) {
+        // 1. Local Room DB Cache Pre-Check (0ms latency) — only reuse cache under default math config so DEG/RAD/precision/format changes always reflect live
+        val isDefaultEngineConfig = !SmartMathEngine.isRadiansDefault() &&
+            SmartMathEngine.decimalPrecision == 4 &&
+            !SmartMathEngine.isDecimalPrimary()
+        if (canonical.isNotBlank() && !forceRefresh && isDefaultEngineConfig) {
             var cached = problemDao.findLatestByEquation(canonical)
             if (cached == null && compact != canonical) {
                 cached = problemDao.findLatestByEquation(compact)
@@ -175,6 +178,19 @@ class MathRepository(
 
     suspend fun clearHistory() {
         problemDao.clearAll()
+    }
+
+    /**
+     * Deletes non-favorite history entries older than [days] days.
+     */
+    suspend fun pruneHistoryByAge(days: Int): Int = withContext(Dispatchers.IO) {
+        val safeDays = days.coerceAtLeast(1)
+        val cutoffMillis = System.currentTimeMillis() - safeDays * 24L * 60L * 60L * 1000L
+        try {
+            problemDao.deleteOlderThan(cutoffMillis)
+        } catch (_: Exception) {
+            0
+        }
     }
 
     /**

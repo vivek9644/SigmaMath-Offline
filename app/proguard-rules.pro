@@ -22,3 +22,14 @@
     public static int i(...);
 }
 
+# CameraX & Camera2 Interop (prevent R8 from stripping reflection-loaded CameraXConfig providers)
+-keep class androidx.camera.** { *; }
+-keep interface androidx.camera.** { *; }
+-dontwarn androidx.camera.**
+
+# ML Kit Vision (Text Recognition + Digital Ink)
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+
+

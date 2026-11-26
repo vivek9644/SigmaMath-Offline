@@ -37,7 +37,9 @@ fun ScientificSmartKeypad(
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onSolve: () -> Unit,
-    isHindi: Boolean = true
+    isHindi: Boolean = true,
+    angleUnit: String = "DEG",
+    onToggleAngleUnit: (() -> Unit)? = null
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -68,36 +70,74 @@ fun ScientificSmartKeypad(
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .padding(bottom = 6.dp)
     ) {
-        // 1. 5-Tab Navigation Row
-        ScrollableTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary,
-            edgePadding = 4.dp,
-            divider = {},
-            modifier = Modifier.padding(bottom = 4.dp)
+        // 1. 5-Tab Navigation Row + Live DEG / RAD Angle Unit Toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            tabTitles.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedTab == index,
-                    onClick = {
-                        selectedTab = index
-                        activeSubSymbols = null
-                        activeSubSymbolKey = null
-                    },
-                    text = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
-                            fontSize = 12.sp,
-                            maxLines = 1
-                        )
-                    },
+            ScrollableTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.primary,
+                edgePadding = 4.dp,
+                divider = {},
+                modifier = Modifier.weight(1f)
+            ) {
+                tabTitles.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = {
+                            selectedTab = index
+                            activeSubSymbols = null
+                            activeSubSymbolKey = null
+                        },
+                        text = {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        },
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag("keypad_tab_$index")
+                    )
+                }
+            }
+
+            if (onToggleAngleUnit != null) {
+                val isRad = angleUnit.equals("RAD", ignoreCase = true)
+                Surface(
+                    onClick = onToggleAngleUnit,
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isRad) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)
+                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isRad) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                    ),
                     modifier = Modifier
-                        .height(36.dp)
-                        .testTag("keypad_tab_$index")
-                )
+                        .padding(start = 6.dp)
+                        .height(32.dp)
+                        .testTag("keypad_angle_unit_toggle")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    ) {
+                        Text(
+                            text = if (isRad) "RAD" else "DEG",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isRad) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
         }
 

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.Handler
@@ -226,8 +227,11 @@ fun CameraScanScreen(
 
     var selectedFilter by remember { mutableStateOf(ScanFilterOption.AUTO) }
     var scanScope by remember { mutableStateOf(CameraScanScope.RETICLE_CROP) }
-    var scriptMode by remember { mutableStateOf(OcrScriptMode.AUTO_DUAL) }
+    // Default to fast Math/En equation mode (2x faster & avoids Devanagari misreads on algebra);
+    // users can switch to Auto (Hi+En) or Hindi OCR in 1 tap at the top bar.
+    var scriptMode by remember { mutableStateOf(OcrScriptMode.ENGLISH_MATH) }
     var isFlashEnabled by remember { mutableStateOf(false) }
+    var hasFlashUnit by remember { mutableStateOf(true) }
     var zoomLevel by remember { mutableFloatStateOf(1f) }
     var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
     var detectedBoxes by remember { mutableStateOf<List<DetectedLiveBox>>(emptyList()) }
@@ -236,8 +240,9 @@ fun CameraScanScreen(
     val isProcessingImage = scanState is CameraScanState.Processing
     val processingMessage = (scanState as? CameraScanState.Processing)?.message
 
-    // Safe lifecycle-guarded Camera Executor and Dual-Script OCR Processor
-    val cameraExecutor = remember { SafeCameraExecutor() }
+    // Dedicated executors: analysis frames never starve or deadlock high-res photo capture / gallery OCR
+    val analysisExecutor = remember { SafeCameraExecutor() }
+    val captureExecutor = remember { SafeCameraExecutor() }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraControlRef by remember { mutableStateOf<CameraControl?>(null) }
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
@@ -266,7 +271,7 @@ fun CameraScanScreen(
             scanState = CameraScanState.Processing(context.getString(R.string.camera_processing_vision))
             val activeFilter = latestSelectedFilter
             val activeScript = latestScriptMode
-            cameraExecutor.execute {
+            captureExecutor.execute {
                 var rawBitmap: Bitmap? = null
                 try {
                     rawBitmap = ImageOptimizationUtil.decodeSampledBitmapFromUri(
@@ -352,7 +357,8 @@ fun CameraScanScreen(
                 cameraControlRef?.enableTorch(false)
                 cameraProviderRef?.unbindAll()
                 ocrProcessor.close()
-                cameraExecutor.shutdown()
+                analysisExecutor.shutdown()
+                captureExecutor.shutdown()
             } catch (e: Exception) {
                 Logger.e("Error during camera executor cleanup", e, "CameraCleanup")
             }
@@ -375,21 +381,25 @@ fun CameraScanScreen(
         topBar = {
             if (showTopBar) {
                 TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
                     title = {
                         Column {
                             Text(
-                                text = if (isHindi) "स्मार्ट कैमरा OCR स्कैन" else "Smart Camera OCR Scan",
+                                text = if (isHindi) "कैमरा स्कैन" else "Camera Scan",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = when (scriptMode) {
-                                    OcrScriptMode.AUTO_DUAL -> if (isHindi) "लाइव हिंदी + गणित डुअल स्कैन" else "Live Hindi + Math Dual Scan"
-                                    OcrScriptMode.HINDI_DEVANAGARI -> if (isHindi) "देवनागरी इबारती प्रश्न मोड" else "Hindi Devanagari Mode"
-                                    OcrScriptMode.ENGLISH_MATH -> if (isHindi) "फ़ास्ट समीकरण मोड" else "Fast Equation Mode"
+                                    OcrScriptMode.AUTO_DUAL -> if (isHindi) "हिंदी + गणित डुअल" else "Hindi + Math Dual"
+                                    OcrScriptMode.HINDI_DEVANAGARI -> if (isHindi) "हिंदी OCR मोड" else "Hindi OCR Mode"
+                                    OcrScriptMode.ENGLISH_MATH -> if (isHindi) "फ़ास्ट समीकरण मोड" else "Fast Math Mode"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF38BDF8)
+                                color = Color(0xFF38BDF8),
+                                maxLines = 1
                             )
                         }
                     },
@@ -409,9 +419,11 @@ fun CameraScanScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = Color.White.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                             modifier = Modifier
                                 .padding(end = 6.dp)
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(16.dp))
                                 .clickable {
                                     zoomLevel = when {
                                         zoomLevel < 1.3f -> 1.5f
@@ -421,30 +433,71 @@ fun CameraScanScreen(
                                 }
                                 .testTag("camera_zoom_btn")
                         ) {
-                            Text(
-                                text = "${if (zoomLevel == 1f) "1" else if (zoomLevel == 2f) "2" else "1.5"}×",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = "${if (zoomLevel == 1f) "1" else if (zoomLevel == 2f) "2" else "1.5"}×",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
 
-                        IconButton(
-                            onClick = { isFlashEnabled = !isFlashEnabled },
+                        // Prominent Flash / Torch toggle pill (icon + clear text so it is never missed)
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isFlashEnabled) Color(0xFFFFD700).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.16f),
+                            border = BorderStroke(
+                                1.2.dp,
+                                if (isFlashEnabled) Color(0xFFFFD700) else Color.White.copy(alpha = 0.35f)
+                            ),
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
+                                .padding(end = 8.dp)
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    if (!hasFlashUnit) {
+                                        Toast.makeText(
+                                            context,
+                                            if (isHindi) "इस डिवाइस के कैमरे में टॉर्च/फ़्लैश उपलब्ध नहीं है"
+                                            else "Flash/Torch is not available on this device camera",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        isFlashEnabled = !isFlashEnabled
+                                    }
+                                }
                                 .testTag("camera_flash_btn")
                         ) {
-                            Icon(
-                                imageVector = if (isFlashEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
-                                contentDescription = if (isHindi) "फ़्लैश टॉगल" else "Toggle Flash",
-                                tint = if (isFlashEnabled) Color(0xFFFFD700) else Color.White
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFlashEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                                    contentDescription = if (isHindi) "फ़्लैश टॉगल" else "Toggle Flash",
+                                    tint = if (isFlashEnabled) Color(0xFFFFD700) else Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isHindi) {
+                                        if (isFlashEnabled) "टॉर्च ON" else "टॉर्च"
+                                    } else {
+                                        if (isFlashEnabled) "Flash ON" else "Flash"
+                                    },
+                                    color = if (isFlashEnabled) Color(0xFFFFD700) else Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xCC0B1120),
+                        containerColor = Color(0xD90B1120),
                         titleContentColor = Color.White,
                         navigationIconContentColor = Color.White
                     )
@@ -542,22 +595,33 @@ fun CameraScanScreen(
                             var lastAnalyzedTimestamp = 0L
                             val isAnalyzingFrame = java.util.concurrent.atomic.AtomicBoolean(false)
 
-                            imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                            imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
                                 val currentTimestamp = System.currentTimeMillis()
                                 val mode = latestScriptMode
-                                val minInterval = if (mode == OcrScriptMode.AUTO_DUAL) 420L else 300L
+                                val minInterval = if (mode == OcrScriptMode.AUTO_DUAL) 450L else 320L
                                 if (isDisposed.get() || latestIsProcessing || currentTimestamp - lastAnalyzedTimestamp < minInterval || !isAnalyzingFrame.compareAndSet(false, true)) {
                                     imageProxy.close()
                                     return@setAnalyzer
                                 }
                                 lastAnalyzedTimestamp = currentTimestamp
 
+                                if (!ocrProcessor.acquireLease()) {
+                                    imageProxy.close()
+                                    isAnalyzingFrame.set(false)
+                                    return@setAnalyzer
+                                }
+
+                                fun finishFrame() {
+                                    try { imageProxy.close() } catch (_: Exception) {}
+                                    ocrProcessor.releaseLease()
+                                    isAnalyzingFrame.set(false)
+                                }
+
                                 try {
                                     @Suppress("UnsafeOptInUsageError")
                                     val mediaImage = imageProxy.image
                                     if (mediaImage == null) {
-                                        imageProxy.close()
-                                        isAnalyzingFrame.set(false)
+                                        finishFrame()
                                         return@setAnalyzer
                                     }
 
@@ -613,8 +677,10 @@ fun CameraScanScreen(
                                                             devanagariBoxes = toLiveBoxes(devResult)
                                                         )
                                                         publishMergedBoxes(merged)
+                                                    } catch (t: Throwable) {
+                                                        Logger.e("Dual analyzer merge error", t, "CameraAnalyzer")
                                                     } finally {
-                                                        try { imageProxy.close() } finally { isAnalyzingFrame.set(false) }
+                                                        finishFrame()
                                                     }
                                                 }
                                         }
@@ -624,7 +690,7 @@ fun CameraScanScreen(
                                                     publishMergedBoxes(toLiveBoxes(visionText))
                                                 }
                                                 .addOnCompleteListener {
-                                                    try { imageProxy.close() } finally { isAnalyzingFrame.set(false) }
+                                                    finishFrame()
                                                 }
                                         }
                                         latinClient != null -> {
@@ -633,21 +699,16 @@ fun CameraScanScreen(
                                                     publishMergedBoxes(toLiveBoxes(visionText))
                                                 }
                                                 .addOnCompleteListener {
-                                                    try { imageProxy.close() } finally { isAnalyzingFrame.set(false) }
+                                                    finishFrame()
                                                 }
                                         }
                                         else -> {
-                                            imageProxy.close()
-                                            isAnalyzingFrame.set(false)
+                                            finishFrame()
                                         }
                                     }
-                                } catch (e: Exception) {
-                                    Logger.e("Analyzer frame error", e, "CameraAnalyzer")
-                                    try {
-                                        imageProxy.close()
-                                    } finally {
-                                        isAnalyzingFrame.set(false)
-                                    }
+                                } catch (t: Throwable) {
+                                    Logger.e("Analyzer frame error", t, "CameraAnalyzer")
+                                    finishFrame()
                                 }
                             }
 
@@ -663,6 +724,7 @@ fun CameraScanScreen(
                                     imageAnalysis
                                 )
                                 cameraControlRef = camera.cameraControl
+                                hasFlashUnit = camera.cameraInfo.hasFlashUnit()
                             } catch (exc: Exception) {
                                 Logger.e("Use case binding failed", exc, "CameraScan")
                             }
@@ -1182,69 +1244,108 @@ fun CameraScanScreen(
                                             val capturedViewSize = latestPreviewSize
                                             val reticleNorm = reticleNormalizedRectFor(activeScope)
 
-                                            captureUseCase.takePicture(
-                                                cameraExecutor,
-                                                object : ImageCapture.OnImageCapturedCallback() {
-                                                    override fun onCaptureSuccess(imageProxy: ImageProxy) {
-                                                        val rawBitmap = imageProxyToBitmap(imageProxy)
-                                                        if (rawBitmap != null) {
+                                            try {
+                                                captureUseCase.takePicture(
+                                                    captureExecutor,
+                                                    object : ImageCapture.OnImageCapturedCallback() {
+                                                        override fun onCaptureSuccess(imageProxy: ImageProxy) {
+                                                            var rawBitmap: Bitmap? = null
                                                             var croppedBitmap: Bitmap? = null
                                                             try {
-                                                                val targetBitmap = if (activeScope != CameraScanScope.FULL_FRAME) {
-                                                                    cropReticleRegion(
-                                                                        bitmap = rawBitmap,
-                                                                        viewSize = capturedViewSize,
-                                                                        reticleNorm = reticleNorm
-                                                                    ).also { croppedBitmap = it }
-                                                                } else {
-                                                                    rawBitmap
-                                                                }
-                                                                val cleanText = runFilteredOfflineOcr(
-                                                                    bitmap = targetBitmap,
-                                                                    filter = activeFilter,
-                                                                    ocrProcessor = ocrProcessor,
-                                                                    preferDevanagari = activeScript != OcrScriptMode.ENGLISH_MATH,
-                                                                    forceHighContrastFallback = true
-                                                                )
-                                                                mainHandler.post {
-                                                                    if (isDisposed.get()) return@post
-                                                                    scanState = CameraScanState.LiveScanning
-                                                                    if (cleanText.isNotBlank()) {
-                                                                        onSolveEquation(cleanText)
+                                                                rawBitmap = imageProxyToBitmap(imageProxy)
+                                                                if (rawBitmap != null && !isDisposed.get()) {
+                                                                    val targetBitmap = if (activeScope != CameraScanScope.FULL_FRAME) {
+                                                                        cropReticleRegion(
+                                                                            bitmap = rawBitmap,
+                                                                            viewSize = capturedViewSize,
+                                                                            reticleNorm = reticleNorm
+                                                                        ).also { croppedBitmap = it }
                                                                     } else {
+                                                                        rawBitmap
+                                                                    }
+                                                                    val cleanText = runFilteredOfflineOcr(
+                                                                        bitmap = targetBitmap,
+                                                                        filter = activeFilter,
+                                                                        ocrProcessor = ocrProcessor,
+                                                                        preferDevanagari = activeScript != OcrScriptMode.ENGLISH_MATH,
+                                                                        forceHighContrastFallback = true
+                                                                    )
+                                                                    mainHandler.post {
+                                                                        if (isDisposed.get()) return@post
+                                                                        scanState = CameraScanState.LiveScanning
+                                                                        if (cleanText.isNotBlank()) {
+                                                                            onSolveEquation(cleanText)
+                                                                        } else {
+                                                                            Toast.makeText(
+                                                                                context,
+                                                                                if (isHindi) "समीकरण पढ़ा नहीं जा सका। कृपया बेहतर रोशनी में फ़ोटो लें।"
+                                                                                else "Could not read equation clearly. Please retry in better light.",
+                                                                                Toast.LENGTH_LONG
+                                                                            ).show()
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    mainHandler.post {
+                                                                        if (isDisposed.get()) return@post
+                                                                        scanState = CameraScanState.LiveScanning
                                                                         Toast.makeText(
                                                                             context,
-                                                                            if (isHindi) "समीकरण पढ़ा नहीं जा सका। कृपया बेहतर रोशनी में फ़ोटो लें।"
-                                                                            else "Could not read equation clearly. Please retry in better light.",
-                                                                            Toast.LENGTH_LONG
+                                                                            if (isHindi) "कैमरा फ़ोटो प्रोसेस नहीं हो सकी। कृपया पुनः प्रयास करें।"
+                                                                            else "Could not process captured photo. Please try again.",
+                                                                            Toast.LENGTH_SHORT
                                                                         ).show()
                                                                     }
                                                                 }
+                                                            } catch (t: Throwable) {
+                                                                Logger.e("Camera capture OCR crash prevented", t, "CameraScan")
+                                                                mainHandler.post {
+                                                                    if (isDisposed.get()) return@post
+                                                                    scanState = CameraScanState.LiveScanning
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        if (isHindi) "स्कैन करते समय समस्या आई। कृपया पुनः प्रयास करें।"
+                                                                        else "Scanning error occurred. Please try again.",
+                                                                        Toast.LENGTH_SHORT
+                                                                    ).show()
+                                                                }
                                                             } finally {
+                                                                try { imageProxy.close() } catch (_: Exception) {}
                                                                 try {
                                                                     if (croppedBitmap != null && croppedBitmap !== rawBitmap && !croppedBitmap!!.isRecycled) {
                                                                         croppedBitmap!!.recycle()
                                                                     }
-                                                                    if (!rawBitmap.isRecycled) rawBitmap.recycle()
+                                                                    if (rawBitmap != null && !rawBitmap.isRecycled) {
+                                                                        rawBitmap.recycle()
+                                                                    }
                                                                 } catch (_: Exception) {}
                                                             }
-                                                        } else {
+                                                        }
+
+                                                        override fun onError(exception: ImageCaptureException) {
+                                                            Logger.e("Image capture failed", exception, "CameraScan")
                                                             mainHandler.post {
                                                                 if (isDisposed.get()) return@post
                                                                 scanState = CameraScanState.LiveScanning
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    if (isHindi) "फ़ोटो कैप्चर नहीं हो सकी। कृपया पुनः प्रयास करें।"
+                                                                    else "Photo capture failed. Please try again.",
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
                                                             }
                                                         }
                                                     }
-
-                                                    override fun onError(exception: ImageCaptureException) {
-                                                        mainHandler.post {
-                                                            if (isDisposed.get()) return@post
-                                                            scanState = CameraScanState.LiveScanning
-                                                            Logger.e("Image capture failed", exception, "CameraScan")
-                                                        }
-                                                    }
-                                                }
-                                            )
+                                                )
+                                            } catch (t: Throwable) {
+                                                Logger.e("takePicture invocation failed", t, "CameraScan")
+                                                scanState = CameraScanState.LiveScanning
+                                                Toast.makeText(
+                                                    context,
+                                                    if (isHindi) "कैमरा अभी तैयार नहीं है। कृपया एक सेकंड बाद प्रयास करें।"
+                                                    else "Camera not ready yet. Please try again in a moment.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                         },
                                         containerColor = Color.White,
                                         contentColor = Color(0xFF0F172A),
@@ -1325,21 +1426,43 @@ fun CameraScanScreen(
 }
 
 /**
- * Converts ImageProxy to Bitmap with Graceful Degradation & OutOfMemoryError protection.
+ * Converts ImageProxy (JPEG or YUV/RGBA) to an upright, memory-capped Bitmap
+ * with full OutOfMemoryError and OEM buffer-format protection.
  */
 private fun imageProxyToBitmap(imageProxy: ImageProxy): Bitmap? {
     return try {
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
-        val buffer = imageProxy.planes[0].buffer
-        val bytes = ByteArray(buffer.remaining())
-        buffer.get(bytes)
-
-        val rawBitmap = ImageOptimizationUtil.decodeSampledBitmapFromByteArray(
-            bytes = bytes,
-            reqWidth = 1080,
-            reqHeight = 1920
-        ) ?: return null
-
+        val decoded: Bitmap? = if (imageProxy.format == ImageFormat.JPEG && imageProxy.planes.isNotEmpty()) {
+            val buffer = imageProxy.planes[0].buffer
+            buffer.rewind()
+            val bytes = ByteArray(buffer.remaining())
+            buffer.get(bytes)
+            ImageOptimizationUtil.decodeSampledBitmapFromByteArray(
+                bytes = bytes,
+                reqWidth = 1080,
+                reqHeight = 1920
+            )
+        } else {
+            val raw = imageProxy.toBitmap()
+            val maxDim = maxOf(raw.width, raw.height)
+            if (maxDim > 1600) {
+                val scale = 1600f / maxDim.toFloat()
+                val scaled = Bitmap.createScaledBitmap(
+                    raw,
+                    (raw.width * scale).toInt().coerceAtLeast(1),
+                    (raw.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+                if (scaled !== raw && !raw.isRecycled) raw.recycle()
+                scaled
+            } else {
+                raw
+            }
+        }
+        val rawBitmap = decoded ?: return null
+        if (rotationDegrees % 360 == 0) {
+            return rawBitmap
+        }
         val matrix = Matrix().apply {
             postRotate(rotationDegrees.toFloat())
         }
@@ -1351,11 +1474,11 @@ private fun imageProxyToBitmap(imageProxy: ImageProxy): Bitmap? {
     } catch (e: OutOfMemoryError) {
         Logger.e("Out of memory during bitmap conversion", e, "ImageCapture")
         null
-    } catch (e: Exception) {
-        Logger.e("Bitmap conversion failed", e, "ImageCapture")
+    } catch (t: Throwable) {
+        Logger.e("Bitmap conversion failed", t, "ImageCapture")
         null
     } finally {
-        imageProxy.close()
+        try { imageProxy.close() } catch (_: Exception) {}
     }
 }
 

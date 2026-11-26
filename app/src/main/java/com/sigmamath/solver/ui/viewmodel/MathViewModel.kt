@@ -70,6 +70,15 @@ open class MathViewModel(
     private val _userPreferences = MutableStateFlow(preferencesManager.getPreferences())
     val userPreferences: StateFlow<UserPreferences> = _userPreferences.asStateFlow()
 
+    init {
+        val initialPrefs = _userPreferences.value
+        if (initialPrefs.autoDeleteHistoryEnabled) {
+            viewModelScope.launch {
+                repository.pruneHistoryByAge(initialPrefs.autoDeleteHistoryDays)
+            }
+        }
+    }
+
     private val _inputEquation = MutableStateFlow("")
     val inputEquation: StateFlow<String> = _inputEquation.asStateFlow()
 
@@ -519,6 +528,53 @@ open class MathViewModel(
         preferencesManager.setThemeMode(mode)
         val updated = _userPreferences.value.copy(themeMode = mode)
         _userPreferences.value = updated
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        preferencesManager.setDynamicColor(enabled)
+        _userPreferences.value = _userPreferences.value.copy(useDynamicColor = enabled)
+    }
+
+    fun setAngleUnit(unit: String) {
+        preferencesManager.setAngleUnit(unit)
+        val updated = preferencesManager.getPreferences()
+        _userPreferences.value = updated
+        // Live re-evaluate active solved equation when angle unit changes
+        if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
+            solveMath(_inputEquation.value, forceRefresh = true)
+        }
+    }
+
+    fun toggleAngleUnit() {
+        val next = if (_userPreferences.value.angleUnit == "RAD") "DEG" else "RAD"
+        setAngleUnit(next)
+    }
+
+    fun setDecimalPrecision(digits: Int) {
+        preferencesManager.setDecimalPrecision(digits)
+        _userPreferences.value = preferencesManager.getPreferences()
+        if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
+            solveMath(_inputEquation.value, forceRefresh = true)
+        }
+    }
+
+    fun setAnswerFormat(format: String) {
+        preferencesManager.setAnswerFormat(format)
+        _userPreferences.value = preferencesManager.getPreferences()
+        if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
+            solveMath(_inputEquation.value, forceRefresh = true)
+        }
+    }
+
+    fun setAutoDeleteHistory(enabled: Boolean, days: Int = _userPreferences.value.autoDeleteHistoryDays) {
+        preferencesManager.setAutoDeleteHistory(enabled, days)
+        val updated = preferencesManager.getPreferences()
+        _userPreferences.value = updated
+        if (updated.autoDeleteHistoryEnabled) {
+            viewModelScope.launch {
+                repository.pruneHistoryByAge(updated.autoDeleteHistoryDays)
+            }
+        }
     }
 
     override fun onCleared() {

@@ -8,6 +8,32 @@ import kotlin.math.*
 
 object SmartMathEngine {
 
+    @Volatile
+    var defaultAngleUnit: String = "DEG"
+        private set
+
+    @Volatile
+    var decimalPrecision: Int = 4
+        private set
+
+    @Volatile
+    var answerFormat: String = "FRACTION"
+        private set
+
+    fun updateConfig(
+        angleUnit: String = defaultAngleUnit,
+        decimalPrecision: Int = this.decimalPrecision,
+        answerFormat: String = this.answerFormat
+    ) {
+        defaultAngleUnit = if (angleUnit.equals("RAD", ignoreCase = true)) "RAD" else "DEG"
+        this.decimalPrecision = if (decimalPrecision in setOf(2, 4, 6)) decimalPrecision else 4
+        this.answerFormat = if (answerFormat.equals("DECIMAL", ignoreCase = true)) "DECIMAL" else "FRACTION"
+    }
+
+    fun isRadiansDefault(): Boolean = defaultAngleUnit == "RAD"
+
+    fun isDecimalPrimary(): Boolean = answerFormat == "DECIMAL"
+
     fun solve(rawEquation: String, language: String = "hi"): MathSolution {
         val eq = rawEquation.trim()
         val isHi = language.equals("hi", ignoreCase = true) ||
@@ -1161,19 +1187,20 @@ object SmartMathEngine {
             )
         }
 
+        val formattedFinal = formatAnswerNumber(result)
         steps.add(
             SolutionStep(
                 stepNumber = steps.size + 1,
                 title = if (isHi) "क्रमवार मूल्यांकन" else "Stepwise Evaluation",
                 explanation = if (isHi) "व्यंजक को सरल करके अंतिम संख्यात्मक मान निकाला गया।" else "Evaluated expression to simplified numeric value.",
-                expression = "= ${formatNumber(result)}"
+                expression = "= $formattedFinal"
             )
         )
 
         return MathSolution(
             problem = eq,
             category = if (isHi) "अंकगणित (Arithmetic)" else "Arithmetic",
-            finalAnswer = formatNumber(result),
+            finalAnswer = formattedFinal,
             approach = if (isHi) "BODMAS नियम सरलीकरण" else "BODMAS Rule Simplification",
             steps = steps,
             formulaUsed = "BODMAS Order of Operations",
@@ -1214,10 +1241,58 @@ object SmartMathEngine {
     }
 
     fun formatNumber(d: Double): String {
-        return if (d == d.toLong().toDouble()) {
-            d.toLong().toString()
+        if (d.isNaN()) return "NaN"
+        if (d.isInfinite()) return if (d > 0) "∞" else "-∞"
+        val clean = if (abs(d) < 1e-12) 0.0 else d
+        return if (abs(clean - clean.toLong().toDouble()) < 1e-11 && abs(clean) < 1e15) {
+            clean.toLong().toString()
         } else {
-            String.format(java.util.Locale.US, "%.3f", d).trimEnd('0').trimEnd('.')
+            val digits = decimalPrecision.coerceIn(1, 8)
+            String.format(java.util.Locale.US, "%.${digits}f", clean)
+                .trimEnd('0')
+                .trimEnd('.')
+                .ifEmpty { "0" }
         }
+    }
+
+    /**
+     * Converts a finite decimal into a clean reduced fraction (e.g. 0.75 -> "3/4") when it matches
+     * a simple rational number with denominator <= maxDen.
+     */
+    fun toSimpleFraction(value: Double, maxDen: Int = 100): String? {
+        if (value.isNaN() || value.isInfinite()) return null
+        val sign = if (value < 0) -1 else 1
+        val x = abs(value)
+        if (abs(x - round(x)) < 1e-9) return null
+        var h1 = 1L
+        var h2 = 0L
+        var k1 = 0L
+        var k2 = 1L
+        var b = x
+        for (i in 0 until 16) {
+            val a = floor(b).toLong()
+            val h = a * h1 + h2
+            val k = a * k1 + k2
+            if (k > maxDen) break
+            h2 = h1
+            h1 = h
+            k2 = k1
+            k1 = k
+            if (k1 > 1 && abs(x - h1.toDouble() / k1.toDouble()) < 1e-8) {
+                val signedNum = sign * h1
+                return "$signedNum/$k1"
+            }
+            val frac = b - a
+            if (frac < 1e-10) break
+            b = 1.0 / frac
+        }
+        return null
+    }
+
+    fun formatAnswerNumber(d: Double): String {
+        val dec = formatNumber(d)
+        if (isDecimalPrimary()) return dec
+        val frac = toSimpleFraction(d)
+        return if (frac != null) "$frac ($dec)" else dec
     }
 }

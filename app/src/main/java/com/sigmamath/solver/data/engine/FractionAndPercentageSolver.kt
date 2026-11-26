@@ -192,7 +192,11 @@ object FractionAndPercentageSolver {
                             expression = "= ${result.num}/${result.den}  (${result.toMixedString()} ≈ ${SmartMathEngine.formatNumber(result.toDecimal())})"
                         )
                     )
-                    val finalStr = if (result.den == 1L) result.num.toString() else "${result.num}/${result.den} (${result.toMixedString()})"
+                    val finalStr = when {
+                        result.den == 1L -> result.num.toString()
+                        SmartMathEngine.isDecimalPrimary() -> "${SmartMathEngine.formatNumber(result.toDecimal())} (${result.num}/${result.den})"
+                        else -> "${result.num}/${result.den} (${result.toMixedString()})"
+                    }
                     return MathSolution(
                         problem = eq,
                         category = if (isHi) "भिन्न (Fractions)" else "Fractions",
@@ -232,7 +236,11 @@ object FractionAndPercentageSolver {
                             expression = "= ${result.num}/${result.den}  (${result.toMixedString()} ≈ ${SmartMathEngine.formatNumber(result.toDecimal())})"
                         )
                     )
-                    val finalStr = if (result.den == 1L) result.num.toString() else "${result.num}/${result.den} (${result.toMixedString()})"
+                    val finalStr = when {
+                        result.den == 1L -> result.num.toString()
+                        SmartMathEngine.isDecimalPrimary() -> "${SmartMathEngine.formatNumber(result.toDecimal())} (${result.num}/${result.den})"
+                        else -> "${result.num}/${result.den} (${result.toMixedString()})"
+                    }
                     return MathSolution(
                         problem = eq,
                         category = if (isHi) "भिन्न (Fractions)" else "Fractions",
@@ -267,7 +275,11 @@ object FractionAndPercentageSolver {
                             expression = "= ${result.num}/${result.den} (${result.toMixedString()})"
                         )
                     )
-                    val finalStr = if (result.den == 1L) result.num.toString() else "${result.num}/${result.den} (${result.toMixedString()})"
+                    val finalStr = when {
+                        result.den == 1L -> result.num.toString()
+                        SmartMathEngine.isDecimalPrimary() -> "${SmartMathEngine.formatNumber(result.toDecimal())} (${result.num}/${result.den})"
+                        else -> "${result.num}/${result.den} (${result.toMixedString()})"
+                    }
                     return MathSolution(
                         problem = eq,
                         category = if (isHi) "भिन्न (Fractions)" else "Fractions",
@@ -300,7 +312,11 @@ object FractionAndPercentageSolver {
                             expression = "= ${result.num}/${result.den} (${result.toMixedString()})"
                         )
                     )
-                    val finalStr = if (result.den == 1L) result.num.toString() else "${result.num}/${result.den} (${result.toMixedString()})"
+                    val finalStr = when {
+                        result.den == 1L -> result.num.toString()
+                        SmartMathEngine.isDecimalPrimary() -> "${SmartMathEngine.formatNumber(result.toDecimal())} (${result.num}/${result.den})"
+                        else -> "${result.num}/${result.den} (${result.toMixedString()})"
+                    }
                     return MathSolution(
                         problem = eq,
                         category = if (isHi) "भिन्न (Fractions)" else "Fractions",

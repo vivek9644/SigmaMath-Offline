@@ -51,13 +51,15 @@ import com.sigmamath.solver.R
 import com.sigmamath.solver.lens.PermissionState
 import com.sigmamath.solver.lens.SmartLensManager
 import com.sigmamath.solver.ui.components.PrettyMathText
+import com.sigmamath.solver.ui.components.SmartLensWalkthroughDialog
 import com.sigmamath.solver.ui.theme.DimensConstants
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 
 private enum class SmartLensModalState {
     NONE,
     ACCESSIBILITY_DISCLOSURE,
-    PRIVACY_POLICY_FROM_DISCLOSURE
+    PRIVACY_POLICY_FROM_DISCLOSURE,
+    WALKTHROUGH
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -297,6 +299,21 @@ fun SmartLensScreen(
                 }
             )
         }
+
+        SmartLensModalState.WALKTHROUGH -> {
+            SmartLensWalkthroughDialog(
+                isHindi = isHindi,
+                hasOverlay = permissionState.hasOverlay,
+                hasAccessibility = permissionState.hasAccessibility,
+                onOpenOverlaySettings = {
+                    SmartLensManager.openOverlaySettings(context)
+                },
+                onOpenAccessibilityAction = {
+                    modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE
+                },
+                onDismiss = { modalState = SmartLensModalState.NONE }
+            )
+        }
     }
 
     BoxWithConstraints(
@@ -412,6 +429,35 @@ fun SmartLensScreen(
                         isHindi = isHindi,
                         onToggle = toggleLensAction
                     )
+                }
+
+                // 2b. INTERACTIVE VISUAL SETUP WALKTHROUGH BANNER
+                item {
+                    OutlinedButton(
+                        onClick = { modalState = SmartLensModalState.WALKTHROUGH },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("smart_lens_walkthrough_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isHindi) "स्मार्ट लेंस विज़ुअल सेटअप गाइड (4 आसान स्टेप)" else "Smart Lens Visual Setup Walkthrough (4 Steps)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 // 3. COMPACT UNIFIED PERMISSIONS SECTION

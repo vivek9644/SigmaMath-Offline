@@ -154,7 +154,7 @@ fun SolutionCard(
             }
         }
 
-        // 0. Modern View Mode Switcher: Smart Tutor Fluid Style vs Step Cards View
+        // 0. Modern View Mode Switcher: Smart Tutor vs Step Cards vs Guided Practice
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -163,40 +163,42 @@ fun SolutionCard(
             SegmentedButton(
                 selected = selectedViewMode == 0,
                 onClick = { selectedViewMode = 0 },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                icon = {}
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.Bolt,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isHindi) "⚡ स्मार्ट ट्यूटर" else "⚡ Smart Tutor",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
+                Text(
+                    text = if (isHindi) "ट्यूटर" else "Tutor",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1
+                )
             }
             SegmentedButton(
                 selected = selectedViewMode == 1,
                 onClick = { selectedViewMode = 1 },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                icon = {}
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.ViewStream,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isHindi) "📑 स्टेप कार्ड्स" else "📑 Step Cards",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
+                Text(
+                    text = if (isHindi) "स्टेप्स" else "Steps",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1
+                )
+            }
+            SegmentedButton(
+                selected = selectedViewMode == 2,
+                onClick = { selectedViewMode = 2 },
+                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                icon = {},
+                modifier = Modifier.testTag("solution_mode_guided_btn")
+            ) {
+                Text(
+                    text = if (isHindi) "अभ्यास" else "Guided",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1
+                )
             }
         }
 
@@ -375,6 +377,12 @@ fun SolutionCard(
                 isSpeaking = isSpeaking || isAudioPaused,
                 onToggleAudio = { onToggleAudio(displaySolution) }
             )
+        } else if (selectedViewMode == 2) {
+            // Interactive Guided Practice Mode (step-by-step hint reveal)
+            GuidedPracticeSolutionView(
+                solution = displaySolution,
+                isHindi = isHindi
+            )
         } else {
             // 1. Hero Answer Card
             Card(
@@ -444,7 +452,7 @@ fun SolutionCard(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (isHindi) "⚡ ऑन-डिवाइस सिंबॉलिक" else "⚡ On-Device Symbolic",
+                                    text = if (isHindi) "⚡ ऑफ़लाइन स्मार्ट हल" else "⚡ Offline Smart Solve",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     fontWeight = FontWeight.Bold

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.ui.components.BackupExportDialog
 import com.sigmamath.solver.ui.components.PrettyMathText
@@ -36,12 +37,12 @@ fun HistoryScreen(
     onSelectProblem: () -> Unit,
     onBack: (() -> Unit)? = null
 ) {
-    val language by viewModel.language.collectAsState()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
 
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val categoryFilter by viewModel.categoryFilter.collectAsState()
-    val displayList by viewModel.filteredHistory.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
+    val displayList by viewModel.filteredHistory.collectAsStateWithLifecycle()
 
     var showClearDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }

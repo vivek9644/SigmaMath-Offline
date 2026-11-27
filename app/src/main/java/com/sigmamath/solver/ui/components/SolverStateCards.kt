@@ -54,7 +54,7 @@ fun SolvingProgressCard(
                     modifier = Modifier.padding(bottom = 10.dp)
                 ) {
                     Text(
-                        text = if (isHindi) "ऑन-डिवाइस सिंबॉलिक इंजन" else "On-Device Symbolic Engine",
+                        text = if (isHindi) "ऑन-डिवाइस स्मार्ट इंजन" else "On-Device Smart Engine",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,

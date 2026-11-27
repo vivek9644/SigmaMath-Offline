@@ -71,8 +71,8 @@ class FloatingActionRouter(
                 service.updateHubDimensions(FloatingOverlayMode.MORE_TOOLS)
             }
             FloatingAction.HISTORY -> {
-                stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
-                service.updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
+                stateCoordinator.overlayMode.value = FloatingOverlayMode.HISTORY_SHEET
+                service.updateHubDimensions(FloatingOverlayMode.HISTORY_SHEET)
             }
             FloatingAction.SETTINGS -> {
                 stateCoordinator.overlayMode.value = FloatingOverlayMode.FLOATING_SETTINGS

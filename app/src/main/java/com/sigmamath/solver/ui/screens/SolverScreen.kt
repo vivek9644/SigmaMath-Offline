@@ -49,17 +49,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
 import com.sigmamath.solver.core.util.MathOcrProcessor
 import com.sigmamath.solver.data.engine.PolynomialAndEquationHelper
 import com.sigmamath.solver.data.model.SolverUiState
 import com.sigmamath.solver.lens.FloatingGraphEngine
-import com.sigmamath.solver.ui.components.MathKeypad
 import com.sigmamath.solver.ui.components.MathScratchpadBoard
+import com.sigmamath.solver.ui.components.ScientificSmartKeypad
 import com.sigmamath.solver.ui.components.SmartStarterDeckCard
 import com.sigmamath.solver.ui.components.SolutionCard
 import com.sigmamath.solver.ui.components.SolverErrorCard
 import com.sigmamath.solver.ui.components.SolvingProgressCard
+import com.sigmamath.solver.ui.components.UnitConverterAndConstantsDialog
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,8 +70,7 @@ import kotlinx.coroutines.withContext
 private enum class SolverSubScreen {
     MAIN,
     CAMERA_SCAN,
-    GALLERY_CROP,
-    LIBRARY
+    GALLERY_CROP
 }
 
 @Composable
@@ -78,8 +79,6 @@ fun SolverScreen(
     modifier: Modifier = Modifier,
     initialScanOpen: Boolean = false,
     onScanOpened: (() -> Unit)? = null,
-    initialLibraryOpen: Boolean = false,
-    onLibraryOpened: (() -> Unit)? = null,
     onNavigateToHistory: () -> Unit = {},
     onNavigateToFormulas: () -> Unit = {},
     onNavigateToSettings: (() -> Unit)? = null
@@ -88,18 +87,18 @@ fun SolverScreen(
     val coroutineScope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val uiState by viewModel.uiState.collectAsState()
-    val equation by viewModel.inputEquation.collectAsState()
-    val language by viewModel.language.collectAsState()
-    val userPrefs by viewModel.userPreferences.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val equation by viewModel.inputEquation.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
     var pendingGalleryUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    val audioTutorState by viewModel.audioTutorState.collectAsState()
-    val audioTutorSentence by viewModel.audioTutorSentence.collectAsState()
-    val audioHighlightedWordRange by viewModel.audioHighlightedWordRange.collectAsState()
-    val audioQueueProgress by viewModel.audioQueueProgress.collectAsState()
-    val audioSpeechRate by viewModel.audioSpeechRate.collectAsState()
-    val practiceProblem by viewModel.practiceProblem.collectAsState()
+    val audioTutorState by viewModel.audioTutorState.collectAsStateWithLifecycle()
+    val audioTutorSentence by viewModel.audioTutorSentence.collectAsStateWithLifecycle()
+    val audioHighlightedWordRange by viewModel.audioHighlightedWordRange.collectAsStateWithLifecycle()
+    val audioQueueProgress by viewModel.audioQueueProgress.collectAsStateWithLifecycle()
+    val audioSpeechRate by viewModel.audioSpeechRate.collectAsStateWithLifecycle()
+    val practiceProblem by viewModel.practiceProblem.collectAsStateWithLifecycle()
     val isSpeaking = audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.SPEAKING ||
         audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.PREPARING
     val isAudioPaused = audioTutorState == com.sigmamath.solver.core.audio.AudioTutorState.PAUSED
@@ -129,10 +128,10 @@ fun SolverScreen(
     }
 
     val voiceRecognizer = remember { com.sigmamath.solver.lens.FloatingVoiceRecognizer(context) }
-    val voiceState by voiceRecognizer.voiceState.collectAsState()
-    val voiceRms by voiceRecognizer.rmsLevel.collectAsState()
-    val voicePartial by voiceRecognizer.partialText.collectAsState()
-    val voiceNormalizedPartial by voiceRecognizer.normalizedPartialText.collectAsState()
+    val voiceState by voiceRecognizer.voiceState.collectAsStateWithLifecycle()
+    val voiceRms by voiceRecognizer.rmsLevel.collectAsStateWithLifecycle()
+    val voicePartial by voiceRecognizer.partialText.collectAsStateWithLifecycle()
+    val voiceNormalizedPartial by voiceRecognizer.normalizedPartialText.collectAsStateWithLifecycle()
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -227,18 +226,13 @@ fun SolverScreen(
     var showKeypad by remember { mutableStateOf(true) }
     var showDrawPadDialog by remember { mutableStateOf(false) }
     var showGraphExplorerDialog by remember { mutableStateOf(false) }
+    var showUnitConverterDialog by remember { mutableStateOf(false) }
     var activeSubScreen by remember { mutableStateOf(SolverSubScreen.MAIN) }
 
-    LaunchedEffect(initialScanOpen, initialLibraryOpen) {
-        when {
-            initialScanOpen -> {
-                activeSubScreen = SolverSubScreen.CAMERA_SCAN
-                onScanOpened?.invoke()
-            }
-            initialLibraryOpen -> {
-                activeSubScreen = SolverSubScreen.LIBRARY
-                onLibraryOpened?.invoke()
-            }
+    LaunchedEffect(initialScanOpen) {
+        if (initialScanOpen) {
+            activeSubScreen = SolverSubScreen.CAMERA_SCAN
+            onScanOpened?.invoke()
         }
     }
 
@@ -300,17 +294,6 @@ fun SolverScreen(
             } else {
                 activeSubScreen = SolverSubScreen.MAIN
             }
-        }
-        SolverSubScreen.LIBRARY -> {
-            HistoryScreen(
-                viewModel = viewModel,
-                onSelectProblem = {
-                    activeSubScreen = SolverSubScreen.MAIN
-                },
-                onBack = {
-                    activeSubScreen = SolverSubScreen.MAIN
-                }
-            )
         }
         SolverSubScreen.MAIN -> {
         val quickPills = listOf(
@@ -380,37 +363,6 @@ fun SolverScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Library (लाइब्रेरी) Top Bar Button
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                                .clickable {
-                                    activeSubScreen = SolverSubScreen.LIBRARY
-                                }
-                                .testTag("top_library_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.FolderSpecial,
-                                    contentDescription = "Library",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (isHindi) "लाइब्रेरी" else "Library",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
                         // Language Switcher (हिंदी / English)
                         Surface(
                             shape = RoundedCornerShape(20.dp),
@@ -461,12 +413,10 @@ fun SolverScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AssistChip(
-                            onClick = {
-                                activeSubScreen = SolverSubScreen.LIBRARY
-                            },
+                            onClick = { showUnitConverterDialog = true },
                             leadingIcon = {
                                 Icon(
-                                    Icons.Default.History,
+                                    Icons.Default.Straighten,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -474,7 +424,7 @@ fun SolverScreen(
                             },
                             label = {
                                 Text(
-                                    text = if (isHindi) "लाइब्रेरी" else "Library",
+                                    text = if (isHindi) "इकाई व स्थिरांक" else "Units & Constants",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.primary
@@ -486,34 +436,7 @@ fun SolverScreen(
                                 leadingIconContentColor = MaterialTheme.colorScheme.primary
                             ),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.testTag("quick_chip_library")
-                        )
-
-                        AssistChip(
-                            onClick = onNavigateToFormulas,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.tertiary
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = if (isHindi) "सूत्र सूची" else "Formulas",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                labelColor = MaterialTheme.colorScheme.tertiary,
-                                leadingIconContentColor = MaterialTheme.colorScheme.tertiary
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.testTag("quick_chip_formulas")
+                            modifier = Modifier.testTag("quick_chip_unit_converter")
                         )
 
                         AssistChip(
@@ -1055,7 +978,7 @@ fun SolverScreen(
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
         ) {
-            MathKeypad(
+            ScientificSmartKeypad(
                 onKeyPress = { handleKeypadInsertion(it) },
                 onBackspace = { handleKeypadBackspace() },
                 onClear = {
@@ -1065,7 +988,12 @@ fun SolverScreen(
                 onSolve = { viewModel.solve() },
                 isHindi = isHindi,
                 angleUnit = userPrefs.angleUnit,
-                onToggleAngleUnit = { viewModel.toggleAngleUnit() }
+                onToggleAngleUnit = { viewModel.toggleAngleUnit() },
+                onReplaceAndSolve = { expr ->
+                    textFieldValue = TextFieldValue(expr, TextRange(expr.length))
+                    viewModel.setEquation(expr)
+                    viewModel.solveMath(expr)
+                }
             )
         }
             }
@@ -1101,7 +1029,7 @@ fun SolverScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = if (isHindi) "हस्तलेखन से गणित हल करें (Digital Ink)" else "Handwriting Math Pad (Digital Ink)",
+                                        text = if (isHindi) "हस्तलेखन से गणित हल करें" else "Handwriting Math Pad",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1198,6 +1126,17 @@ fun SolverScreen(
                         }
                     }
                 }
+            }
+
+            if (showUnitConverterDialog) {
+                UnitConverterAndConstantsDialog(
+                    isHindi = isHindi,
+                    onInsertIntoSolver = { valueStr ->
+                        showUnitConverterDialog = false
+                        handleKeypadInsertion(valueStr)
+                    },
+                    onDismiss = { showUnitConverterDialog = false }
+                )
             }
         }
     }

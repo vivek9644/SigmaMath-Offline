@@ -558,9 +558,10 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Level 2: Captures a clean screen Bitmap across all supported Android versions (API 26+):
-     * - Android 11+ (API 30+): Zero-permission Accessibility `takeScreenshot()` API.
-     * - Android 8, 9 & 10 (API 26–29): One-tap `MediaProjection` fallback via [LegacyScreenCaptureManager].
+     * Level 2: Captures a clean screen Bitmap on Android 11+ (API 30+) using the
+     * Accessibility `takeScreenshot()` API. On Android 8–10 (API 26–29), returns null
+     * cleanly so callers fall back to instant Accessibility text extraction without
+     * requiring a separate MediaProjection foreground service permission.
      */
     fun captureScreenBitmap(onResult: (Bitmap?) -> Unit) {
         if (isActiveWindowSensitive()) {
@@ -599,15 +600,14 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 onResult(null)
             }
         } else {
-            // Android 8, 9 & 10 (API 26–29) seamless MediaProjection fallback
-            LegacyScreenCaptureManager.captureScreenBitmap(applicationContext, onResult)
+            onResult(null)
         }
     }
 
     /**
      * Level 2: Target Area OCR for Drag-and-Aim Lens & Area Snip.
-     * Works on ALL Android 8+ (API 26+) devices via Accessibility `takeScreenshot` (API 30+)
-     * or `MediaProjection` fallback (API 26–29), running ML Kit Dual-Script OCR off the main thread.
+     * Uses Accessibility `takeScreenshot` (API 30+) with on-device ML Kit Dual-Script OCR
+     * off the main thread, and falls back to Accessibility node text on API 26–29.
      */
     fun extractMathWithOcrAtPosition(
         screenX: Int,

@@ -42,6 +42,7 @@ import com.sigmamath.solver.ui.components.CollapsibleSettingsCard
 import com.sigmamath.solver.ui.components.DangerZoneCard
 import com.sigmamath.solver.ui.components.EngineFeatureTagChip
 import com.sigmamath.solver.ui.components.SettingsChoicePill
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.ui.components.SettingsDialogState
 import com.sigmamath.solver.ui.components.SettingsDialogsHost
 import com.sigmamath.solver.ui.components.SettingsSearchBar
@@ -66,10 +67,10 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     val termsOfServiceUrl = stringResource(R.string.terms_of_service_url)
-    val language by viewModel.language.collectAsState()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
-    val userPrefs by viewModel.userPreferences.collectAsState()
-    val permissionState by SmartLensManager.permissionState.collectAsState()
+    val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val permissionState by SmartLensManager.permissionState.collectAsStateWithLifecycle()
 
     var activeDialog by remember { mutableStateOf(SettingsDialogState.NONE) }
     var searchQuery by remember { mutableStateOf("") }
@@ -250,12 +251,12 @@ fun SettingsScreen(
                     val themeSummary = when (userPrefs.themeMode) {
                         "light" -> if (isHindi) "लाइट थीम" else "Light"
                         "dark" -> if (isHindi) "डार्क स्लेट" else "Dark Slate"
-                        "amoled" -> "AMOLED Black (#000000)"
+                        "amoled" -> if (isHindi) "AMOLED ब्लैक" else "AMOLED Black"
                         else -> if (isHindi) "सिस्टम डिफ़ॉल्ट" else "System Default"
                     } + if (userPrefs.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) " • Material You" else ""
 
                     CollapsibleSettingsCard(
-                        title = if (isHindi) "दिखावट, थीम और फ़ॉन्ट" else "Appearance, Theme & Font",
+                        title = if (isHindi) "दिखावट और थीम" else "Appearance & Theme",
                         subtitle = themeSummary,
                         icon = Icons.Default.Palette,
                         expanded = isSectionExpanded(SettingsSectionId.APPEARANCE),
@@ -296,8 +297,8 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f).testTag("theme_mode_dark")
                             )
                             SettingsChoicePill(
-                                label = "AMOLED Black",
-                                sublabel = "#000000 • Battery+",
+                                label = if (isHindi) "AMOLED ब्लैक" else "AMOLED Black",
+                                sublabel = if (isHindi) "गहरा काला • बैटरी बचत" else "True Black • Battery Saver",
                                 selected = userPrefs.themeMode == "amoled",
                                 onClick = { viewModel.setThemeMode("amoled") },
                                 leadingDotColor = Color(0xFF000000),
@@ -333,34 +334,6 @@ fun SettingsScreen(
                                     onCheckedChange = { viewModel.setDynamicColor(it) },
                                     modifier = Modifier.testTag("settings_dynamic_color_switch")
                                 )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = if (isHindi) "सक्रिय कस्टम टाइपोग्राफी" else "Active Custom Typography",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Plus Jakarta Sans + Inter • 0123456789 (π, √, ∑)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
                             }
                         }
                     }
@@ -479,7 +452,7 @@ fun SettingsScreen(
                         // Compact Symbolic Engine Badges
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             EngineFeatureTagChip(
-                                text = if (isHindi) "⚡ <30ms तेज़ हल" else "⚡ <30ms Instant",
+                                text = if (isHindi) "⚡ झटपट हल" else "⚡ Instant Solve",
                                 modifier = Modifier.weight(1f)
                             )
                             EngineFeatureTagChip(
@@ -512,7 +485,7 @@ fun SettingsScreen(
                     }
                     CollapsibleSettingsCard(
                         title = if (isHindi) "भाषा और समाधान शैली" else "Language & Explanations",
-                        subtitle = "${if (isHindi) "UI: हिंदी" else "UI: English"} • ${if (isHindi) "हल: $solLangLabel" else "Solutions: $solLangLabel"}",
+                        subtitle = "${if (isHindi) "ऐप: हिंदी" else "App: English"} • ${if (isHindi) "हल: $solLangLabel" else "Solutions: $solLangLabel"}",
                         icon = Icons.Default.Language,
                         expanded = isSectionExpanded(SettingsSectionId.LANGUAGE),
                         onToggleExpand = { toggleSection(SettingsSectionId.LANGUAGE) },
@@ -573,12 +546,17 @@ fun SettingsScreen(
                 // 4. FLOATING SMART LENS, WALKTHROUGH & BATTERY STABILITY
                 // =============================================================
                 if (showSmartLens) {
-                    val batteryBadgeText = if (isBatteryUnrestricted) "Unrestricted ✓" else (if (isHindi) "ऑप्टिमाइज़्ड ⚠️" else "Optimized ⚠️")
+                    val batteryBadgeText = if (isBatteryUnrestricted) (if (isHindi) "अप्रतिबंधित ✓" else "Unrestricted ✓") else (if (isHindi) "ऑप्टिमाइज़्ड ⚠️" else "Optimized ⚠️")
                     val badgeColor = if (isBatteryUnrestricted) Color(0xFF10B981) else Color(0xFFF59E0B)
+                    val bubbleSizeLabel = when {
+                        bubbleSizeDp < 50f -> if (isHindi) "छोटा" else "Small"
+                        bubbleSizeDp > 62f -> if (isHindi) "बड़ा" else "Large"
+                        else -> if (isHindi) "मध्यम" else "Medium"
+                    }
 
                     CollapsibleSettingsCard(
                         title = if (isHindi) "स्मार्ट लेंस और बैकग्राउंड स्थिरता" else "Smart Lens & Background Stability",
-                        subtitle = "${(bubbleOpacity * 100).roundToInt()}% • ${bubbleSizeDp.roundToInt()}dp • $batteryBadgeText",
+                        subtitle = "${(bubbleOpacity * 100).roundToInt()}% • $bubbleSizeLabel • $batteryBadgeText",
                         icon = Icons.Default.BubbleChart,
                         expanded = isSectionExpanded(SettingsSectionId.SMART_LENS),
                         onToggleExpand = { toggleSection(SettingsSectionId.SMART_LENS) },
@@ -672,9 +650,9 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
-                                Triple(44f, "छोटा (44dp)", "Small"),
-                                Triple(56f, "मध्यम (56dp)", "Medium"),
-                                Triple(68f, "बड़ा (68dp)", "Large")
+                                Triple(44f, "छोटा", "Small"),
+                                Triple(56f, "मध्यम", "Medium"),
+                                Triple(68f, "बड़ा", "Large")
                             ).forEach { (dpVal, hiLbl, enLbl) ->
                                 SettingsChoicePill(
                                     label = if (isHindi) hiLbl else enLbl,
@@ -815,9 +793,9 @@ fun SettingsScreen(
                 // =============================================================
                 if (showBackupPrivacy) {
                     val autoDeleteSummary = if (userPrefs.autoDeleteHistoryEnabled) {
-                        if (isHindi) "ऑटो-डिलीट: ${userPrefs.autoDeleteHistoryDays} दिन • SAF बैकअप" else "Auto-Delete: ${userPrefs.autoDeleteHistoryDays}d • SAF Backup"
+                        if (isHindi) "ऑटो-डिलीट: ${userPrefs.autoDeleteHistoryDays} दिन • बैकअप" else "Auto-Delete: ${userPrefs.autoDeleteHistoryDays}d • Backup"
                     } else {
-                        if (isHindi) "ऑटो-डिलीट: बंद • SAF बैकअप व प्राइवेसी" else "Auto-Delete: Off • Backup & Privacy"
+                        if (isHindi) "ऑटो-डिलीट: बंद • बैकअप व प्राइवेसी" else "Auto-Delete: Off • Backup & Privacy"
                     }
 
                     CollapsibleSettingsCard(
@@ -894,9 +872,9 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Backup & Restore (Zero-Permission Android SAF)
+                        // Backup & Restore (System File Picker)
                         Text(
-                            text = if (isHindi) "लोकल बैकअप और एक्सपोर्ट (Zero-Permission SAF)" else "Local Backup & Export (Zero-Permission SAF)",
+                            text = if (isHindi) "बैकअप और एक्सपोर्ट" else "Backup & Export",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -911,7 +889,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text(if (isHindi) "JSON बैकअप" else "Backup JSON", fontSize = 12.sp, maxLines = 1)
+                                Text(if (isHindi) "बैकअप सहेजें" else "Save Backup", fontSize = 12.sp, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = backupActions.exportCsv,
@@ -934,7 +912,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHindi) "JSON बैकअप से रिस्टोर करें" else "Restore from JSON Backup", fontWeight = FontWeight.SemiBold)
+                            Text(if (isHindi) "बैकअप फ़ाइल से रिस्टोर करें" else "Restore from Backup File", fontWeight = FontWeight.SemiBold)
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -947,9 +925,9 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Default.Route, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHindi) "डेटा सुरक्षा व रूटिंग विवरण" else "Data Security & Routing Details", fontSize = 12.5.sp)
+                            Text(if (isHindi) "ऑफ़लाइन गोपनीयता व सुरक्षा विवरण" else "Offline Privacy & Security Details", fontSize = 12.5.sp)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

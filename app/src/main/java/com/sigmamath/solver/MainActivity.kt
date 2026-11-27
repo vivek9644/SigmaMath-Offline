@@ -49,8 +49,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sigmamath.solver.ui.screens.FormulasScreen
+import com.sigmamath.solver.ui.screens.HistoryScreen
 import com.sigmamath.solver.ui.screens.SettingsScreen
 import com.sigmamath.solver.ui.screens.SmartLensScreen
 import com.sigmamath.solver.ui.screens.SolverScreen
@@ -63,9 +65,10 @@ enum class ScreenTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    SOLVER("सॉल्वर", "Solver", Icons.Filled.Calculate, Icons.Outlined.Calculate),
-    SMART_LENS("स्मार्ट लेंस", "Smart Lens", Icons.Filled.CenterFocusStrong, Icons.Outlined.CenterFocusStrong),
-    FORMULAS("सूत्र सूची", "Formulas", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
+    SOLVER("सॉल्वर", "Solve", Icons.Filled.Calculate, Icons.Outlined.Calculate),
+    SMART_LENS("लेंस", "Lens", Icons.Filled.CenterFocusStrong, Icons.Outlined.CenterFocusStrong),
+    HISTORY("इतिहास", "History", Icons.Filled.History, Icons.Outlined.History),
+    FORMULAS("सूत्र", "Formulas", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
     SETTINGS("सेटिंग्स", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
@@ -77,8 +80,7 @@ private enum class MainLegalDialog {
 
 private enum class SolverLaunchTarget {
     NONE,
-    CAMERA_SCAN,
-    LIBRARY
+    CAMERA_SCAN
 }
 
 data class PendingLaunchAction(
@@ -99,7 +101,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val app = this.application
             val viewModel: MathViewModel = viewModel(factory = MathViewModel.Factory(app))
-            val userPrefs by viewModel.userPreferences.collectAsState()
+            val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
 
             val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val isEffectiveDark = when (userPrefs.themeMode) {
@@ -180,9 +182,9 @@ fun SigmaMathApp(
     var currentTab by remember { mutableStateOf(ScreenTab.SOLVER) }
     var solverLaunchTarget by remember { mutableStateOf(SolverLaunchTarget.NONE) }
     var triggerAccessibilityDisclosure by remember { mutableStateOf(false) }
-    val language by viewModel.language.collectAsState()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
-    val userPrefs by viewModel.userPreferences.collectAsState()
+    val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
 
     // Runtime Permission Launcher: RECORD_AUDIO
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -234,9 +236,9 @@ fun SigmaMathApp(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = if (isHindi)
-                                "• SigmaMath ऑन-डिवाइस गणित सॉल्वर है।\n• सभी गणनाएँ और OCR आपके डिवाइस पर ही होते हैं।\n• यह ऐप शैक्षणिक अभ्यास और चरणबद्ध सीखने के लिए डिज़ाइन किया गया है।"
+                                "• SigmaMath 100% ऑन-डिवाइस गणित सॉल्वर है।\n• सभी गणनाएँ और कैमरा स्कैन आपके फ़ोन पर ही होते हैं।\n• यह ऐप शैक्षणिक अभ्यास और चरणबद्ध सीखने के लिए डिज़ाइन किया गया है।"
                             else
-                                "• SigmaMath is an on-device symbolic math solver.\n• All math computation and ML Kit OCR run locally on your device.\n• Provided for educational study, step-by-step practice, and verification.",
+                                "• SigmaMath is a 100% on-device math solver.\n• All math calculations and camera scans run privately on your phone.\n• Designed for educational study, step-by-step practice, and verification.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp
                         )
@@ -270,9 +272,9 @@ fun SigmaMathApp(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = if (isHindi)
-                                "• ऑन-डिवाइस समाधान: सभी गणितीय गणनाएँ और OCR आपके फ़ोन पर ही होते हैं; कोई व्यक्तिगत डेटा सर्वर पर नहीं भेजा जाता।\n• नेटवर्क व अपडेट अनुमति: इंटरनेट अनुमति का उपयोग केवल आवश्यक सर्विस/मॉड्यूल अपडेट या नेटवर्क-लिंक्ड सिस्टम सेवाओं के लिए होता है।\n• स्थानीय इतिहास व सुरक्षा: आपके हल केवल Room SQLite में रहते हैं और बैंकिंग ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
+                                "• ऑन-डिवाइस समाधान: सभी गणितीय गणनाएँ और कैमरा स्कैन आपके फ़ोन पर ही होते हैं; कोई व्यक्तिगत डेटा सर्वर पर नहीं भेजा जाता।\n• नेटवर्क व अपडेट अनुमति: इंटरनेट अनुमति केवल आवश्यक भाषा पैक या सिस्टम अपडेट के लिए है — कभी भी विज्ञापन या ट्रैकिंग के लिए नहीं।\n• स्थानीय इतिहास व सुरक्षा: आपके हल केवल आपके फ़ोन में सहेजे जाते हैं और बैंकिंग ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
                             else
-                                "• On-Device Solving: All math computation and OCR run locally on your device with zero personal data collection.\n• Network & Update Access: Internet permission is permitted solely for system/module updates or network-linked service components—never for tracking or ads.\n• Local History & Safety: Solved history stays in Room SQLite, and Smart Lens automatically shields banking & payment apps.",
+                                "• On-Device Solving: All math calculations and camera scans run locally on your phone with zero personal data collection.\n• Network & Update Access: Internet permission is only used for optional handwriting language packs or system updates—never for ads or tracking.\n• Local History & Safety: Your solved history stays privately on your phone, and Smart Lens automatically hides over banking & payment apps.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp
                         )
@@ -323,11 +325,48 @@ fun SigmaMathApp(
                 )
             },
             title = {
-                Text(
-                    text = if (isHindi) "सिग्मा मैथ्स में आपका स्वागत है" else "Welcome to SigmaMath",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isHindi) "सिग्मा मैथ्स में आपका स्वागत है" else "Welcome to SigmaMath",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    // Prominent Instant Bilingual Switcher on First Launch
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.testTag("welcome_language_switcher")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("en" to "English", "hi" to "हिंदी").forEach { (code, label) ->
+                                val selected = language == code
+                                Surface(
+                                    onClick = { viewModel.setLanguage(code) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    modifier = Modifier.testTag("welcome_lang_$code")
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             },
             text = {
                 Column(
@@ -338,7 +377,7 @@ fun SigmaMathApp(
                 ) {
                     Text(
                         text = if (isHindi)
-                            "सिग्मा मैथ्स ऐप का उपयोग शुरू करने से पहले, कृपया उपयोग की शर्तें (Terms of Service) और गोपनीयता नीति (Privacy Policy) स्वीकार करें।"
+                            "सिग्मा मैथ्स का उपयोग शुरू करने से पहले, कृपया उपयोग की शर्तें और गोपनीयता नीति स्वीकार करें।"
                         else
                             "Before using SigmaMath, please review and accept our Terms of Service and Privacy Policy.",
                         style = MaterialTheme.typography.bodySmall,
@@ -481,83 +520,120 @@ fun SigmaMathApp(
         Modifier.fillMaxSize()
     }
 
-    Scaffold(
-        modifier = backdropModifier,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = {
-            val bottomNavTabs = remember {
-                listOf(ScreenTab.SOLVER, ScreenTab.SMART_LENS, ScreenTab.FORMULAS, ScreenTab.SETTINGS)
+    val bottomNavTabs = remember {
+        listOf(
+            ScreenTab.SOLVER,
+            ScreenTab.SMART_LENS,
+            ScreenTab.HISTORY,
+            ScreenTab.FORMULAS,
+            ScreenTab.SETTINGS
+        )
+    }
+
+    BoxWithConstraints(modifier = backdropModifier) {
+        val useNavigationRail = maxWidth >= 600.dp
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (useNavigationRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+                        .testTag("main_navigation_rail")
+                ) {
+                    Spacer(Modifier.height(12.dp))
+                    bottomNavTabs.forEach { tab ->
+                        val isSelected = currentTab == tab
+                        NavigationRailItem(
+                            selected = isSelected,
+                            onClick = { currentTab = tab },
+                            icon = {
+                                Icon(
+                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = if (isHindi) tab.titleHi else tab.titleEn
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isHindi) tab.titleHi else tab.titleEn,
+                                    maxLines = 1,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                        )
+                    }
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
 
-            // Modern, Smart & Compact Floating Pill Navigation Dock
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    tonalElevation = 6.dp,
-                    shadowElevation = 10.dp,
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth()
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(32.dp)
-                        )
-                        .testTag("main_navigation_bar")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        bottomNavTabs.forEach { tab ->
-                            val isSelected = currentTab == tab
-                            val interactionSource = remember { MutableInteractionSource() }
-
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                contentWindowInsets = WindowInsets.safeDrawing,
+                bottomBar = {
+                    if (!useNavigationRail) {
+                        // Modern Floating Pill Navigation Dock with Material Ripple & clear labels on all 5 tabs
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                                tonalElevation = 6.dp,
+                                shadowElevation = 10.dp,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .clickable(
-                                        interactionSource = interactionSource,
-                                        indication = null
-                                    ) {
-                                        currentTab = tab
-                                    }
-                                    .testTag("nav_tab_${tab.name.lowercase()}")
+                                    .widthIn(max = 500.dp)
+                                    .fillMaxWidth()
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(28.dp)
+                                    )
+                                    .testTag("main_navigation_bar")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = if (isHindi) tab.titleHi else tab.titleEn,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    AnimatedVisibility(visible = isSelected) {
-                                        Row {
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Text(
-                                                text = if (isHindi) tab.titleHi else tab.titleEn,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1
-                                            )
+                                    bottomNavTabs.forEach { tab ->
+                                        val isSelected = currentTab == tab
+                                        Surface(
+                                            onClick = { currentTab = tab },
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 50.dp)
+                                                .testTag("nav_tab_${tab.name.lowercase()}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = if (isHindi) tab.titleHi else tab.titleEn,
+                                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = if (isHindi) tab.titleHi else tab.titleEn,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -565,64 +641,50 @@ fun SigmaMathApp(
                         }
                     }
                 }
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            AnimatedContent(
-                targetState = currentTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "ScreenTransition"
-            ) { targetScreen ->
-                when (targetScreen) {
-                    ScreenTab.SOLVER -> SolverScreen(
-                        viewModel = viewModel,
-                        initialScanOpen = solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN,
-                        onScanOpened = {
-                            if (solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN) {
-                                solverLaunchTarget = SolverLaunchTarget.NONE
-                            }
-                        },
-                        initialLibraryOpen = solverLaunchTarget == SolverLaunchTarget.LIBRARY,
-                        onLibraryOpened = {
-                            if (solverLaunchTarget == SolverLaunchTarget.LIBRARY) {
-                                solverLaunchTarget = SolverLaunchTarget.NONE
-                            }
-                        },
-                        onNavigateToHistory = { /* Handled directly in SolverScreen */ },
-                        onNavigateToFormulas = { currentTab = ScreenTab.FORMULAS },
-                        onNavigateToSettings = { currentTab = ScreenTab.SETTINGS }
-                    )
-                    ScreenTab.SMART_LENS -> {
-                        SmartLensScreen(
-                            viewModel = viewModel,
-                            initialShowAccessibilityDisclosure = triggerAccessibilityDisclosure,
-                            onAccessibilityDisclosureHandled = { triggerAccessibilityDisclosure = false },
-                            onNavigateToSolver = { currentTab = ScreenTab.SOLVER },
-                            onNavigateToScan = {
-                                solverLaunchTarget = SolverLaunchTarget.CAMERA_SCAN
-                                currentTab = ScreenTab.SOLVER
-                            },
-                            onNavigateToFormulas = { currentTab = ScreenTab.FORMULAS },
-                            onNavigateToSettings = { currentTab = ScreenTab.SETTINGS },
-                            onNavigateToHistory = {
-                                solverLaunchTarget = SolverLaunchTarget.LIBRARY
-                                currentTab = ScreenTab.SOLVER
-                            }
-                        )
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    AnimatedContent(
+                        targetState = currentTab,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "ScreenTransition"
+                    ) { targetScreen ->
+                        when (targetScreen) {
+                            ScreenTab.SOLVER -> SolverScreen(
+                                viewModel = viewModel,
+                                initialScanOpen = solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN,
+                                onScanOpened = {
+                                    if (solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN) {
+                                        solverLaunchTarget = SolverLaunchTarget.NONE
+                                    }
+                                },
+                                onNavigateToHistory = { currentTab = ScreenTab.HISTORY },
+                                onNavigateToFormulas = { currentTab = ScreenTab.FORMULAS },
+                                onNavigateToSettings = { currentTab = ScreenTab.SETTINGS }
+                            )
+                            ScreenTab.SMART_LENS -> SmartLensScreen(
+                                viewModel = viewModel,
+                                initialShowAccessibilityDisclosure = triggerAccessibilityDisclosure,
+                                onAccessibilityDisclosureHandled = { triggerAccessibilityDisclosure = false }
+                            )
+                            ScreenTab.HISTORY -> HistoryScreen(
+                                viewModel = viewModel,
+                                onSelectProblem = { currentTab = ScreenTab.SOLVER },
+                                onBack = null
+                            )
+                            ScreenTab.FORMULAS -> FormulasScreen(
+                                viewModel = viewModel,
+                                onUseFormula = { currentTab = ScreenTab.SOLVER },
+                                onBack = null
+                            )
+                            ScreenTab.SETTINGS -> SettingsScreen(
+                                viewModel = viewModel
+                            )
+                        }
                     }
-                    ScreenTab.FORMULAS -> FormulasScreen(
-                        viewModel = viewModel,
-                        onUseFormula = { currentTab = ScreenTab.SOLVER },
-                        onBack = { currentTab = ScreenTab.SOLVER }
-                    )
-                    ScreenTab.SETTINGS -> SettingsScreen(
-                        viewModel = viewModel
-                    )
                 }
             }
         }

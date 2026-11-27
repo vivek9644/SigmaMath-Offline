@@ -73,15 +73,11 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.navigation.compose)
 
     // Room Database
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
-
-    // Unused in 100% offline engine (kept commented to minimize APK size)
-    // implementation(libs.google.gson)
 
     // Camera & Vision OCR
     implementation(libs.androidx.camera.core)

@@ -292,7 +292,7 @@ class OverlayWindowManager(private val context: Context) {
         return when (mode) {
             FloatingOverlayMode.RADIAL_QUICK_MENU -> {
                 val w = dpToPx(340f).coerceAtMost((screenWidth * 0.94f).toInt())
-                val h = dpToPx(390f)
+                val h = dpToPx(430f)
                 Pair(w, h)
             }
             FloatingOverlayMode.QUICK_MENU -> {
@@ -306,6 +306,11 @@ class OverlayWindowManager(private val context: Context) {
                 Pair(w, h)
             }
             FloatingOverlayMode.FORMULAS_SHEET -> {
+                val w = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(420f))
+                val h = (screenHeight * 0.65f).toInt().coerceIn(dpToPx(380f), dpToPx(560f))
+                Pair(w, h)
+            }
+            FloatingOverlayMode.HISTORY_SHEET -> {
                 val w = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(420f))
                 val h = (screenHeight * 0.65f).toInt().coerceIn(dpToPx(380f), dpToPx(560f))
                 Pair(w, h)
@@ -328,11 +333,6 @@ class OverlayWindowManager(private val context: Context) {
             FloatingOverlayMode.GRAPH_DIALOG -> {
                 val w = (screenWidth * 0.92f).toInt().coerceAtMost(dpToPx(420f))
                 val h = (screenHeight * 0.60f).toInt().coerceIn(dpToPx(340f), dpToPx(520f))
-                Pair(w, h)
-            }
-            FloatingOverlayMode.WORKSPACE_MINI_OS -> {
-                val w = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(440f))
-                val h = (screenHeight * 0.70f).toInt().coerceIn(dpToPx(380f), dpToPx(640f))
                 Pair(w, h)
             }
         }

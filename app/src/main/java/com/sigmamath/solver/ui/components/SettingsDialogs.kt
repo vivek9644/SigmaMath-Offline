@@ -68,7 +68,7 @@ fun SettingsDialogsHost(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Route, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isHindi) "ऑफ़लाइन डेटा आर्किटेक्चर" else "Offline Data Architecture")
+                        Text(if (isHindi) "ऑफ़लाइन गोपनीयता व सुरक्षा" else "Offline Privacy & Security")
                     }
                 },
                 text = {
@@ -83,7 +83,7 @@ fun SettingsDialogsHost(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = if (isHindi) "1. ऑन-डिवाइस ऑफ़लाइन-फर्स्ट सिंबॉलिक इंजन" else "1. On-Device Offline-First Symbolic Engine",
+                                    text = if (isHindi) "1. 100% ऑन-डिवाइस स्मार्ट गणित इंजन" else "1. 100% On-Device Smart Math Engine",
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -91,9 +91,9 @@ fun SettingsDialogsHost(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = if (isHindi)
-                                        "सभी समीकरण, बीजगणित, त्रिकोणमिति, आव्यूह, कैलकुलस और ग्राफ़ सीधे आपके फ़ोन पर बिना किसी सर्वर कॉल के < 30ms में हल किए जाते हैं।"
+                                        "सभी समीकरण, बीजगणित, त्रिकोणमिति, आव्यूह, कैलकुलस और ग्राफ़ बिना इंटरनेट सीधे आपके फ़ोन पर तुरंत हल होते हैं।"
                                     else
-                                        "All algebra, calculus, trigonometry, matrices, and graphs run locally on your device in under 30ms with zero internet calls.",
+                                        "All algebra, calculus, trigonometry, matrices, and graphs solve instantly on your phone with zero internet calls.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -106,7 +106,7 @@ fun SettingsDialogsHost(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = if (isHindi) "2. ऑन-डिवाइस कैमरा OCR व स्थानीय डेटाबेस" else "2. On-Device ML Kit OCR & Local Database",
+                                    text = if (isHindi) "2. निजी कैमरा स्कैनर और फ़ोन स्टोरेज" else "2. Private Camera Scanner & Local Storage",
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary
@@ -114,9 +114,9 @@ fun SettingsDialogsHost(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = if (isHindi)
-                                        "कैमरा व गैलरी OCR ऑन-डिवाइस ML Kit द्वारा प्रोसेस होता है और सहेजा गया इतिहास केवल आपके डिवाइस की Room SQLite मेमोरी में रहता है।"
+                                        "कैमरा और गैलरी से स्कैन किए गए सवाल सीधे आपके फ़ोन पर ही पढ़े जाते हैं, और आपका हल इतिहास केवल आपके डिवाइस में सुरक्षित रहता है।"
                                     else
-                                        "Camera and gallery recognition run locally via on-device ML Kit OCR, and saved history stays strictly in your local Room SQLite database.",
+                                        "Camera and gallery scans are recognized privately on your device, and your solved history stays safely on your phone.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -171,15 +171,15 @@ fun SettingsDialogsHost(
                     ) {
                         Text(
                             text = if (isHindi)
-                                "• ऑफ़लाइन समाधान व अपडेट अनुमति: सभी गणितीय हल और OCR डिवाइस पर ही चलते हैं। इंटरनेट अनुमति केवल ऑन-डिवाइस ML Kit (जैसे पहली बार हैंडराइटिंग मॉडल) के लिए है — आपका कोई डेटा बाहर नहीं भेजा जाता।\n\n" +
-                                "• लोकल-फ़र्स्ट डेटाबेस: सभी इतिहास केवल आपके डिवाइस में Room SQLite में रहते हैं।\n\n" +
-                                "• कोई विज्ञापन ट्रैकिंग नहीं: कोई एनालिटिक्स या विज्ञापन SDK नहीं।\n\n" +
-                                "• संपर्क: ramlalkapur420@gmail.com"
+                                "• ऑफ़लाइन समाधान व गोपनीयता: सभी गणितीय हल और कैमरा स्कैन आपके फ़ोन पर ही होते हैं। इंटरनेट अनुमति केवल पहली बार हैंडराइटिंग पैक या सिस्टम अपडेट के लिए है — आपका कोई डेटा बाहर नहीं भेजा जाता।\n\n" +
+                                "• केवल फ़ोन में स्टोरेज: आपके सभी हल और पसंदीदा सवाल केवल आपके डिवाइस में ही सुरक्षित रहते हैं।\n\n" +
+                                "• कोई विज्ञापन या ट्रैकिंग नहीं: ऐप में कोई विज्ञापन, ट्रैकर या बाहरी डेटा साझाकरण नहीं है।\n\n" +
+                                "• सहायता संपर्क: vbhcustomer.support@gmail.com"
                             else
-                                "• Offline-First & Service Updates: All math solving and OCR run locally on your device. Internet access is permitted solely for downloading on-device ML Kit models.\n\n" +
-                                "• Local-First Storage: All solution history resides exclusively in your on-device Room SQLite database.\n\n" +
-                                "• No Ad Tracking: Zero analytics, tracking SDKs, or external data sharing.\n\n" +
-                                "• Support: ramlalkapur420@gmail.com",
+                                "• Offline-First Privacy: All math solving and camera scans run locally on your phone. Internet access is only used for optional handwriting language packs—your data never leaves your device.\n\n" +
+                                "• Local-Only Storage: All solved history and saved formulas remain exclusively on your phone.\n\n" +
+                                "• Zero Ads or Tracking: No ads, no analytics trackers, and no external data sharing.\n\n" +
+                                "• Support: vbhcustomer.support@gmail.com",
                             style = MaterialTheme.typography.bodyMedium,
                             lineHeight = 20.sp
                         )
@@ -291,9 +291,9 @@ fun SettingsDialogsHost(
                         }
                         Text(
                             text = if (isHindi)
-                                "यह क्रिया पूर्ववत (Undo) नहीं की जा सकती। यदि चाहें तो पहले JSON बैकअप सहेज लें।"
+                                "यह क्रिया वापस (Undo) नहीं की जा सकती। यदि चाहें तो पहले बैकअप फ़ाइल सहेज लें।"
                             else
-                                "This action cannot be undone. Consider saving a JSON backup before proceeding.",
+                                "This action cannot be undone. Consider saving a backup file before proceeding.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )

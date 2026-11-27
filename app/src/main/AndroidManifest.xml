@@ -3,11 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -15,7 +13,6 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <!-- Multi-Screen & Large Device Display Compatibility (Phone, Tablet, Foldable, Chromebook, Desktop) -->
     <supports-screens
@@ -50,20 +47,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Transparent MediaProjection Consent Activity (Android 8–10 Screen OCR Fallback) -->
-        <activity
-            android:name=".lens.ScreenCapturePermissionActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:theme="@style/Theme.TransparentOverlay" />
-
-        <!-- Floating Smart Math Lens Foreground Service (Special Use + Legacy API 29 MediaProjection Fallback) -->
+        <!-- Floating Smart Math Lens Foreground Service (Special Use) -->
         <service
             android:name=".lens.FloatingSmartLensService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse|mediaProjection">
+            android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating mathematics assistant bubble overlay" />
@@ -92,6 +81,20 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Daily Formula & Quick Scan Home-Screen Widget -->
+        <receiver
+            android:name=".widget.DailyFormulaWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_daily_formula_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sigmamath.solver.widget.ACTION_NEXT_FORMULA" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daily_formula_widget_info" />
+        </receiver>
 
     </application>
 

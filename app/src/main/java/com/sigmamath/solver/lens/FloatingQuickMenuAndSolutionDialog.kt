@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.MainActivity
 import com.sigmamath.solver.core.audio.AudioTutorEngine
 import com.sigmamath.solver.core.audio.AudioTutorState
+import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.model.MathFormula
 import com.sigmamath.solver.data.model.MathSolution
 import com.sigmamath.solver.data.repository.FormulaRepository
@@ -110,18 +111,17 @@ enum class FloatingOverlayMode {
     QUICK_MENU,
     HANDWRITING_CANVAS,
     FORMULAS_SHEET,
+    HISTORY_SHEET,
     FLOATING_SETTINGS,
     MORE_TOOLS,
     SOLUTION_DIALOG,
-    GRAPH_DIALOG,
-    WORKSPACE_MINI_OS
+    GRAPH_DIALOG
 }
 
 /**
- * System-Wide Floating Offline Interaction Layer & Multi-Surface Mini Launcher:
- * 1. Context-Aware Launcher (Math vs Article vs URL vs Screen OCR)
- * 2. In-Place Math Solver with 1-Tap AutoFill to active app & Audio Tutor
- * 3. In-Place Interactive 2D Graph Visualizer
+ * Unified Floating Offline Interaction Layer & Multi-Surface Hub:
+ * Single cohesive design system for Area Snip, Handwriting, Voice/Quick Solver,
+ * History, Formulas, 2D Graph, Bubble Settings, and Step-by-Step Solution with AutoFill.
  */
 @Composable
 fun FloatingQuickMenuAndSolutionDialog(
@@ -131,6 +131,10 @@ fun FloatingQuickMenuAndSolutionDialog(
     currentSolution: MathSolution?,
     isLoading: Boolean,
     audioTutorEngine: AudioTutorEngine,
+    recentProblems: List<ProblemEntity> = emptyList(),
+    autoStartVoiceSeq: Long = 0L,
+    isPinned: Boolean = false,
+    onPinToggle: () -> Unit = {},
     onSolveEquation: (String) -> Unit,
     onActionSelected: (SigmaActionId, String) -> Unit,
     onScanScreen: () -> Unit,
@@ -138,7 +142,6 @@ fun FloatingQuickMenuAndSolutionDialog(
     onClipboardSolve: () -> Unit,
     onLiveCamera: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenMiniOs: () -> Unit,
     onClose: () -> Unit,
     onModeChange: (FloatingOverlayMode) -> Unit = {},
     onBubbleOpacityChange: (Float) -> Unit = {},
@@ -245,11 +248,11 @@ fun FloatingQuickMenuAndSolutionDialog(
                             FloatingOverlayMode.QUICK_MENU -> if (isHindi) "🧮 त्वरित सॉल्वर" else "🧮 Quick Solver"
                             FloatingOverlayMode.HANDWRITING_CANVAS -> if (isHindi) "✏️ हस्तलेखन" else "✏️ Handwriting"
                             FloatingOverlayMode.FORMULAS_SHEET -> if (isHindi) "📐 सूत्र निर्देशिका" else "📐 Formulas"
+                            FloatingOverlayMode.HISTORY_SHEET -> if (isHindi) "📜 हाल के हल" else "📜 Recent History"
                             FloatingOverlayMode.FLOATING_SETTINGS -> if (isHindi) "⚙️ बबल सेटिंग्स" else "⚙️ Bubble Settings"
                             FloatingOverlayMode.MORE_TOOLS -> if (isHindi) "⋮ अधिक टूल्स" else "⋮ More Tools"
                             FloatingOverlayMode.SOLUTION_DIALOG -> if (isHindi) "⚡ ऑफ़लाइन समाधान" else "⚡ Offline Solution"
-                            FloatingOverlayMode.GRAPH_DIALOG -> if (isHindi) "📊 2D/3D ग्राफ़" else "📊 2D/3D Graph"
-                            FloatingOverlayMode.WORKSPACE_MINI_OS -> "Sigma Mini-OS"
+                            FloatingOverlayMode.GRAPH_DIALOG -> if (isHindi) "📊 2D ग्राफ़" else "📊 2D Graph"
                         }
                         Text(
                             text = headerTitle,
@@ -302,15 +305,15 @@ fun FloatingQuickMenuAndSolutionDialog(
                         }
                     }
 
-                    // Mini-OS Expand button
+                    // Pin Overlay Open button
                     IconButton(
-                        onClick = onOpenMiniOs,
+                        onClick = onPinToggle,
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            Icons.Default.OpenInFull,
-                            contentDescription = "Expand to Mini-OS",
-                            tint = Color(0xFF94A3B8),
+                            Icons.Default.PushPin,
+                            contentDescription = if (isPinned) "Unpin" else "Pin",
+                            tint = if (isPinned) Color(0xFF00E5FF) else Color(0xFF94A3B8),
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -406,6 +409,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                         onSolve = { onModeChange(FloatingOverlayMode.QUICK_MENU) },
                         onFormulas = { onModeChange(FloatingOverlayMode.FORMULAS_SHEET) },
                         onOpenGraph = { onModeChange(FloatingOverlayMode.GRAPH_DIALOG) },
+                        onOpenHistory = onOpenHistory,
                         onSettings = { onModeChange(FloatingOverlayMode.FLOATING_SETTINGS) },
                         onClose = onClose
                     )
@@ -424,6 +428,16 @@ fun FloatingQuickMenuAndSolutionDialog(
                     FloatingFormulaSheetSurface(
                         isHindi = isHindi,
                         onSolveFormula = onSolveEquation,
+                        onBack = { onModeChange(FloatingOverlayMode.RADIAL_QUICK_MENU) },
+                        onClose = onClose
+                    )
+                }
+
+                mode == FloatingOverlayMode.HISTORY_SHEET -> {
+                    FloatingHistorySurface(
+                        recentProblems = recentProblems,
+                        isHindi = isHindi,
+                        onSelectEquation = onSolveEquation,
                         onBack = { onModeChange(FloatingOverlayMode.RADIAL_QUICK_MENU) },
                         onClose = onClose
                     )
@@ -491,6 +505,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                         QuickSolverInputSurface(
                             currentEquation = currentEquation,
                             isHindi = isHindi,
+                            autoStartVoiceSeq = autoStartVoiceSeq,
                             onSolveEquation = onSolveEquation,
                             onBack = { onModeChange(FloatingOverlayMode.RADIAL_QUICK_MENU) },
                             onClose = onClose
@@ -520,7 +535,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                         onAreaSnip = onAreaSnip,
                         onClipboardSolve = onClipboardSolve,
                         onLiveCamera = onLiveCamera,
-                        onOpenHistory = onOpenMiniOs
+                        onOpenHistory = onOpenHistory
                     )
                 }
 
@@ -528,6 +543,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                     QuickSolverInputSurface(
                         currentEquation = currentEquation,
                         isHindi = isHindi,
+                        autoStartVoiceSeq = autoStartVoiceSeq,
                         onSolveEquation = onSolveEquation,
                         onBack = { onModeChange(FloatingOverlayMode.RADIAL_QUICK_MENU) },
                         onClose = onClose
@@ -674,11 +690,15 @@ private fun SmartMiniLauncherHub(
                                 shape = RoundedCornerShape(6.dp),
                                 color = Color(0xFF000000)
                             ) {
+                                val badgeLabel = when (screenContext?.contextType) {
+                                    ContextType.MATH_EQUATION -> if (isHindi) "गणित" else "MATH"
+                                    else -> if (isHindi) "टेक्स्ट" else "TEXT"
+                                }
                                 Text(
-                                    text = screenContext?.contextType?.name ?: "TEXT",
+                                    text = badgeLabel,
                                     color = Color(0xFF38BDF8),
                                     fontSize = 8.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }

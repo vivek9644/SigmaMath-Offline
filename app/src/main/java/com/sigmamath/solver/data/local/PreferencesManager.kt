@@ -6,13 +6,20 @@ import com.sigmamath.solver.data.engine.SmartMathEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 class PreferencesManager(
     context: Context
 ) {
     private val prefs: SharedPreferences = context.getSharedPreferences("sigmamath_prefs", Context.MODE_PRIVATE)
 
-    private val _language = MutableStateFlow(prefs.getString(KEY_LANGUAGE, "en") ?: "en")
+    private fun resolveInitialLanguage(): String {
+        val saved = prefs.getString("app_language", null) ?: prefs.getString(KEY_LANGUAGE, null)
+        if (!saved.isNullOrBlank()) return saved
+        return if (Locale.getDefault().language.equals("hi", ignoreCase = true)) "hi" else "en"
+    }
+
+    private val _language = MutableStateFlow(resolveInitialLanguage())
     val language: StateFlow<String> = _language.asStateFlow()
 
     private val _userPreferences = MutableStateFlow(loadPreferences())
@@ -32,7 +39,7 @@ class PreferencesManager(
 
     @Synchronized
     private fun loadPreferences(): UserPreferences {
-        val appLang = prefs.getString("app_language", prefs.getString(KEY_LANGUAGE, "en") ?: "en") ?: "en"
+        val appLang = resolveInitialLanguage()
         val rawAngle = prefs.getString("math_angle_unit", "DEG") ?: "DEG"
         val angleUnit = if (rawAngle.equals("RAD", ignoreCase = true)) "RAD" else "DEG"
         val precision = prefs.getInt("math_decimal_precision", 4).let { if (it in setOf(2, 4, 6)) it else 4 }
@@ -44,8 +51,6 @@ class PreferencesManager(
             appLanguage = appLang,
             solutionLanguage = prefs.getString("solution_language", "auto") ?: "auto",
             isOfflineMode = true,
-            isNotificationBarEnabled = prefs.getBoolean("is_notif_bar", true),
-            appTheme = prefs.getString("app_theme", "cyber_neon") ?: "cyber_neon",
             themeMode = prefs.getString("theme_mode", "system") ?: "system",
             useDynamicColor = prefs.getBoolean("use_dynamic_color", false),
             hasAcceptedTermsAndPrivacy = prefs.getBoolean("terms_privacy_accepted", false),
@@ -69,8 +74,6 @@ class PreferencesManager(
             putString("app_language", offlinePrefs.appLanguage)
             putString("solution_language", offlinePrefs.solutionLanguage)
             putBoolean("is_offline_mode", true)
-            putBoolean("is_notif_bar", offlinePrefs.isNotificationBarEnabled)
-            putString("app_theme", offlinePrefs.appTheme)
             putString("theme_mode", offlinePrefs.themeMode)
             putBoolean("use_dynamic_color", offlinePrefs.useDynamicColor)
             putBoolean("terms_privacy_accepted", offlinePrefs.hasAcceptedTermsAndPrivacy)

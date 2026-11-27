@@ -195,9 +195,9 @@ fun MathScratchpadBoard(
             modelStatus = if (ok) InkModelStatus.READY else InkModelStatus.OFFLINE_FALLBACK
             if (forceDownload && !ok) {
                 statusMessage = if (isHindi) {
-                    "डाउनलोड हेतु इंटरनेट चालू करें — अभी ऑफ़लाइन स्मार्ट मोड सक्रिय है"
+                    "हैंडराइटिंग पैक डाउनलोड हेतु एक बार इंटरनेट चालू करें — अभी ऑफ़लाइन मोड सक्रिय है"
                 } else {
-                    "Connect to internet once to fetch Google ML Kit Ink pack — Offline Smart Mode active"
+                    "Connect once to download the handwriting pack — Offline mode active"
                 }
             }
         }
@@ -639,7 +639,7 @@ fun MathScratchpadBoard(
                         InkModelStatus.READY -> {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(12.dp))
                             Text(
-                                text = if (isHindi) "ML Kit इंक तैयार" else "ML Kit Ink Ready",
+                                text = if (isHindi) "हैंडराइटिंग तैयार" else "Handwriting Ready",
                                 color = Color(0xFF10B981),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold

@@ -24,6 +24,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import com.sigmamath.solver.MainActivity
@@ -276,24 +279,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
     }
 
-    /**
-     * Used exclusively on Android 10 (API 29) right before acquiring a MediaProjection token
-     * for legacy Screen OCR fallback so the foreground service carries the required type.
-     */
-    fun promoteToMediaProjectionForegroundForLegacyCapture() {
-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
-            try {
-                startForeground(
-                    NOTIFICATION_ID,
-                    buildNotification(),
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-            } catch (e: Exception) {
-                Logger.w("Could not promote FGS to mediaProjection on API 29: ${e.message}", TAG)
-            }
-        }
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
@@ -303,7 +288,6 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         invalidatePendingOcr()
         snipConfirmJob?.cancel()
         snipConfirmJob = null
-        LegacyScreenCaptureManager.release()
         lensGestureController.destroy(bubbleView)
         stateCoordinator.destroy()
         serviceScope.cancel()
@@ -807,129 +791,89 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             val isHindi by stateCoordinator.isHindiState
             val clipboardSuggestion by stateCoordinator.clipboardMathSuggestion
             val voiceTriggerSeq by autoStartVoiceSeq
+            var pinnedState by remember { mutableStateOf(isHubPinned) }
 
-            if (mode == FloatingOverlayMode.WORKSPACE_MINI_OS) {
-                FloatingWorkspaceOverlay(
-                    currentEquation = equation,
-                    currentSolution = solution,
-                    isLoading = isLoading,
-                    errorMessage = errorMessage,
-                    audioTutorEngine = audioBridge.getEngine(),
-                    recentProblems = recentList,
-                    isHindi = isHindi,
-                    autoStartVoiceSeq = voiceTriggerSeq,
-                    onPinChange = { pinned ->
-                        isHubPinned = pinned
-                        overlayWindowManager.hubParams?.let { p ->
-                            if (pinned) {
-                                p.flags = p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
-                                p.dimAmount = 0f
-                            } else {
-                                p.flags = p.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
-                                p.dimAmount = 0.25f
-                            }
-                            overlayWindowManager.updateViewLayoutSafe(hubView, p)
-                        }
-                    },
-                    onSolveEquation = { eq -> stateCoordinator.executeSolve(eq) },
-                    onMinimize = {
-                        isHubPinned = false
-                        overlayWindowManager.hubParams?.let { p ->
+            FloatingQuickMenuAndSolutionDialog(
+                mode = mode,
+                screenContext = screenCtx,
+                currentEquation = equation,
+                currentSolution = solution,
+                isLoading = isLoading,
+                audioTutorEngine = audioBridge.getEngine(),
+                recentProblems = recentList,
+                autoStartVoiceSeq = voiceTriggerSeq,
+                isPinned = pinnedState,
+                onPinToggle = {
+                    val nextPinned = !pinnedState
+                    pinnedState = nextPinned
+                    isHubPinned = nextPinned
+                    overlayWindowManager.hubParams?.let { p ->
+                        if (nextPinned) {
+                            p.flags = p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+                            p.dimAmount = 0f
+                        } else {
                             p.flags = p.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
                             p.dimAmount = 0.25f
                         }
-                        stateCoordinator.overlayMode.value = FloatingOverlayMode.RADIAL_QUICK_MENU
-                        updateHubDimensions(FloatingOverlayMode.RADIAL_QUICK_MENU)
-                    },
-                    onClose = { closeHub() },
-                    onOpacityChange = { newOpacity ->
-                        overlayWindowManager.hubParams?.alpha = newOpacity
-                        overlayWindowManager.updateViewLayoutSafe(hubView, overlayWindowManager.hubParams)
-                    },
-                    onResizeDelta = { dx, dy ->
-                        val p = overlayWindowManager.hubParams ?: return@FloatingWorkspaceOverlay
-                        p.width = (p.width + dx.toInt()).coerceIn(
-                            overlayWindowManager.dpToPx(280f),
-                            overlayWindowManager.screenWidth - overlayWindowManager.dpToPx(16f)
-                        )
-                        p.height = (p.height + dy.toInt()).coerceIn(
-                            overlayWindowManager.dpToPx(320f),
-                            overlayWindowManager.screenHeight - overlayWindowManager.dpToPx(40f)
-                        )
                         overlayWindowManager.updateViewLayoutSafe(hubView, p)
                     }
-                )
-            } else {
-                FloatingQuickMenuAndSolutionDialog(
-                    mode = mode,
-                    screenContext = screenCtx,
-                    currentEquation = equation,
-                    currentSolution = solution,
-                    isLoading = isLoading,
-                    audioTutorEngine = audioBridge.getEngine(),
-                    onSolveEquation = { eq ->
-                        invalidatePendingOcr()
-                        stateCoordinator.overlayMode.value = FloatingOverlayMode.SOLUTION_DIALOG
-                        updateHubDimensions(FloatingOverlayMode.SOLUTION_DIALOG)
-                        stateCoordinator.executeSolve(eq)
-                    },
-                    onActionSelected = { actionId, targetText ->
-                        handleSigmaAction(actionId, targetText)
-                    },
-                    onScanScreen = { performScreenScan() },
-                    onAreaSnip = { startAreaSnip() },
-                    onClipboardSolve = { performClipboardSolve() },
-                    onLiveCamera = { openLiveCamera() },
-                    onOpenHistory = {
-                        invalidatePendingOcr()
-                        stateCoordinator.cancelActiveSolve()
-                        stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
-                        updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
-                    },
-                    onOpenMiniOs = {
-                        invalidatePendingOcr()
-                        stateCoordinator.cancelActiveSolve()
-                        stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
-                        updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
-                    },
-                    onClose = { closeHub() },
-                    onModeChange = { newMode ->
-                        invalidatePendingOcr()
-                        stateCoordinator.cancelActiveSolve()
-                        stateCoordinator.overlayMode.value = newMode
-                        updateHubDimensions(newMode)
-                    },
-                    onBubbleOpacityChange = { alpha ->
-                        overlayWindowManager.saveBubbleOpacity(alpha)
-                        overlayWindowManager.bubbleParams?.alpha = alpha
-                        overlayWindowManager.updateViewLayoutSafe(bubbleView, overlayWindowManager.bubbleParams)
-                    },
-                    onBubbleSizeChange = { sizeDp ->
-                        overlayWindowManager.saveBubbleSizeDp(sizeDp)
-                        val newPx = overlayWindowManager.dpToPx(sizeDp)
-                        lensGestureController.updateNormalSize(newPx)
-                        overlayWindowManager.bubbleParams?.let { p ->
-                            p.width = newPx
-                            p.height = newPx
-                            bubbleView?.layoutParams?.width = newPx
-                            bubbleView?.layoutParams?.height = newPx
-                            overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
-                        }
-                    },
-                    onStopFloatingService = {
-                        closeHub()
-                        stopSelf()
-                    },
-                    isHindiOverride = isHindi,
-                    onLanguageToggle = {
-                        stateCoordinator.setLanguage(if (isHindi) "en" else "hi")
-                    },
-                    initialBubbleOpacity = overlayWindowManager.getSavedBubbleOpacity(),
-                    initialBubbleSizeDp = overlayWindowManager.getSavedBubbleSizeDp(),
-                    clipboardMathSuggestion = clipboardSuggestion,
-                    onDismissClipboardSuggestion = { stateCoordinator.clipboardMathSuggestion.value = null }
-                )
-            }
+                },
+                onSolveEquation = { eq ->
+                    invalidatePendingOcr()
+                    stateCoordinator.overlayMode.value = FloatingOverlayMode.SOLUTION_DIALOG
+                    updateHubDimensions(FloatingOverlayMode.SOLUTION_DIALOG)
+                    stateCoordinator.executeSolve(eq)
+                },
+                onActionSelected = { actionId, targetText ->
+                    handleSigmaAction(actionId, targetText)
+                },
+                onScanScreen = { performScreenScan() },
+                onAreaSnip = { startAreaSnip() },
+                onClipboardSolve = { performClipboardSolve() },
+                onLiveCamera = { openLiveCamera() },
+                onOpenHistory = {
+                    invalidatePendingOcr()
+                    stateCoordinator.cancelActiveSolve()
+                    stateCoordinator.overlayMode.value = FloatingOverlayMode.HISTORY_SHEET
+                    updateHubDimensions(FloatingOverlayMode.HISTORY_SHEET)
+                },
+                onClose = { closeHub() },
+                onModeChange = { newMode ->
+                    invalidatePendingOcr()
+                    stateCoordinator.cancelActiveSolve()
+                    stateCoordinator.overlayMode.value = newMode
+                    updateHubDimensions(newMode)
+                },
+                onBubbleOpacityChange = { alpha ->
+                    overlayWindowManager.saveBubbleOpacity(alpha)
+                    overlayWindowManager.bubbleParams?.alpha = alpha
+                    overlayWindowManager.updateViewLayoutSafe(bubbleView, overlayWindowManager.bubbleParams)
+                },
+                onBubbleSizeChange = { sizeDp ->
+                    overlayWindowManager.saveBubbleSizeDp(sizeDp)
+                    val newPx = overlayWindowManager.dpToPx(sizeDp)
+                    lensGestureController.updateNormalSize(newPx)
+                    overlayWindowManager.bubbleParams?.let { p ->
+                        p.width = newPx
+                        p.height = newPx
+                        bubbleView?.layoutParams?.width = newPx
+                        bubbleView?.layoutParams?.height = newPx
+                        overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
+                    }
+                },
+                onStopFloatingService = {
+                    closeHub()
+                    stopSelf()
+                },
+                isHindiOverride = isHindi,
+                onLanguageToggle = {
+                    stateCoordinator.setLanguage(if (isHindi) "en" else "hi")
+                },
+                initialBubbleOpacity = overlayWindowManager.getSavedBubbleOpacity(),
+                initialBubbleSizeDp = overlayWindowManager.getSavedBubbleSizeDp(),
+                clipboardMathSuggestion = clipboardSuggestion,
+                onDismissClipboardSuggestion = { stateCoordinator.clipboardMathSuggestion.value = null }
+            )
         }
         composeView.setOnTouchListener { _, event ->
             if (event.action == android.view.MotionEvent.ACTION_OUTSIDE && !isHubPinned) {
@@ -978,8 +922,8 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             SigmaActionId.AREA_SNIP -> startAreaSnip()
             SigmaActionId.OCR_SCAN -> performScreenScan()
             SigmaActionId.VOICE_INPUT -> {
-                stateCoordinator.overlayMode.value = FloatingOverlayMode.WORKSPACE_MINI_OS
-                updateHubDimensions(FloatingOverlayMode.WORKSPACE_MINI_OS)
+                stateCoordinator.overlayMode.value = FloatingOverlayMode.QUICK_MENU
+                updateHubDimensions(FloatingOverlayMode.QUICK_MENU)
                 autoStartVoiceSeq.longValue = autoStartVoiceSeq.longValue + 1L
             }
             SigmaActionId.COPY_TEXT -> {

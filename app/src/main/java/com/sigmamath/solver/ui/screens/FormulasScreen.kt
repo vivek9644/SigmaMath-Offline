@@ -33,9 +33,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.R
+import com.sigmamath.solver.data.local.RevisionProgressTracker
 import com.sigmamath.solver.data.model.MathFormula
 import com.sigmamath.solver.data.repository.FormulaRepository
+import com.sigmamath.solver.ui.components.FormulaFlashcardDialog
+import com.sigmamath.solver.ui.components.FormulaQuizDialog
 import com.sigmamath.solver.ui.components.PrettyMathText
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 
@@ -48,17 +52,21 @@ fun FormulasScreen(
     onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val language by viewModel.language.collectAsState()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
 
-    val allFormulas by viewModel.allFormulas.collectAsState()
-    val bookmarkedIds by viewModel.bookmarkedFormulaIds.collectAsState()
+    val allFormulas by viewModel.allFormulas.collectAsStateWithLifecycle()
+    val bookmarkedIds by viewModel.bookmarkedFormulaIds.collectAsStateWithLifecycle()
+    val revisionProgress by RevisionProgressTracker.summary.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { RevisionProgressTracker.refresh(context) }
     val customCount = remember(allFormulas) { allFormulas.count { it.isCustom } }
 
     var selectedCategory by remember { mutableStateOf("All") }
     var searchQuery by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingDeleteFormula by remember { mutableStateOf<MathFormula?>(null) }
+    var showFlashcards by remember { mutableStateOf(false) }
+    var showMiniQuiz by remember { mutableStateOf(false) }
 
     val categoryOptions = remember(isHindi) {
         FormulaRepository.categories.map { catKey ->
@@ -317,6 +325,188 @@ fun FormulasScreen(
                 }
             }
 
+            // 1-Tap Active Recall Revision Bar (Flashcards & Quick Mini Quiz for current filtered deck)
+            if (filteredFormulas.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = { showFlashcards = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
+                            .testTag("formulas_start_flashcards_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Style,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Column {
+                                Text(
+                                    text = if (isHindi) "रिवीज़न फ़्लैशकार्ड" else "Flashcards",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (isHindi) "${filteredFormulas.size} कार्ड तैयार" else "${filteredFormulas.size} cards ready",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = { showMiniQuiz = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
+                            .testTag("formulas_start_quiz_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Quiz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Column {
+                                Text(
+                                    text = if (isHindi) "मिनी क्विज़" else "Quick Quiz",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (isHindi) "बोर्ड / SSC / JEE टेस्ट" else "Exam recall test",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Revision Progress, Daily Streak & Weak-Chapter Insights Card
+            if (revisionProgress.dailyStreak > 0 || revisionProgress.totalMasteredCards > 0 || revisionProgress.totalQuizAttempted > 0) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .testTag("formulas_revision_progress_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
+                                ) {
+                                    Text(
+                                        text = if (isHindi) "🔥 ${revisionProgress.dailyStreak} दिन स्ट्रीक"
+                                        else "🔥 ${revisionProgress.dailyStreak}d Streak",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                if (revisionProgress.totalQuizAttempted > 0) {
+                                    Text(
+                                        text = if (isHindi)
+                                            "सटीकता: ${revisionProgress.overallQuizAccuracy}%"
+                                        else
+                                            "Accuracy: ${revisionProgress.overallQuizAccuracy}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (isHindi)
+                                    "${revisionProgress.totalMasteredCards} याद हुए"
+                                else
+                                    "${revisionProgress.totalMasteredCards} mastered",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (revisionProgress.weakCategories.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (isHindi) "दोहराएँ:" else "Focus:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                revisionProgress.weakCategories.forEach { weak ->
+                                    AssistChip(
+                                        onClick = { selectedCategory = weak.category },
+                                        label = {
+                                            Text(
+                                                text = "${FormulaRepository.localizedCategory(weak.category, isHindi)} (${weak.accuracyPercent}%)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("weak_chapter_${weak.category}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Formulas List or Contextual Empty State
             if (filteredFormulas.isEmpty()) {
                 Box(
@@ -472,6 +662,44 @@ fun FormulasScreen(
                     Text(if (isHindi) "रद्द करें" else "Cancel")
                 }
             }
+        )
+    }
+
+    if (showFlashcards && filteredFormulas.isNotEmpty()) {
+        FormulaFlashcardDialog(
+            deck = filteredFormulas,
+            deckLabel = FormulaRepository.localizedCategory(selectedCategory, isHindi),
+            bookmarkedIds = bookmarkedIds,
+            isHindi = isHindi,
+            onToggleBookmark = { id -> viewModel.toggleFormulaBookmark(id) },
+            onTryInSolver = { formula ->
+                showFlashcards = false
+                val targetExpr = formula.example.ifBlank { formula.formula }
+                viewModel.setEquation(targetExpr)
+                viewModel.solve()
+                onUseFormula()
+            },
+            onSwitchToQuiz = {
+                showFlashcards = false
+                showMiniQuiz = true
+            },
+            onDismiss = { showFlashcards = false }
+        )
+    }
+
+    if (showMiniQuiz && filteredFormulas.isNotEmpty()) {
+        FormulaQuizDialog(
+            deck = filteredFormulas,
+            allFormulas = allFormulas,
+            deckLabel = FormulaRepository.localizedCategory(selectedCategory, isHindi),
+            bookmarkedIds = bookmarkedIds,
+            isHindi = isHindi,
+            onToggleBookmark = { id -> viewModel.toggleFormulaBookmark(id) },
+            onSwitchToFlashcards = {
+                showMiniQuiz = false
+                showFlashcards = true
+            },
+            onDismiss = { showMiniQuiz = false }
         )
     }
 }

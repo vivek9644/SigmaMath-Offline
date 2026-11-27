@@ -47,12 +47,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.R
 import com.sigmamath.solver.lens.PermissionState
 import com.sigmamath.solver.lens.SmartLensManager
-import com.sigmamath.solver.ui.components.PrettyMathText
 import com.sigmamath.solver.ui.components.SmartLensWalkthroughDialog
-import com.sigmamath.solver.ui.theme.DimensConstants
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 
 private enum class SmartLensModalState {
@@ -68,19 +67,14 @@ fun SmartLensScreen(
     viewModel: MathViewModel,
     modifier: Modifier = Modifier,
     initialShowAccessibilityDisclosure: Boolean = false,
-    onAccessibilityDisclosureHandled: () -> Unit = {},
-    onNavigateToSolver: () -> Unit = {},
-    onNavigateToScan: () -> Unit = {},
-    onNavigateToFormulas: () -> Unit = {},
-    onNavigateToSettings: () -> Unit = {},
-    onNavigateToHistory: () -> Unit = {}
+    onAccessibilityDisclosureHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val language by viewModel.language.collectAsState()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
 
-    val permissionState by SmartLensManager.permissionState.collectAsState()
-    val isLensActive by SmartLensManager.isLensActive.collectAsState()
+    val permissionState by SmartLensManager.permissionState.collectAsStateWithLifecycle()
+    val isLensActive by SmartLensManager.isLensActive.collectAsStateWithLifecycle()
     var modalState by remember {
         mutableStateOf(
             if (initialShowAccessibilityDisclosure) SmartLensModalState.ACCESSIBILITY_DISCLOSURE
@@ -270,9 +264,9 @@ fun SmartLensScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = if (isHindi)
-                                "• SigmaMath के सभी गणितीय समाधान और स्मार्ट लेंस OCR आपके डिवाइस की RAM में ऑफ़लाइन प्रोसेस होते हैं।\n• नेटवर्क अनुमति केवल आवश्यक सिस्टम/मॉड्यूल अपडेट के लिए है — कोई भी स्क्रीनशॉट, समीकरण या व्यक्तिगत डेटा बाहर नहीं भेजा जाता।\n• बैंकिंग व पेमेंट ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
+                                "• SigmaMath के सभी गणितीय समाधान और स्मार्ट लेंस स्कैन पूरी तरह आपके फ़ोन पर ऑफ़लाइन चलते हैं।\n• नेटवर्क अनुमति केवल आवश्यक भाषा पैक या सिस्टम अपडेट के लिए है — कोई भी स्क्रीनशॉट, समीकरण या व्यक्तिगत डेटा बाहर नहीं भेजा जाता।\n• बैंकिंग व पेमेंट ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
                             else
-                                "• SigmaMath processes all math solving and Smart Lens OCR locally in your device RAM.\n• Network permission is allowed solely for system/module updates — no screenshots, equations, or personal data ever leave your device.\n• Smart Lens automatically shields banking and payment apps.",
+                                "• SigmaMath processes all math solving and Smart Lens scans privately and offline on your phone.\n• Network permission is only used for optional language packs or system updates—no screenshots, equations, or personal data ever leave your device.\n• Smart Lens automatically hides over banking and payment apps.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp
                         )
@@ -477,46 +471,9 @@ fun SmartLensScreen(
                     )
                 }
 
-                // 4. QUICK FEATURES (2x2 GRID)
+                // 4. PRIVACY SHIELD & HOW TO USE HIGHLIGHTS (FOCUSED, ZERO CLUTTER)
                 item {
-                    Text(
-                        text = if (isHindi) "त्वरित सुविधाएँ" else "Quick Features",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                item {
-                    QuickFeaturesGrid(
-                        isHindi = isHindi,
-                        onNavigateToSolver = onNavigateToSolver,
-                        onNavigateToScan = onNavigateToScan,
-                        onNavigateToFormulas = onNavigateToFormulas,
-                        onNavigateToHistory = onNavigateToHistory
-                    )
-                }
-
-                // 5. QUICK TEST EQUATION SAMPLES
-                item {
-                    Text(
-                        text = if (isHindi) "त्वरित परीक्षण समीकरण" else "Quick Test Equations",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                items(getTestEquations(isHindi)) { sample ->
-                    SampleEquationCard(
-                        sample = sample,
-                        isHindi = isHindi,
-                        onSolveNow = {
-                            viewModel.setEquation(sample.equation)
-                            viewModel.solve()
-                            onNavigateToSolver()
-                        }
-                    )
+                    SmartLensHighlightsCard(isHindi = isHindi)
                 }
             }
         }
@@ -894,9 +851,9 @@ fun CompactStepPermissionSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (isHindi) {
-                            "Android 8–10 स्क्रीन OCR सक्षम: एरिया स्निप शुरू करते समय एक बार स्क्रीन कैप्चर अनुमति दें।"
+                            "स्क्रीन स्कैन तैयार: एरिया स्निप शुरू करते समय एक बार स्क्रीन कैप्चर अनुमति दें।"
                         } else {
-                            "Android 8–10 Screen OCR Ready: Approve the one-tap screen capture prompt when snipping."
+                            "Screen Scan Ready: Approve the one-tap screen capture prompt when snipping."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontSize = 11.sp,
@@ -909,195 +866,109 @@ fun CompactStepPermissionSection(
 }
 
 /**
- * Sleek & Compact 2x2 Quick Features Grid
+ * Clean, focused Smart Lens highlights card (Privacy Shield + Floating Controls).
  */
 @Composable
-fun QuickFeaturesGrid(
-    isHindi: Boolean,
-    onNavigateToSolver: () -> Unit,
-    onNavigateToScan: () -> Unit,
-    onNavigateToFormulas: () -> Unit,
-    onNavigateToHistory: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            QuickFeatureItem(
-                title = if (isHindi) "सॉल्वर" else "Solve",
-                subtitle = if (isHindi) "गणितीय इंजन" else "Math Engine",
-                icon = Icons.Default.Calculate,
-                accentColor = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-                onClick = onNavigateToSolver
+private fun SmartLensHighlightsCard(isHindi: Boolean) {
+    val highlights = remember(isHindi) {
+        if (isHindi) {
+            listOf(
+                Triple(
+                    Icons.Default.CropFree,
+                    "स्क्रीन से तुरंत स्कैन करें",
+                    "YouTube, PDF या ब्राउज़र पर Σ बबल टैप कर एरिया स्निप से कोई भी सवाल हल करें।"
+                ),
+                Triple(
+                    Icons.Default.VerifiedUser,
+                    "बैंकिंग व UPI प्राइवेसी शील्ड",
+                    "GPay, PhonePe, Paytm और बैंकिंग ऐप्स खोलते ही स्मार्ट लेंस स्वतः छिप जाता है।"
+                ),
+                Triple(
+                    Icons.Default.TouchApp,
+                    "आसान नियंत्रण",
+                    "बबल को खींचकर कहीं भी रखें, और बंद करने के लिए नीचे ✕ क्षेत्र पर छोड़ दें।"
+                )
             )
-
-            QuickFeatureItem(
-                title = if (isHindi) "स्कैन" else "Scan",
-                subtitle = if (isHindi) "स्मार्ट कैमरा OCR" else "Camera OCR",
-                icon = Icons.Default.CropFree,
-                accentColor = Color(0xFFA855F7),
-                modifier = Modifier.weight(1f),
-                onClick = onNavigateToScan
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            QuickFeatureItem(
-                title = if (isHindi) "सूत्र संग्रह" else "Formulas",
-                subtitle = if (isHindi) "डेली कार्ड्स" else "Daily Cards",
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                accentColor = Color(0xFF10B981),
-                modifier = Modifier.weight(1f),
-                onClick = onNavigateToFormulas
-            )
-
-            QuickFeatureItem(
-                title = if (isHindi) "हिस्ट्री" else "History",
-                subtitle = if (isHindi) "लाइब्रेरी" else "Library",
-                icon = Icons.Default.History,
-                accentColor = Color(0xFFF59E0B),
-                modifier = Modifier.weight(1f),
-                onClick = onNavigateToHistory
+        } else {
+            listOf(
+                Triple(
+                    Icons.Default.CropFree,
+                    "Instant Screen Snip",
+                    "Tap the Σ bubble over YouTube, PDFs, or web pages and frame any math question."
+                ),
+                Triple(
+                    Icons.Default.VerifiedUser,
+                    "Banking & UPI Privacy Shield",
+                    "Smart Lens automatically hides whenever you open banking, UPI, or payment apps."
+                ),
+                Triple(
+                    Icons.Default.TouchApp,
+                    "Effortless Controls",
+                    "Move the bubble anywhere on screen, or drag it down to ✕ anytime to dismiss."
+                )
             )
         }
     }
-}
 
-@Composable
-fun QuickFeatureItem(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
     Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = accentColor.copy(alpha = 0.15f),
-                modifier = Modifier.size(32.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 10.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-data class SampleEquation(
-    val title: String,
-    val equation: String,
-    val category: String,
-    val displayEquation: String = equation
-)
-
-private fun getTestEquations(isHindi: Boolean): List<SampleEquation> {
-    return if (isHindi) listOf(
-        SampleEquation("द्विघात समीकरण (Quadratic)", "2x^2 + 5x - 3 = 0", "बीजगणित", "2x² + 5x − 3 = 0"),
-        SampleEquation("अवकलन (Derivative)", "d/dx(x^3 + 4x^2 - 6x)", "कलन", "d/dx(x³ + 4x² − 6x)"),
-        SampleEquation("रैखिक समीकरण (Linear)", "3x + 12 = 33", "बीजगणित", "3x + 12 = 33"),
-        SampleEquation("त्रिकोणमिति (Trigonometry)", "sin(30) + cos(60)", "त्रिकोणमिति", "sin(30°) + cos(60°)")
-    ) else listOf(
-        SampleEquation("Quadratic Equation", "2x^2 + 5x - 3 = 0", "Algebra", "2x² + 5x − 3 = 0"),
-        SampleEquation("Derivative", "d/dx(x^3 + 4x^2 - 6x)", "Calculus", "d/dx(x³ + 4x² − 6x)"),
-        SampleEquation("Linear Equation", "3x + 12 = 33", "Algebra", "3x + 12 = 33"),
-        SampleEquation("Trigonometry", "sin(30) + cos(60)", "Trigonometry", "sin(30°) + cos(60°)")
-    )
-}
-
-@Composable
-fun SampleEquationCard(
-    sample: SampleEquation,
-    isHindi: Boolean,
-    onSolveNow: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = sample.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                PrettyMathText(
-                    expression = sample.displayEquation,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    textColor = MaterialTheme.colorScheme.onSurface,
-                    accentColor = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            FilledTonalButton(
-                onClick = onSolveNow,
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                    contentColor = MaterialTheme.colorScheme.primary
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = if (isHindi) "हल करें" else "Solve",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            Text(
+                text = if (isHindi) "स्मार्ट लेंस कैसे काम करता है" else "How Smart Lens Works",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            highlights.forEachIndexed { index, (icon, title, desc) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+                if (index < highlights.lastIndex) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        thickness = 0.8.dp
+                    )
+                }
             }
         }
     }

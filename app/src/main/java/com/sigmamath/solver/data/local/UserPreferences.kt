@@ -7,8 +7,6 @@ data class UserPreferences(
     val appLanguage: String = "en",
     val solutionLanguage: String = "auto",
     val isOfflineMode: Boolean = true,
-    val isNotificationBarEnabled: Boolean = true,
-    val appTheme: String = "cyber_neon",
     val themeMode: String = "system", // "system", "light", "dark", "amoled"
     val useDynamicColor: Boolean = false,
     val hasAcceptedTermsAndPrivacy: Boolean = false,

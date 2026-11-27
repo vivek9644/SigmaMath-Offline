@@ -68,6 +68,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.repository.FormulaRepository
 
 @Composable
@@ -79,6 +87,7 @@ internal fun RadialQuickMenuSurface(
     onSolve: () -> Unit,
     onFormulas: () -> Unit,
     onOpenGraph: () -> Unit,
+    onOpenHistory: () -> Unit,
     onSettings: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -136,7 +145,7 @@ internal fun RadialQuickMenuSurface(
             ) {
                 RadialActionButton(
                     icon = Icons.Default.Crop,
-                    label = if (isHindi) "📷 OCR स्निप" else "📷 Area OCR",
+                    label = if (isHindi) "📷 स्क्रीन स्निप" else "📷 Area Snip",
                     subtitle = if (isHindi) "स्क्रीन से सवाल चुनें" else "Snip from screen",
                     accentColor = Color(0xFF06B6D4),
                     gradientColors = listOf(Color(0xFF0E7490), Color(0xFF06B6D4)),
@@ -203,6 +212,38 @@ internal fun RadialQuickMenuSurface(
                     onClick = onSettings,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            // Compact Recent History quick bar in the unified hub
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF141B2D),
+                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenHistory)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isHindi) "हाल के हल किए गए सवाल (इतिहास)" else "Recent Solved History",
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
@@ -696,11 +737,11 @@ internal fun FloatingSettingsSurface(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val sizes = listOf(
-                                Triple(44f, if (isHindi) "छोटा" else "Small", "44dp"),
-                                Triple(56f, if (isHindi) "मानक" else "Normal", "56dp"),
-                                Triple(68f, if (isHindi) "बड़ा" else "Large", "68dp")
+                                Pair(44f, if (isHindi) "छोटा" else "Small"),
+                                Pair(56f, if (isHindi) "मानक" else "Normal"),
+                                Pair(68f, if (isHindi) "बड़ा" else "Large")
                             )
-                            sizes.forEach { (sz, label, sub) ->
+                            sizes.forEach { (sz, label) ->
                                 val isSelected = selectedSize == sz
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -713,12 +754,16 @@ internal fun FloatingSettingsSurface(
                                             onBubbleSizeChange(sz)
                                         }
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(text = label, color = if (isSelected) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                        Text(text = sub, color = if (isSelected) Color(0xFF1A202C) else Color(0xFF94A3B8), fontSize = 8.sp)
+                                        Text(
+                                            text = label,
+                                            color = if (isSelected) Color.Black else Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -751,15 +796,213 @@ internal fun FloatingSettingsSurface(
 }
 
 @Composable
+internal fun FloatingHistorySurface(
+    recentProblems: List<ProblemEntity>,
+    isHindi: Boolean,
+    onSelectEquation: (String) -> Unit,
+    onBack: () -> Unit,
+    onClose: () -> Unit
+) {
+    val context = LocalContext.current
+    var searchQuery by remember { mutableStateOf("") }
+    val filtered = remember(recentProblems, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isBlank()) recentProblems
+        else recentProblems.filter {
+            it.equation.lowercase().contains(q) || it.finalAnswer.lowercase().contains(q)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = onBack,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF334155)),
+                modifier = Modifier.height(28.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (isHindi) "वापस मेनू" else "Back", fontSize = 10.sp, color = Color.White)
+            }
+            Text(
+                text = if (isHindi) "📜 हाल के हल (${filtered.size})" else "📜 Recent History (${filtered.size})",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(26.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFFF87171), modifier = Modifier.size(14.dp))
+            }
+        }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text(if (isHindi) "इतिहास खोजें..." else "Search history...", fontSize = 11.sp, color = Color(0xFF94A3B8)) },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(15.dp)) },
+            trailingIcon = {
+                if (searchQuery.isNotBlank()) {
+                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = Color(0xFF94A3B8), modifier = Modifier.size(12.dp))
+                    }
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = Color(0xFF00E5FF),
+                unfocusedBorderColor = Color(0xFF222222),
+                focusedContainerColor = Color(0xFF121212),
+                unfocusedContainerColor = Color(0xFF121212)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isHindi) "अभी कोई हालिया हल सहेजा नहीं गया है" else "No recent solved problems yet",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(filtered, key = { it.id }) { item ->
+                    Card(
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF121212)),
+                        border = BorderStroke(1.dp, Color(0xFF222222)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectEquation(item.equation) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.equation,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "= ${item.finalAnswer}",
+                                    color = Color(0xFF34D399),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("SigmaMath", item.finalAnswer))
+                                    Toast.makeText(context, if (isHindi) "उत्तर कॉपी किया गया" else "Answer copied", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF94A3B8), modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun QuickSolverInputSurface(
     currentEquation: String,
     isHindi: Boolean,
+    autoStartVoiceSeq: Long = 0L,
     onSolveEquation: (String) -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
     var inputEquation by remember(currentEquation) { mutableStateOf(currentEquation) }
+    val voiceRecognizer = remember { FloatingVoiceRecognizer(context) }
+    val voiceState by voiceRecognizer.voiceState.collectAsState()
+    val voicePartial by voiceRecognizer.partialText.collectAsState()
+    val isVoiceActive = voiceState is VoiceState.Listening || voiceState is VoiceState.Starting
+
+    DisposableEffect(Unit) {
+        onDispose { voiceRecognizer.destroy() }
+    }
+
+    val startVoiceInput: () -> Unit = {
+        if (isVoiceActive) {
+            voiceRecognizer.stopListening()
+        } else if (voiceRecognizer.hasAudioPermission()) {
+            voiceRecognizer.startListening(isHindi = isHindi)
+        } else {
+            Toast.makeText(
+                context,
+                if (isHindi) "वॉइस इनपुट के लिए माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission required for voice input",
+                Toast.LENGTH_LONG
+            ).show()
+            try {
+                val intent = Intent(context, com.sigmamath.solver.MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION", true)
+                }
+                context.startActivity(intent)
+            } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(autoStartVoiceSeq) {
+        if (autoStartVoiceSeq > 0L) {
+            startVoiceInput()
+        }
+    }
+
+    LaunchedEffect(voiceState) {
+        when (val st = voiceState) {
+            is VoiceState.Success -> {
+                inputEquation = st.recognizedText
+                voiceRecognizer.resetState()
+                onSolveEquation(st.recognizedText)
+            }
+            is VoiceState.Error -> {
+                Toast.makeText(context, st.message, Toast.LENGTH_SHORT).show()
+                voiceRecognizer.resetState()
+            }
+            else -> Unit
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -794,10 +1037,31 @@ internal fun QuickSolverInputSurface(
             }
         }
 
+        if (isVoiceActive) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF1E1B4B),
+                border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+            ) {
+                Text(
+                    text = voicePartial.ifBlank { if (isHindi) "🎤 सुन रहा है... समीकरण बोलें" else "🎤 Listening... speak equation" },
+                    color = Color(0xFF38BDF8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+
         OutlinedTextField(
             value = inputEquation,
             onValueChange = { inputEquation = it },
-            placeholder = { Text(if (isHindi) "यहाँ गणितीय प्रश्न लिखें या पेस्ट करें..." else "Enter equation or math problem...", fontSize = 11.sp, color = Color(0xFF94A3B8)) },
+            placeholder = { Text(if (isHindi) "यहाँ गणितीय प्रश्न लिखें या बोलें..." else "Type, paste, or speak equation...", fontSize = 11.sp, color = Color(0xFF94A3B8)) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
@@ -812,6 +1076,17 @@ internal fun QuickSolverInputSurface(
                         IconButton(onClick = { inputEquation = "" }, modifier = Modifier.size(24.dp)) {
                             Icon(Icons.Default.Close, contentDescription = "Clear", tint = Color(0xFF94A3B8), modifier = Modifier.size(13.dp))
                         }
+                    }
+                    IconButton(
+                        onClick = startVoiceInput,
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Icon(
+                            if (isVoiceActive) Icons.Default.MicOff else Icons.Default.Mic,
+                            contentDescription = if (isHindi) "बोलकर लिखें" else "Voice input",
+                            tint = if (isVoiceActive) Color(0xFFF87171) else Color(0xFF34D399),
+                            modifier = Modifier.size(14.dp)
+                        )
                     }
                     IconButton(
                         onClick = {
@@ -847,7 +1122,7 @@ internal fun QuickSolverInputSurface(
             Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (isHindi) "⚡ तुरंत हल करें (Solve)" else "⚡ Solve Offline",
+                text = if (isHindi) "⚡ तुरंत हल करें" else "⚡ Solve Offline",
                 color = Color.Black,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold

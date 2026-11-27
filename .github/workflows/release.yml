@@ -148,7 +148,7 @@ jobs:
             fi
           done
 
-          echo "Verified: Policy-compliant manifest (no VIBRATE, no restricted storage/location permissions, valid FGS & Accessibility declarations; INTERNET/ACCESS_NETWORK_STATE allowed for module updates & legal links)."
+          echo "Verified: Policy-compliant manifest (no VIBRATE, no ACCESS_NETWORK_STATE, no MEDIA_PROJECTION, no restricted storage/location permissions, valid specialUse FGS & Accessibility declarations)."
 
       - name: Run Unit Tests Prior to Artifact Creation
         run: |

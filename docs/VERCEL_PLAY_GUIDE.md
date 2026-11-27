@@ -51,9 +51,9 @@ npx vercel --prod
   > • Pure Offline Symbolic Engine: Instant step-by-step solutions in Hindi and English.
   > • Camera & Photo Picker OCR: Scan printed math problems locally on your device.
   > • 2D & 3D Interactive Graphing: Plot curves, inspect roots, and explore tangent slopes.
-  > • Floating Smart Lens & Mini-OS: Solve equations over study PDFs and notes with rough scratchpad, voice input, and formula cheat-sheet.
-  > • Local History & PDF Export: Save favorites in on-device Room storage and export formatted solution sheets locally.
-  > • Privacy First: Offline-first computation, zero ads, zero tracking, network permission used solely for service/module updates, and automatic shielding on banking/payment apps.
+  > • Floating Smart Lens: Solve equations over study PDFs and notes with rough scratchpad, voice input, history sheet, and formula revision.
+  > • Local History & PDF Export: Save favorites in on-device storage and export formatted solution sheets locally.
+  > • Privacy First: Offline-first computation, zero ads, zero tracking, network permission used solely for optional on-device handwriting model download, and automatic shielding on banking/payment apps.
 
 ---
 
@@ -61,7 +61,7 @@ npx vercel --prod
 
 ### A. Data Safety Form
 - **Does your app collect or share any of the required user data types?** → **No**
-- **Reason:** All ML Kit OCR, speech normalization, math solving, and Room SQLite history stay strictly on the user's device; `INTERNET` and `ACCESS_NETWORK_STATE` are declared solely so system/service modules can update when needed, with zero personal data transmitted or shared.
+- **Reason:** All on-device OCR, speech normalization, math solving, and local history stay strictly on the user's device; `INTERNET` is declared solely so optional handwriting recognition packs can download when requested, with zero personal data transmitted or shared.
 
 ### B. AccessibilityService Declaration (`SmartLensAccessibilityService`)
 - **Core Purpose:** Assists users with visual/motor convenience and study workflows by reading visible mathematical equations under the user-positioned Smart Math Lens, performing on-demand ephemeral OCR cropping in RAM, and offering optional 1-tap AutoFill of the solved answer into active input fields.

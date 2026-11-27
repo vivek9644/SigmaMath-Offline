@@ -2,125 +2,18 @@
 <resources>
     <string name="app_name">SigmaMath</string>
     <string name="accessibility_service_description">SigmaMath uses the AccessibilityService API strictly to detect mathematical equations on your screen when you position the Smart Lens and to 1-tap AutoFill calculated answers.</string>
-    
-    <!-- Google Play Accessibility & Privacy Disclosure -->
-    <string name="accessibility_disclosure_title">Accessibility Service &amp; Screen Reading Disclosure</string>
-    <string name="accessibility_disclosure_title_hi">एक्सेसिबिलिटी सर्विस व स्क्रीन पठन प्रकटीकरण (Disclosure)</string>
-    <string name="accessibility_disclosure_body">• SigmaMath requires the AccessibilityService API strictly to detect math questions, equations, and formula text under the Smart Lens.\n• On-demand screen capture (canTakeScreenshot) is used only when you trigger Screen Snip/OCR to recognize equations. Screen captures are ephemeral, processed in RAM using on-device ML Kit, and discarded immediately.\n• It allows 1-tap AutoFill of computed answers into active input fields.\n• SigmaMath NEVER collects, stores, or transmits your personal data, passwords, banking info, or private messages.\n• Banking, payment (GPay, PhonePe, Paytm), and sensitive apps are automatically shielded and ignored.</string>
-    <string name="accessibility_disclosure_body_hi">• SigmaMath एक्सेसिबिलिटी सर्विस (AccessibilityService API) का उपयोग केवल फ्लोटिंग स्मार्ट लेंस के नीचे गणितीय सवाल व सूत्र पहचानने के लिए करता है।\n• ऑन-डिमांड स्क्रीनशॉट (canTakeScreenshot) केवल तभी लिया जाता है जब आप स्क्रीन स्निप/OCR सक्रिय करते हैं। यह स्क्रीनशॉट ऑन-डिवाइस ML Kit द्वारा क्षणिक रूप से प्रोसेस होकर तुरंत नष्ट कर दिया जाता है।\n• यह एक्टिव इनपुट बॉक्स में 1-टैप में उत्तर भरने (AutoFill) की सुविधा देता है।\n• SigmaMath आपका कोई भी व्यक्तिगत डेटा, पासवर्ड, बैंकिंग जानकारी या निजी संदेश कभी एकत्र या साझा नहीं करता।\n• बैंकिंग व पेमेंट ऐप्स (GPay, PhonePe आदि) को स्वतः सुरक्षित रखकर छोड़ दिया जाता है।</string>
-    <string name="btn_agree_and_enable">Agree &amp; Enable in Settings</string>
-    <string name="btn_agree_and_enable_hi">सहमत हैं और सेटिंग्स खोलें</string>
-    <string name="btn_read_policy">Privacy Policy</string>
-    <string name="btn_read_policy_hi">प्राइवेसी पॉलिसी पढ़ें</string>
+
+    <!-- Legal URLs -->
     <string name="privacy_policy_url" translatable="false">https://sigmamath-offline.vercel.app/privacy-policy</string>
     <string name="terms_of_service_url" translatable="false">https://sigmamath-offline.vercel.app/terms</string>
-    <string name="btn_terms_agree">I Agree &amp; Continue</string>
-    <string name="btn_terms_agree_hi">मैं सहमत हूँ और आगे बढ़ें</string>
-    <string name="welcome_terms_title">Welcome to SigmaMath</string>
-    <string name="welcome_terms_title_hi">सिग्मा मैथ्स में आपका स्वागत है</string>
-    
-    <!-- Home UI -->
-    <string name="app_name_display">SigmaMath</string>
-    <string name="home_greeting_hi">नमस्ते, आज क्या हल करें?</string>
-    <string name="home_greeting_en">Hello, what shall we solve today?</string>
-    <string name="home_subtitle">Offline-First Mathematics Assistant</string>
-    <string name="input_placeholder">Enter equation e.g. 2x² + 5x - 12 = 0</string>
-    <string name="btn_solve">Solve Now</string>
-    <string name="btn_camera">Camera</string>
-    <string name="btn_voice">Voice</string>
-    <string name="btn_gallery">Gallery</string>
-    <string name="bubble_status_active">Bubble Overlay Active</string>
-    <string name="bubble_status_inactive">Enable Floating Bubble</string>
-    <string name="recent_solutions">Recent Activity</string>
-    <string name="no_history">No math problems solved yet</string>
-    <string name="history_title">History</string>
-    <string name="settings_title">Settings</string>
-    
-    <!-- Bubble & Permission Management Messages -->
-    <string name="bubble_started">Sigma Assistant Bubble Started!</string>
-    <string name="bubble_stopped">Smart Lens stopped</string>
-    <string name="permission_overlay_step1">Step 1/2: Please enable "Display over other apps" permission</string>
-    <string name="permission_accessibility_step2">Step 2/2: Enable "SigmaMath" accessibility service</string>
-    <string name="permission_overlay_required">Please grant "Display over other apps" permission first</string>
-    <string name="permission_both_granted_bubble_started">Both permissions granted! Sigma Assistant Bubble Started!</string>
-    <string name="smart_lens_active_toast">Smart Lens started! Look for floating bubble</string>
-    <string name="lens_title">Smart Math Lens</string>
-    <string name="required_permissions_title">Required Permissions</string>
-    <string name="permission_overlay_title">1. Display Over Other Apps</string>
-    <string name="permission_overlay_subtitle">Required to float lens over WhatsApp, Chrome, PDFs, etc.</string>
-    <string name="permission_accessibility_title">2. Screen Reading (Accessibility)</string>
-    <string name="permission_accessibility_subtitle">Allows lens to scan &amp; extract equations automatically from screen</string>
-    <string name="perm_granted">Granted ✓</string>
-    <string name="perm_grant">Grant Permission</string>
-    <string name="perm_active">Active ✓</string>
-    <string name="perm_enable_settings">Enable in Settings</string>
-    <string name="how_it_works_title">How does it work?</string>
-    <string name="quick_test_equations">Quick Test Equations</string>
-    <string name="lens_hero_active_title">Smart Lens is Active!</string>
-    <string name="lens_hero_inactive_title">Smart Lens is Inactive</string>
-    <string name="lens_hero_active_desc">Floating bubble is visible on your screen. Switch to any app and solve equations instantly!</string>
-    <string name="lens_hero_inactive_desc">Turn on floating lens to solve math problems anywhere on your screen.</string>
-    <string name="btn_stop_lens">Stop Floating Lens</string>
-    <string name="btn_launch_lens">Launch Floating Lens</string>
-    <string name="status_ready">Ready</string>
-    <string name="assistant_active">Assistant Active</string>
-    <string name="assistant_ready">Assistant Ready</string>
-    <string name="btn_start">START</string>
-    <string name="btn_active">ACTIVE</string>
-    <string name="floating_assistant_active">Floating Assistant Active</string>
-    <string name="floating_assistant_start">Start Floating Assistant</string>
-    <string name="solve_anywhere_desc">Solve math anywhere on screen</string>
-    <string name="status_on">ON</string>
-    <string name="status_off">OFF</string>
-    <string name="bubble_guide_instructions">• Tap the central Σ button to launch floating bubble.\n• Drag the viewfinder over any math equation in any app to solve instantly.</string>
-    <string name="step1_overlay_warning_title">Step 1/2: Display over other apps required</string>
-    <string name="step1_overlay_warning_desc">Tap to grant permission directly in settings</string>
-    <string name="step2_accessibility_warning_title">Step 2/2: Accessibility Permission required</string>
-    <string name="step2_accessibility_warning_desc">Tap to enable accessibility service in settings</string>
-    
-    <!-- Quick Tiles -->
-    <string name="quick_features_title">Quick Features</string>
-    <string name="tile_solve_title">Solve</string>
-    <string name="tile_solve_desc">Math Engine</string>
-    <string name="tile_scan_title">Scan</string>
-    <string name="tile_scan_desc">Camera OCR</string>
-    <string name="tile_formulas_title">Formulas</string>
-    <string name="tile_formulas_desc">Daily Cards</string>
-    <string name="tile_history_title">History</string>
-    <string name="tile_history_desc">Past Solutions</string>
 
-    <!-- Quick Categories -->
-    <string name="cat_equations">Equations</string>
-    <string name="cat_algebra">Algebra</string>
-    <string name="cat_trigonometry">Trigonometry</string>
-    <string name="cat_calculus">Calculus</string>
-    <string name="cat_geometry">Geometry</string>
-    <string name="cat_statistics">Statistics</string>
-    <string name="cat_arithmetic">Arithmetic</string>
-    <string name="cat_word_problems">Word Problems</string>
-
-    <!-- Overlay & Status -->
-    <string name="status_solved">SOLVED</string>
-    <string name="status_recognizing">Recognizing...</string>
-    <string name="status_solving">Solving locally...</string>
-    <string name="status_vision_ai">LOCAL OCR</string>
-    <string name="tab_quick">Quick</string>
-    <string name="tab_steps">Steps</string>
-    <string name="tab_listen">Listen</string>
-    <string name="action_copy">Copy</string>
-    <string name="action_share">Share</string>
-    <string name="action_save">Save</string>
-    <string name="copied_to_clipboard">Solution copied to clipboard</string>
-    <!-- Camera Scan Strings -->
-    <string name="camera_scan_title">Smart Camera OCR Scan</string>
+    <!-- Camera OCR Scan -->
     <string name="camera_filter_auto">Auto Enhance</string>
     <string name="camera_filter_bw">B&amp;W Document</string>
     <string name="camera_filter_original">Original</string>
-    <string name="camera_detected_problems">Detected Equations (%1$d)</string>
-    <string name="camera_align_prompt">Align equation inside frame</string>
-    <string name="camera_permission_required">Camera permission is required to scan math equations</string>
-    <string name="camera_permission_grant">Grant Camera Permission</string>
-    <string name="camera_btn_gallery">Gallery Photo</string>
-    <string name="camera_btn_ai_vision">Instant OCR</string>
     <string name="camera_processing_vision">Scanning equation on device...</string>
+
+    <!-- Home-Screen Widget -->
+    <string name="widget_daily_formula_label">Daily Math Formula &amp; Scan</string>
+    <string name="widget_daily_formula_desc">Daily math formula revision card with 1-tap Camera Quick Scan.</string>
 </resources>

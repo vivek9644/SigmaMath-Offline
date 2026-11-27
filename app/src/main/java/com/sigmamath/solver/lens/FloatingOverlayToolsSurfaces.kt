@@ -78,6 +78,21 @@ import androidx.compose.runtime.collectAsState
 import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.repository.FormulaRepository
 
+internal fun formatFloatingSymbolInsert(sym: String): String = when (sym) {
+    "×" -> "*"
+    "÷" -> "/"
+    "√" -> "sqrt("
+    "²" -> "^2"
+    "sin" -> "sin("
+    "cos" -> "cos("
+    "tan" -> "tan("
+    "log" -> "log("
+    "d/dx" -> "d/dx("
+    "∫" -> "int("
+    "lim" -> "lim x->0 ("
+    else -> sym
+}
+
 @Composable
 internal fun RadialQuickMenuSurface(
     screenContext: SigmaScreenContext?,
@@ -85,6 +100,7 @@ internal fun RadialQuickMenuSurface(
     onAreaSnip: () -> Unit,
     onHandwriting: () -> Unit,
     onSolve: () -> Unit,
+    onSolveDetected: (String) -> Unit = { onSolve() },
     onFormulas: () -> Unit,
     onOpenGraph: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -92,7 +108,7 @@ internal fun RadialQuickMenuSurface(
     onClose: () -> Unit
 ) {
     val detectedText = screenContext?.rawText.orEmpty()
-    val hasContextText = detectedText.isNotBlank()
+    val hasDetectedMath = screenContext?.isMath == true && detectedText.isNotBlank()
 
     Column(
         modifier = Modifier
@@ -100,7 +116,7 @@ internal fun RadialQuickMenuSurface(
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (hasContextText) {
+        if (hasDetectedMath) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = Color(0xFF1E1B4B).copy(alpha = 0.8f),
@@ -108,7 +124,7 @@ internal fun RadialQuickMenuSurface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
-                    .clickable { onSolve() }
+                    .clickable { onSolveDetected(detectedText) }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -597,7 +613,12 @@ internal fun FloatingSettingsSurface(
     onBack: () -> Unit,
     onClose: () -> Unit
 ) {
-    var opacity by remember(initialOpacity) { mutableStateOf(initialOpacity.coerceIn(0.3f, 1.0f)) }
+    val maxSafeOpacity = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        OverlayWindowManager.SAFE_MAX_OVERLAY_ALPHA
+    } else {
+        1.0f
+    }
+    var opacity by remember(initialOpacity) { mutableStateOf(initialOpacity.coerceIn(0.3f, maxSafeOpacity)) }
     var selectedSize by remember(initialSizeDp) { mutableStateOf(initialSizeDp) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -706,7 +727,7 @@ internal fun FloatingSettingsSurface(
                                 opacity = it
                                 onBubbleOpacityChange(it)
                             },
-                            valueRange = 0.3f..1.0f,
+                            valueRange = 0.3f..maxSafeOpacity,
                             colors = SliderDefaults.colors(
                                 thumbColor = Color(0xFF00E5FF),
                                 activeTrackColor = Color(0xFF00E5FF),
@@ -1144,8 +1165,7 @@ internal fun QuickSolverInputSurface(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xFF141414),
                     modifier = Modifier.clickable {
-                        val clean = sym.replace("×", "*").replace("÷", "/")
-                        inputEquation += clean
+                        inputEquation += formatFloatingSymbolInsert(sym)
                     }
                 ) {
                     Text(

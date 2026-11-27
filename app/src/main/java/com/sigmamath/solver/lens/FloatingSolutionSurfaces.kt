@@ -51,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Warning
+import com.sigmamath.solver.data.engine.SmartMathEngine
 import com.sigmamath.solver.data.model.MathSolution
 
 @Composable
@@ -63,11 +66,13 @@ internal fun MathSolutionSurface(
     isTtsSpeaking: Boolean,
     onToggleSteps: () -> Unit,
     onAutoFill: () -> Unit,
+    onEditEquation: () -> Unit = {},
     onTtsToggle: () -> Unit,
     onCopy: () -> Unit,
     onRefresh: () -> Unit,
     onOpenGraph: () -> Unit
 ) {
+    val isOfflineLimited = SmartMathEngine.isOfflineLimited(solution)
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
@@ -148,74 +153,138 @@ internal fun MathSolutionSurface(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "LaTeX",
+                            text = if (isHindi) "गणित" else "MATH",
                             color = Color(0xFF94A3B8),
                             fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = EquationNormalizer.toCleanLatex(currentEquation.ifBlank { solution.problem }),
+                        text = EquationNormalizer.toReadableMath(currentEquation.ifBlank { solution.problem }),
                         color = Color.White,
                         fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
         }
 
-        // Prominent Final Answer Card with 1-Tap Auto-Fill
+        // Prominent Final Answer Card (or Amber Warning Card when Offline Limited — never allow Auto-Filling error text)
         item {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF042F24)),
-                border = BorderStroke(1.dp, Color(0xFF10B981)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            if (isOfflineLimited) {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2D1F07)),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isHindi) "अंतिम उत्तर" else "FINAL ANSWER",
-                            color = Color(0xFF6EE7B7),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = solution.finalAnswer,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = onAutoFill,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color(0xFF10B981),
-                            contentColor = Color.Black
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            if (autoFillSuccess) Icons.Default.Check else Icons.Default.ElectricBolt,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (isHindi) "स्वतः भरें" else "Auto-Fill",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFBBF24),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isHindi) "सीधा हल नहीं मिल सका" else "COULD NOT SOLVE DIRECTLY",
+                                    color = Color(0xFFFCD34D),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = if (isHindi) "समीकरण की जांच या संपादन करें (उदा. 2x+5=15)" else "Check or edit equation syntax (e.g. 2x+5=15)",
+                                color = Color(0xFFFEF3C7),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        FilledTonalButton(
+                            onClick = onEditEquation,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color(0xFFF59E0B),
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isHindi) "संपादित करें" else "Edit",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            } else {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF042F24)),
+                    border = BorderStroke(1.dp, Color(0xFF10B981)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHindi) "अंतिम उत्तर" else "FINAL ANSWER",
+                                color = Color(0xFF6EE7B7),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = solution.finalAnswer,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+
+                        FilledTonalButton(
+                            onClick = onAutoFill,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color(0xFF10B981),
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Icon(
+                                if (autoFillSuccess) Icons.Default.Check else Icons.Default.ElectricBolt,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isHindi) "स्वतः भरें" else "Auto-Fill",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

@@ -407,6 +407,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                         onAreaSnip = onAreaSnip,
                         onHandwriting = { onModeChange(FloatingOverlayMode.HANDWRITING_CANVAS) },
                         onSolve = { onModeChange(FloatingOverlayMode.QUICK_MENU) },
+                        onSolveDetected = { detectedEq -> onSolveEquation(detectedEq) },
                         onFormulas = { onModeChange(FloatingOverlayMode.FORMULAS_SHEET) },
                         onOpenGraph = { onModeChange(FloatingOverlayMode.GRAPH_DIALOG) },
                         onOpenHistory = onOpenHistory,
@@ -481,6 +482,9 @@ fun FloatingQuickMenuAndSolutionDialog(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },
+                            onEditEquation = {
+                                onModeChange(FloatingOverlayMode.QUICK_MENU)
+                            },
                             onTtsToggle = {
                                 if (isTtsSpeaking) {
                                     audioTutorEngine.stop()
@@ -498,7 +502,10 @@ fun FloatingQuickMenuAndSolutionDialog(
                                 onSolveEquation(editedEquation.ifBlank { currentEquation })
                             },
                             onOpenGraph = {
-                                onActionSelected(SigmaActionId.GRAPH_2D, currentEquation)
+                                val graphExpr = currentSolution.graphData?.functionExpression
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: currentEquation
+                                onActionSelected(SigmaActionId.GRAPH_2D, graphExpr)
                             }
                         )
                     } else {
@@ -625,8 +632,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                             color = Color(0xFF141414),
                             modifier = Modifier
                                 .clickable {
-                                    val cleanSym = sym.replace("×", "*").replace("÷", "/")
-                                    editedEquation += cleanSym
+                                    editedEquation += formatFloatingSymbolInsert(sym)
                                 }
                         ) {
                             Text(

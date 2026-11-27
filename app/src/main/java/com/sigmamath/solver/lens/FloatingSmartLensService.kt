@@ -649,51 +649,45 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         val cleanEq = if (normalized.isNotBlank()) normalized else detectedMath.trim()
         if (cleanEq.isBlank()) return
 
-        val myPillEpoch = ++miniPillRequestEpoch
-
-        // 1. Try instantaneous validated local on-device solve (< 5ms)
-        val localSolution = try {
-            val candidate = com.sigmamath.solver.data.engine.SmartMathEngine.solveOrNull(
-                cleanEq,
-                if (isHi) "hi" else "en"
-            )
-            if (candidate != null &&
-                com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(candidate, cleanEq)
-            ) {
-                candidate
-            } else {
-                null
-            }
-        } catch (_: Exception) {
-            null
+        if (isHubOpen || hubView != null) {
+            closeHub()
         }
 
-        if (localSolution != null && localSolution.finalAnswer.isNotBlank()) {
-            showMiniAnswerPill(cleanEq, localSolution.finalAnswer, isCalculating = false)
-            stateCoordinator.executeSolve(cleanEq) { sol ->
-                if (miniPillRequestEpoch == myPillEpoch && !isHiddenBySensitiveApp && sol != null &&
-                    sol.finalAnswer.isNotBlank() && sol.finalAnswer != localSolution.finalAnswer
-                ) {
-                    miniAnswerPillView?.setSolution(cleanEq, sol.finalAnswer, isCalculating = false)
-                }
+        val myPillEpoch = ++miniPillRequestEpoch
+        var resolvedSynchronously = false
+
+        stateCoordinator.executeSolve(cleanEq, saveToHistory = true) { sol ->
+            resolvedSynchronously = true
+            if (miniPillRequestEpoch != myPillEpoch || isHiddenBySensitiveApp) return@executeSolve
+
+            val isValidSolution = sol != null &&
+                sol.finalAnswer.isNotBlank() &&
+                !com.sigmamath.solver.data.engine.SmartMathEngine.isOfflineLimited(sol) &&
+                com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(sol, cleanEq)
+
+            if (isValidSolution) {
+                showMiniAnswerPill(cleanEq, sol!!.finalAnswer, isCalculating = false, isError = false)
+            } else {
+                val errMsg = if (isHi) "हल नहीं मिला • संपादित करें" else "Couldn't solve • Tap Edit"
+                showMiniAnswerPill(cleanEq, errMsg, isCalculating = false, isError = true)
             }
-        } else {
-            showMiniAnswerPill(cleanEq, null, isCalculating = true)
-            stateCoordinator.executeSolve(cleanEq) { sol ->
-                if (miniPillRequestEpoch != myPillEpoch || isHiddenBySensitiveApp) return@executeSolve
-                val pill = miniAnswerPillView ?: return@executeSolve
-                if (sol != null && sol.finalAnswer.isNotBlank()) {
-                    pill.setSolution(cleanEq, sol.finalAnswer, isCalculating = false)
-                } else {
-                    pill.setSolution(cleanEq, if (isHi) "हल उपलब्ध" else "Solution Ready", isCalculating = false)
-                }
-            }
+        }
+
+        if (!resolvedSynchronously && miniPillRequestEpoch == myPillEpoch && !isHiddenBySensitiveApp) {
+            showMiniAnswerPill(cleanEq, null, isCalculating = true, isError = false)
         }
     }
 
-    private fun showMiniAnswerPill(problem: String, answer: String?, isCalculating: Boolean = false) {
+    private fun showMiniAnswerPill(
+        problem: String,
+        answer: String?,
+        isCalculating: Boolean = false,
+        isError: Boolean = false
+    ) {
         if (isHiddenBySensitiveApp || !isRunning) return
-        closeHub() // Ensure full window does not cover the screen
+        if (isHubOpen || hubView != null) {
+            closeHub() // Ensure full window does not cover the screen without cancelling a fresh pill solve
+        }
         val p = overlayWindowManager.bubbleParams ?: return
         val isLeftEdge = p.x < overlayWindowManager.screenWidth / 2
 
@@ -705,9 +699,15 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 context = this,
                 isHindi = isHi,
                 onOpenSteps = { activeProblem ->
+                    val wasError = miniAnswerPillView?.isErrorState() == true
                     hideMiniAnswerPill()
-                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                    stateCoordinator.executeSolve(activeProblem)
+                    if (wasError) {
+                        stateCoordinator.equation.value = activeProblem
+                        openHub(FloatingOverlayMode.QUICK_MENU)
+                    } else {
+                        openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                        stateCoordinator.executeSolve(activeProblem, saveToHistory = false)
+                    }
                 },
                 onAutoFill = { ans ->
                     val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(
@@ -727,9 +727,15 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     ).show()
                 },
                 onExplain = { prob ->
+                    val wasError = miniAnswerPillView?.isErrorState() == true
                     hideMiniAnswerPill()
-                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                    stateCoordinator.executeSolve(prob)
+                    if (wasError) {
+                        stateCoordinator.equation.value = prob
+                        openHub(FloatingOverlayMode.QUICK_MENU)
+                    } else {
+                        openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                        stateCoordinator.executeSolve(prob, saveToHistory = false)
+                    }
                 },
                 onDismiss = {
                     hideMiniAnswerPill()
@@ -740,7 +746,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             overlayWindowManager.updatePillPosition(miniAnswerPillView, p.x, p.y, isLeftEdge)
         }
 
-        miniAnswerPillView?.setSolution(problem, answer, isCalculating)
+        miniAnswerPillView?.setSolution(problem, answer, isCalculating = isCalculating, isError = isError)
     }
 
     private fun hideMiniAnswerPill(immediate: Boolean = false) {

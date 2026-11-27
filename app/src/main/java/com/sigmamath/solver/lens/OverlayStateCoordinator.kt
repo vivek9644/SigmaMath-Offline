@@ -41,6 +41,8 @@ class OverlayStateCoordinator(
 
     private var recentProblemsJob: Job? = null
     private var activeSolveJob: Job? = null
+    private var lastSolvedCanonical: String = ""
+    private var lastSolvedLang: String = ""
 
     fun getLanguage(): String {
         val app = context.applicationContext as? SigmaMathApplication
@@ -52,10 +54,25 @@ class OverlayStateCoordinator(
         val app = context.applicationContext as? SigmaMathApplication
         app?.container?.preferencesManager?.setLanguage(normalized)
         isHindiState.value = (normalized == "hi")
+
+        // Immediately re-solve active equation in the newly selected language when viewing a solution
+        val activeEq = equation.value.trim()
+        if (overlayMode.value == FloatingOverlayMode.SOLUTION_DIALOG && activeEq.isNotBlank()) {
+            executeSolve(activeEq, saveToHistory = false, forceRefresh = true)
+        }
     }
 
     fun refreshLanguageFromPreferences() {
         isHindiState.value = (getLanguage() == "hi")
+    }
+
+    private fun syncMathEngineFromPreferences(app: SigmaMathApplication?) {
+        val prefs = app?.container?.preferencesManager?.userPreferences?.value ?: return
+        SmartMathEngine.updateConfig(
+            angleUnit = prefs.angleUnit,
+            decimalPrecision = prefs.decimalPrecision,
+            answerFormat = prefs.answerFormat
+        )
     }
 
     fun loadRecentProblems() {
@@ -114,12 +131,45 @@ class OverlayStateCoordinator(
 
     fun executeSolve(
         rawEquation: String,
+        saveToHistory: Boolean = true,
+        forceRefresh: Boolean = false,
         onResult: ((MathSolution?) -> Unit)? = null
     ) {
-        val cleaned = rawEquation.trim()
-        if (cleaned.isBlank()) {
+        val rawTrimmed = rawEquation.trim()
+        if (rawTrimmed.isBlank()) {
             cancelActiveSolve()
             onResult?.invoke(null)
+            return
+        }
+
+        // Normalize OCR / Unicode / Hindi digits / prefixes while preserving matrix brackets
+        val cleaned = EquationNormalizer.normalize(rawTrimmed).ifBlank { rawTrimmed }
+
+        val app = context.applicationContext as? SigmaMathApplication
+        syncMathEngineFromPreferences(app)
+
+        val prefSolLang = app?.container?.preferencesManager?.userPreferences?.value?.solutionLanguage ?: "auto"
+        val uiLang = getLanguage()
+        val hasHindi = rawTrimmed.any { it in '\u0900'..'\u097F' }
+        val targetLang = when {
+            prefSolLang.equals("hi", ignoreCase = true) || prefSolLang.equals("hindi", ignoreCase = true) -> "hi"
+            prefSolLang.equals("en", ignoreCase = true) || prefSolLang.equals("english", ignoreCase = true) -> "en"
+            uiLang.equals("hi", ignoreCase = true) -> "hi"
+            hasHindi -> "hi"
+            else -> "en"
+        }
+
+        // Deduplicate: if we already hold a fresh, valid solution for this exact normalized equation & language, reuse it without double-saving to history
+        val existingSol = solution.value
+        if (!forceRefresh &&
+            existingSol != null &&
+            !SmartMathEngine.isOfflineLimited(existingSol) &&
+            lastSolvedCanonical == cleaned &&
+            lastSolvedLang == targetLang
+        ) {
+            equation.value = cleaned
+            isLoading.value = false
+            onResult?.invoke(existingSol)
             return
         }
 
@@ -127,36 +177,31 @@ class OverlayStateCoordinator(
         equation.value = cleaned
         errorMessage.value = null
 
-        val app = context.applicationContext as? SigmaMathApplication
-        val prefSolLang = app?.container?.preferencesManager?.userPreferences?.value?.solutionLanguage ?: "auto"
-        val uiLang = getLanguage()
-        val hasHindi = cleaned.any { it in '\u0900'..'\u097F' }
-        val targetLang = when {
-            prefSolLang.equals("hi", ignoreCase = true) || prefSolLang.equals("hindi", ignoreCase = true) -> "hi"
-            prefSolLang.equals("en", ignoreCase = true) || prefSolLang.equals("english", ignoreCase = true) -> "en"
-            hasHindi -> "hi"
-            uiLang.equals("hi", ignoreCase = true) -> "hi"
-            else -> "en"
-        }
-
-        // 1. On-Device Instant Fast Path
+        // 1. On-Device Instant Fast Path (< 5ms)
         val localFast = try {
             val candidate = SmartMathEngine.solveOrNull(cleaned, targetLang)
-            if (candidate != null && com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(candidate, cleaned)) {
+            if (candidate != null &&
+                !SmartMathEngine.isOfflineLimited(candidate) &&
+                com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(candidate, cleaned)
+            ) {
                 candidate
             } else null
         } catch (_: Exception) { null }
 
         if (localFast != null) {
             solution.value = localFast
+            lastSolvedCanonical = cleaned
+            lastSolvedLang = targetLang
             isLoading.value = false
             onResult?.invoke(localFast)
 
-            serviceScope.launch(Dispatchers.IO) {
-                try {
-                    app?.container?.mathRepository?.saveSolution(localFast, targetLang, "LOCAL_COMPLETED")
-                } catch (e: Exception) {
-                    Logger.w("Could not save local overlay solution: ${e.message}", TAG)
+            if (saveToHistory) {
+                serviceScope.launch(Dispatchers.IO) {
+                    try {
+                        app?.container?.mathRepository?.saveSolution(localFast, targetLang, "LOCAL_COMPLETED")
+                    } catch (e: Exception) {
+                        Logger.w("Could not save local overlay solution: ${e.message}", TAG)
+                    }
                 }
             }
             return
@@ -167,10 +212,11 @@ class OverlayStateCoordinator(
         activeSolveJob = serviceScope.launch(Dispatchers.IO) {
             try {
                 val container = app?.container
-                val finalSol = if (container != null) {
+                val finalSol = if (container != null && saveToHistory) {
                     container.mathRepository.solveAndSave(
                         equation = cleaned,
-                        language = targetLang
+                        language = targetLang,
+                        forceRefresh = forceRefresh
                     )
                 } else {
                     SmartMathEngine.solve(cleaned, targetLang)
@@ -178,6 +224,8 @@ class OverlayStateCoordinator(
 
                 withContext(Dispatchers.Main) {
                     solution.value = finalSol
+                    lastSolvedCanonical = cleaned
+                    lastSolvedLang = targetLang
                     isLoading.value = false
                     onResult?.invoke(finalSol)
                 }
@@ -189,6 +237,8 @@ class OverlayStateCoordinator(
                 withContext(Dispatchers.Main) {
                     isLoading.value = false
                     solution.value = fallback
+                    lastSolvedCanonical = cleaned
+                    lastSolvedLang = targetLang
                     onResult?.invoke(fallback)
                 }
             }

@@ -22,7 +22,7 @@ object EquationNormalizer {
 
     // Question prefix cleanup regexes (English & Hindi)
     private val QUESTION_PREFIXES = Regex(
-        """^(what\s+is\s+(the\s+)?(value|result)\s+of(\s+the\s+(expression|equation))?|evaluate(\s+the\s+expression)?|find(\s+the\s+value\s+of)?|solve(\s+for\s+[a-zA-Z]|\s+the\s+equation)?|calculate|simplify|determine|सत्यापन|कैप्चा|captcha|verification|मान\s*ज्ञात\s*कीजिए|हल\s*कीजिए|सरल\s*कीजिए|समीकरण|का\s*मान\s*क्या\s*है|उत्तर\s*बताएं)\s*[:=\-]?\s*""",
+        """^(what\s+is\s+(the\s+)?(value|result)\s+of(\s+the\s+(expression|equation))?|evaluate(\s+the\s+expression)?|find(\s+the\s+value\s+of)?|solve(\s+for\s+[a-zA-Z]|\s+the\s+equation)?|calculate|simplify|determine|example|ex\.?|उदाहरण|सत्यापन|कैप्चा|captcha|verification|मान\s*ज्ञात\s*कीजिए|हल\s*कीजिए|सरल\s*कीजिए|समीकरण|का\s*मान\s*क्या\s*है|उत्तर\s*बताएं)\s*[:=\-]?\s*""",
         RegexOption.IGNORE_CASE
     )
 
@@ -79,21 +79,32 @@ object EquationNormalizer {
             return true
         }
 
-        val mathKeywords = listOf(
-            "solve", "evaluate", "simplify", "calculate", "find the value", "derivative", "integral",
-            "d/dx", "lim", "matrix", "log", "ln", "sin", "cos", "tan", "cot", "sec", "csc",
-            "arcsin", "arccos", "arctan", "समीकरण", "हल करें", "मान ज्ञात", "सरल करें", "अवकलन", "समाकलन"
+        val mathFunctionRegex = Regex(
+            """(?i)\b(d/dx|lim|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|log\d*|ln|sqrt|det|inv|trace|rref)\s*\(|\b(derivative|integral|matrix|अवकलन|समाकलन)\b"""
         )
+        val mathCommandRegex = Regex(
+            """(?i)\b(solve|evaluate|simplify|calculate|find\s+the\s+value)\b|समीकरण|हल\s*करें|मान\s*ज्ञात|सरल\s*करें"""
+        )
+        // Only treat '-' or '/' as math operators when adjacent to digits or standalone variables/brackets, never inside hyphenated words like "Offline-First" or "PDFs/web"
+        val trueMathOperatorRegex = Regex(
+            """[+*×÷^=√π∫±≈≠≤≥]|(?<=[\d\)\]])\s*[-/]\s*(?=[\d\(\[a-zA-Z])|(?<![a-zA-Z])[xyzXYZ]\s*[-/]\s*(?=[\d\(\[xyzXYZ](?![a-zA-Z]))"""
+        )
+        val standaloneVarRegex = Regex("""(?<![a-zA-Z])[xyzXYZ](?![a-zA-Z])|\d[a-zA-Z](?![a-zA-Z])""")
 
-        val hasMathKeyword = mathKeywords.any { lower.contains(it) }
-        val hasOperators = trimmed.any { it in "+-*×÷/^=√π∫±≈≠≤≥" }
-        val hasVariables = trimmed.any { it in "xyzabcnkXYZABCNK" }
+        val hasMathFunction = mathFunctionRegex.containsMatchIn(trimmed)
+        val hasMathCommand = mathCommandRegex.containsMatchIn(trimmed)
+        val hasOperators = trueMathOperatorRegex.containsMatchIn(trimmed)
+        val hasStandaloneVar = standaloneVarRegex.containsMatchIn(trimmed)
 
-        if (hasMathKeyword && (hasDigits || hasVariables || hasOperators)) {
+        if (hasMathFunction && (hasDigits || hasStandaloneVar || hasOperators)) {
             return true
         }
 
-        if (EQUATION_STRUCTURE.matcher(trimmed).find() && (hasDigits || hasVariables || hasOperators)) {
+        if (hasMathCommand && (hasDigits || hasOperators)) {
+            return true
+        }
+
+        if (EQUATION_STRUCTURE.matcher(trimmed).find() && (hasDigits || hasStandaloneVar || hasOperators)) {
             return true
         }
 
@@ -101,15 +112,12 @@ object EquationNormalizer {
             return true
         }
 
-        if (MATH_OPERATORS.matcher(trimmed).find() && (hasDigits || hasVariables)) {
-            if (trimmed.count { it.isLetter() } > 0 && !trimmed.contains("=") && !hasDigits && !trimmed.contains("^")) {
-                return false
-            }
+        if (hasOperators && (hasDigits || hasStandaloneVar)) {
             return true
         }
 
-        // If it contains substantial digits and words (likely question/data)
-        if (hasDigits && trimmed.length in 8..500 && (trimmed.contains("=") || trimmed.contains("+") || trimmed.contains("-") || trimmed.contains("*") || trimmed.contains("/"))) {
+        // If it contains substantial digits and true arithmetic/equation operators
+        if (hasDigits && trimmed.length in 8..500 && hasOperators) {
             return true
         }
 
@@ -133,7 +141,8 @@ object EquationNormalizer {
         // 3. Normalize Multilingual / Indic Numerals (Bengali, Hindi/Devanagari, Tamil, Urdu/Arabic)
         text = normalizeIndicNumerals(text)
 
-        // 4. Normalize Unicode math symbols
+        // 4. Normalize Unicode math symbols (preserve square brackets for matrix notation like det([1,2;3,4]))
+        val isMatrixSyntax = Regex("""(?i)\b(det|inv|trace|transpose|rref)\s*\(|\[[^\]]*;[^\]]*\]""").containsMatchIn(text)
         text = text
             .replace("×", "*")
             .replace("÷", "/")
@@ -142,8 +151,7 @@ object EquationNormalizer {
             .replace("–", "-")
             .replace("•", "*")
             .replace("·", "*")
-            .replace("[", "(")
-            .replace("]", ")")
+            .let { if (isMatrixSyntax) it else it.replace("[", "(").replace("]", ")") }
             .replace("{", "(")
             .replace("}", ")")
             .replace("²", "^2")
@@ -223,7 +231,11 @@ object EquationNormalizer {
      */
     fun toCleanLatex(raw: String): String {
         val normalized = normalize(raw)
-        var latex = normalized
+        // Format simple numeric fractions like a/b -> \frac{a}{b} BEFORE replacing remaining '/' with \div
+        var latex = normalized.replace(Regex("""(\d+)\s*/\s*(\d+)""")) { m ->
+            "\\frac{${m.groupValues[1]}}{${m.groupValues[2]}}"
+        }
+        latex = latex
             .replace("*", " \\times ")
             .replace("/", " \\div ")
             .replace("sqrt", "\\sqrt")
@@ -233,11 +245,25 @@ object EquationNormalizer {
             .replace(">=", "\\ge ")
             .replace("!=", "\\ne ")
 
-        // Format simple fractions like a/b -> \frac{a}{b}
-        latex = latex.replace(Regex("""(\d+)\s*/\s*(\d+)""")) { m ->
-            "\\frac{${m.groupValues[1]}}{${m.groupValues[2]}}"
-        }
-
         return latex
+    }
+
+    /**
+     * Converts raw or normalized math expressions into clean, human-readable Unicode notation
+     * for direct display in Compose Text views (without raw LaTeX backslashes).
+     */
+    fun toReadableMath(raw: String): String {
+        val normalized = normalize(raw).ifBlank { raw.trim() }
+        return normalized
+            .replace("*", " × ")
+            .replace("sqrt(", "√(")
+            .replace("^2", "²")
+            .replace("^3", "³")
+            .replace("<=", " ≤ ")
+            .replace(">=", " ≥ ")
+            .replace("!=", " ≠ ")
+            .replace(Regex("""\bpi\b""", RegexOption.IGNORE_CASE), "π")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
     }
 }

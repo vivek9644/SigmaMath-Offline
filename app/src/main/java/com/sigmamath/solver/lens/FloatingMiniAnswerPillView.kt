@@ -49,6 +49,7 @@ class FloatingMiniAnswerPillView(
     private val density = resources.displayMetrics.density
     private var currentAnswer: String = ""
     private var currentEquation: String = ""
+    private var currentIsError: Boolean = false
     private var visualState: PillVisualState = PillVisualState.CALCULATING
 
     private lateinit var containerLayout: LinearLayout
@@ -60,6 +61,7 @@ class FloatingMiniAnswerPillView(
     private lateinit var answerView: TextView
     private lateinit var fillButton: TextView
     private lateinit var stepsButton: LinearLayout
+    private lateinit var stepsLabelView: TextView
     private lateinit var explainButton: TextView
     private lateinit var closeButton: TextView
 
@@ -76,6 +78,8 @@ class FloatingMiniAnswerPillView(
     private fun dpToPx(dp: Float): Int = (dp * density + 0.5f).toInt()
 
     fun getCurrentEquation(): String = currentEquation
+
+    fun isErrorState(): Boolean = currentIsError
 
     private fun setupView() {
         // Vertical 2-row bounded card container — never overflows screen edges
@@ -262,7 +266,7 @@ class FloatingMiniAnswerPillView(
                 cornerRadius = dpToPx(12f).toFloat()
             }
 
-            val stepsLabel = TextView(context).apply {
+            stepsLabelView = TextView(context).apply {
                 text = if (isHindi) "स्टेप्स" else "Steps"
                 textSize = 11.5f
                 setTextColor(Color.WHITE)
@@ -276,7 +280,7 @@ class FloatingMiniAnswerPillView(
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
             }
-            addView(stepsLabel)
+            addView(stepsLabelView)
             addView(arrowLabel)
 
             setOnClickListener {
@@ -345,7 +349,12 @@ class FloatingMiniAnswerPillView(
     /**
      * Updates the pill with the recognized problem and answer.
      */
-    fun setSolution(problem: String, answer: String?, isCalculating: Boolean = false) {
+    fun setSolution(
+        problem: String,
+        answer: String?,
+        isCalculating: Boolean = false,
+        isError: Boolean = false
+    ) {
         if (visualState == PillVisualState.DISMISSED) return
         if (visualState == PillVisualState.EXITING) {
             animate().cancel()
@@ -357,26 +366,46 @@ class FloatingMiniAnswerPillView(
         val cleanProblem = problem.replace(Regex("[\r\n]+"), " ").replace(Regex("\\s+"), " ").trim()
         val cleanAnswer = answer?.replace(Regex("[\r\n]+"), " ")?.replace(Regex("\\s+"), " ")?.trim()
         currentEquation = cleanProblem
-        currentAnswer = cleanAnswer.orEmpty()
+        currentIsError = !isCalculating && isError
+        currentAnswer = if (currentIsError) "" else cleanAnswer.orEmpty()
         visualState = if (isCalculating) PillVisualState.CALCULATING else PillVisualState.RESULT_SHOWN
 
         cancelFillResetTimer()
         resetFillButtonAppearance()
         resetAutoDismissTimer()
 
-        equationView.text = cleanProblem.ifBlank { if (isHindi) "गणित सवाल" else "Math Problem" }
+        equationView.text = EquationNormalizer.toReadableMath(cleanProblem).ifBlank {
+            if (isHindi) "गणित सवाल" else "Math Problem"
+        }
 
         if (isCalculating) {
             spinner.visibility = View.VISIBLE
             iconText.visibility = View.GONE
+            iconText.text = "⚡"
+            stepsLabelView.text = if (isHindi) "स्टेप्स" else "Steps"
             answerView.text = if (isHindi) "हल हो रहा है..." else "Solving..."
             answerView.setTextColor(Color.parseColor("#94A3B8"))
             fillButton.visibility = View.GONE
             val bg = containerLayout.background as? GradientDrawable
             bg?.setStroke(dpToPx(1.5f), Color.parseColor("#6366F1"))
+        } else if (isError) {
+            spinner.visibility = View.GONE
+            iconText.visibility = View.VISIBLE
+            iconText.text = "⚠"
+            stepsLabelView.text = if (isHindi) "संपादित करें" else "Edit"
+            answerView.text = cleanAnswer?.ifBlank { null }
+                ?: if (isHindi) "हल नहीं मिला • संपादित करें" else "Couldn't solve • Tap Edit"
+            answerView.setTextColor(Color.parseColor("#FBBF24"))
+            fillButton.visibility = View.GONE
+
+            val bg = containerLayout.background as? GradientDrawable
+            bg?.setStroke(dpToPx(1.8f), Color.parseColor("#F59E0B"))
+            triggerEntranceBounce()
         } else {
             spinner.visibility = View.GONE
             iconText.visibility = View.VISIBLE
+            iconText.text = "⚡"
+            stepsLabelView.text = if (isHindi) "स्टेप्स" else "Steps"
             val displayAnswer = if (!cleanAnswer.isNullOrBlank()) {
                 if (cleanAnswer.startsWith("=") || cleanAnswer.startsWith("Ans:")) cleanAnswer else "= $cleanAnswer"
             } else {

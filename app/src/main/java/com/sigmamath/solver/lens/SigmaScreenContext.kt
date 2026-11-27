@@ -181,12 +181,13 @@ object ContextAnalyzer {
     }
 
     private fun isMathContent(text: String): Boolean {
-        if (SmartMathEngine.canSolve(text)) return true
+        val normalized = EquationNormalizer.normalize(text)
+        if (normalized.isNotBlank() && SmartMathEngine.canSolve(normalized)) return true
+        if (EquationNormalizer.isLikelyMathExpression(text)) return true
 
-        // Regex heuristics
-        val mathChars = "+-*/=^√π%±≈≠≤≥∑∫()[]"
+        val mathChars = "+*×÷=^√π%±≈≠≤≥∑∫"
         val countMath = text.count { mathChars.contains(it) }
-        val hasDigits = text.any { it.isDigit() }
+        val hasDigits = text.any { it.isDigit() || it in '\u0966'..'\u096F' }
         val hasEquals = text.contains("=") || text.contains("<") || text.contains(">")
 
         if (hasDigits && (countMath >= 2 || (hasEquals && countMath >= 1))) {
@@ -194,8 +195,8 @@ object ContextAnalyzer {
         }
 
         val lower = text.lowercase()
-        val mathKeywords = listOf("solve", "evaluate", "equation", "find x", "find y", "integral", "derivative", "d/dx", "sin(", "cos(", "tan(", "log(", "sqrt(")
-        return mathKeywords.any { lower.contains(it) }
+        val strictFunctionKeywords = listOf("d/dx", "sin(", "cos(", "tan(", "log(", "ln(", "sqrt(", "det(", "inv(", "lim ")
+        return strictFunctionKeywords.any { lower.contains(it) }
     }
 
     fun getDefaultActions(): List<SigmaActionItem> {

@@ -124,9 +124,9 @@ object InputIntelligenceManager {
     // 3. SENSITIVE CLIPBOARD FILTER
     // ==========================================
     object SensitiveClipboardFilter {
-        // Must contain at least some mathematical symbol or algebraic structure
-        private val mathOperatorsRegex = Regex("""[+\-*/=^<>≤≥≠√π∫∑%×÷]""")
-        private val equationStructureRegex = Regex("""[a-zA-Z]\s*[=+\-*/^]\s*[\d\w]|[0-9]\s*[+\-*/^=]""")
+        // Unambiguous math symbols (excluding plain '-' and '/' which appear constantly in English prose like "Offline-First" or "PDFs/web")
+        private val strongMathOperatorsRegex = Regex("""[+*^=≤≥≠√π∫∑%×÷]""")
+        private val equationStructureRegex = Regex("""(?<![a-zA-Z])[a-zA-Z]\s*[=+\-*/^]\s*\d|\d\s*[+\-*/^=×÷]\s*\d|\d\s*[+\-*/^=×÷]\s*[a-zA-Z](?![a-zA-Z])""")
         private val latexKeywordRegex = Regex("""\\(frac|sqrt|sum|int|sin|cos|tan|log|lim|alpha|beta|theta)""")
 
         // Sensitive pattern blacklists (OTP, Card numbers, Passwords)
@@ -152,26 +152,29 @@ object InputIntelligenceManager {
         }
 
         fun isSafeMathExpression(text: String): Boolean {
-            if (text.length !in 2..300) return false
+            val trimmed = text.trim()
+            if (trimmed.length !in 2..300) return false
 
-            val lower = text.lowercase(Locale.ROOT)
+            val lower = trimmed.lowercase(Locale.ROOT)
             // 2. Reject sensitive keywords
             if (sensitiveKeywords.any { lower.contains(it) }) {
                 return false
             }
 
             // 3. Reject plain OTPs and credit card sequences
-            if (otpRegex.matches(text) || creditCardRegex.matches(text)) {
+            if (otpRegex.matches(trimmed) || creditCardRegex.matches(trimmed)) {
                 return false
             }
 
-            // 4. Must possess recognizable mathematical characteristics or quantitative problem structure
-            val hasMathSymbol = mathOperatorsRegex.containsMatchIn(text)
-            val hasEquationStructure = equationStructureRegex.containsMatchIn(text)
-            val hasLatex = latexKeywordRegex.containsMatchIn(text)
-            val isNormalizerMath = EquationNormalizer.isLikelyMathExpression(text)
+            // 4. Must possess genuine mathematical structure — never trigger on hyphenated UI prose ("Offline-First", "Auto-Fill")
+            if (EquationNormalizer.isLikelyMathExpression(trimmed)) return true
+            if (latexKeywordRegex.containsMatchIn(trimmed)) return true
 
-            return hasMathSymbol || hasEquationStructure || hasLatex || isNormalizerMath
+            val hasDigits = trimmed.any { it.isDigit() || it in '\u0966'..'\u096F' }
+            if (equationStructureRegex.containsMatchIn(trimmed)) return true
+            if (hasDigits && strongMathOperatorsRegex.containsMatchIn(trimmed)) return true
+
+            return false
         }
     }
 

@@ -169,7 +169,9 @@ object SmartMathEngine {
     fun isOfflineLimited(solution: MathSolution): Boolean {
         return solution.category == OFFLINE_UNSOLVABLE_CATEGORY ||
                 solution.finalAnswer.contains("ऑफ़लाइन में यह हल नहीं हो सकता") ||
-                solution.finalAnswer.contains("Cannot be solved offline")
+                solution.finalAnswer.contains("ऑफ़लाइन सिंबॉलिक प्रारूप") ||
+                solution.finalAnswer.contains("Cannot be solved offline") ||
+                solution.finalAnswer.contains("Unsupported Symbolic Format")
     }
 
     fun solveOrNull(rawEquation: String, language: String = "hi"): MathSolution? {

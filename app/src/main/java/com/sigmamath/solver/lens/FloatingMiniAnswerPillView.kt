@@ -1,8 +1,9 @@
 package com.sigmamath.solver.lens
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
@@ -10,25 +11,23 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 
 /**
- * Modern Compact Floating Mini-Answer Pill ("छोटी स्क्रीन में उत्तर")
- * As seen in screen capture / optical translation tools:
- * 1. Appears directly adjacent to the snapped floating bubble upon lens drop/capture.
- * 2. Displays the recognized problem snippet and the computed answer (e.g. "64") prominently.
- * 3. Includes 1-Tap "📋 भरें / AutoFill" to insert the answer directly into the active field (e.g. captcha/WhatsApp).
- * 4. Tapping anywhere on the pill (or "👁️ स्टेप्स") smoothly expands the full floating window with step-by-step breakdown.
- * 5. Includes dismiss button (✖) and auto-dim timer.
+ * Compact Responsive Floating Mini-Answer Card ("छोटी स्क्रीन में उत्तर"):
+ * - Uses a 2-row bounded card layout that ALWAYS fits cleanly within the phone's safe screen width
+ *   with zero right/left edge clipping (even on narrow 320dp–360dp devices).
+ * - Row 1: Badge + Problem preview + Bold Emerald Answer + Always-visible Close button (✖).
+ * - Row 2: Equal-width action pills — [📋 Fill] | [Steps ➔] | [💡 Explain].
+ * - Guaranteed cleanup on exit or cancellation so an invisible overlay window can never remain stuck.
  */
 @SuppressLint("ViewConstructor")
 class FloatingMiniAnswerPillView(
@@ -61,6 +60,7 @@ class FloatingMiniAnswerPillView(
     private lateinit var answerView: TextView
     private lateinit var fillButton: TextView
     private lateinit var stepsButton: LinearLayout
+    private lateinit var explainButton: TextView
     private lateinit var closeButton: TextView
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -78,29 +78,38 @@ class FloatingMiniAnswerPillView(
     fun getCurrentEquation(): String = currentEquation
 
     private fun setupView() {
-        // Main horizontal capsule container
+        // Vertical 2-row bounded card container — never overflows screen edges
         containerLayout = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpToPx(10f), dpToPx(8f), dpToPx(10f), dpToPx(8f))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(12f), dpToPx(10f), dpToPx(12f), dpToPx(10f))
 
-            // Dark glassmorphism background with glowing cyan/indigo border
             val shape = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 colors = intArrayOf(Color.parseColor("#FA0F172A"), Color.parseColor("#FA1E1B4B"))
                 orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                cornerRadius = dpToPx(24f).toFloat()
+                cornerRadius = dpToPx(20f).toFloat()
                 setStroke(dpToPx(1.5f), Color.parseColor("#6366F1"))
             }
             background = shape
             elevation = dpToPx(10f).toFloat()
         }
 
-        // 1. Left Icon Container (Badge)
+        // ==========================================
+        // ROW 1: Icon + Problem/Answer + Close (✖)
+        // ==========================================
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
         val iconSize = dpToPx(32f)
         iconContainer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
-                setMargins(0, 0, dpToPx(8f), 0)
+                setMargins(0, 0, dpToPx(10f), 0)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -112,7 +121,10 @@ class FloatingMiniAnswerPillView(
                 text = "⚡"
                 textSize = 14f
                 gravity = Gravity.CENTER
-                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
             }
             addView(iconText)
 
@@ -121,13 +133,15 @@ class FloatingMiniAnswerPillView(
                 visibility = View.GONE
                 val pad = dpToPx(5f)
                 setPadding(pad, pad, pad, pad)
-                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
             }
             addView(spinner)
         }
-        containerLayout.addView(iconContainer)
+        topRow.addView(iconContainer)
 
-        // 2. Middle Text Column (Problem preview + Bold Final Answer)
         textColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -139,38 +153,73 @@ class FloatingMiniAnswerPillView(
                 setMargins(0, 0, dpToPx(8f), 0)
             }
 
-            // Top preview label (e.g. "7 लोग 10 दिन में काम...")
             equationView = TextView(context).apply {
                 text = ""
-                textSize = 10f
+                textSize = 11f
                 setTextColor(Color.parseColor("#94A3B8"))
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             }
             addView(equationView)
 
-            // Main bold answer (e.g. "= 64" or solution preview)
             answerView = TextView(context).apply {
                 text = ""
-                textSize = 14f
+                textSize = 14.5f
                 setTextColor(Color.parseColor("#38BDF8"))
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = TextUtils.TruncateAt.END
             }
             addView(answerView)
         }
-        containerLayout.addView(textColumn)
+        topRow.addView(textColumn)
 
-        // 3. Quick Action Button 1: "📋 भरें / Fill" (AutoFill directly into active input)
+        closeButton = TextView(context).apply {
+            text = "✖"
+            textSize = 12f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            val sz = dpToPx(32f)
+            layoutParams = LinearLayout.LayoutParams(sz, sz)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#1E293B"))
+                setStroke(dpToPx(1f), Color.parseColor("#334155"))
+            }
+            setOnClickListener {
+                onDismiss()
+            }
+        }
+        topRow.addView(closeButton)
+        containerLayout.addView(topRow)
+
+        // ==========================================
+        // ROW 2: Action Buttons (Always fit 100% inside card)
+        // ==========================================
+        val actionsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, dpToPx(9f), 0, 0)
+            }
+        }
+
+        // Action 1: "📋 भरें / Fill"
         fillButton = TextView(context).apply {
             text = if (isHindi) "📋 भरें" else "📋 Fill"
-            textSize = 11f
+            textSize = 11.5f
             setTextColor(Color.parseColor("#E0E7FF"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            minHeight = dpToPx(36f)
             setPadding(dpToPx(8f), dpToPx(6f), dpToPx(8f), dpToPx(6f))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(0, 0, dpToPx(6f), 0)
             }
             background = GradientDrawable().apply {
@@ -196,14 +245,15 @@ class FloatingMiniAnswerPillView(
                 }
             }
         }
-        containerLayout.addView(fillButton)
+        actionsRow.addView(fillButton)
 
-        // 4. Quick Action Button 2: "👁️ स्टेप्स / Steps" (Expands into full floating window)
+        // Action 2: "स्टेप्स ➔ / Steps ➔"
         stepsButton = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
+            minimumHeight = dpToPx(36f)
             setPadding(dpToPx(8f), dpToPx(6f), dpToPx(8f), dpToPx(6f))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply {
                 setMargins(0, 0, dpToPx(6f), 0)
             }
             background = GradientDrawable().apply {
@@ -214,15 +264,17 @@ class FloatingMiniAnswerPillView(
 
             val stepsLabel = TextView(context).apply {
                 text = if (isHindi) "स्टेप्स" else "Steps"
-                textSize = 11f
+                textSize = 11.5f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
             }
             val arrowLabel = TextView(context).apply {
                 text = " ➔"
-                textSize = 10f
+                textSize = 10.5f
                 setTextColor(Color.parseColor("#FDE047"))
                 typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
             }
             addView(stepsLabel)
             addView(arrowLabel)
@@ -234,19 +286,20 @@ class FloatingMiniAnswerPillView(
                 }
             }
         }
-        containerLayout.addView(stepsButton)
+        actionsRow.addView(stepsButton)
 
-        // 4b. Action Button: "💡 समझें / Explain"
-        val explainButton = TextView(context).apply {
+        // Action 3: "💡 समझें / Explain"
+        explainButton = TextView(context).apply {
             text = if (isHindi) "💡 समझें" else "💡 Explain"
-            textSize = 10f
+            textSize = 11f
             setTextColor(Color.parseColor("#FDE047"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dpToPx(7f), dpToPx(6f), dpToPx(7f), dpToPx(6f))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(0, 0, dpToPx(5f), 0)
-            }
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            minHeight = dpToPx(36f)
+            setPadding(dpToPx(8f), dpToPx(6f), dpToPx(8f), dpToPx(6f))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#1C1917"))
                 cornerRadius = dpToPx(12f).toFloat()
@@ -259,26 +312,9 @@ class FloatingMiniAnswerPillView(
                 }
             }
         }
-        containerLayout.addView(explainButton)
+        actionsRow.addView(explainButton)
 
-        // 5. Close Button (✖)
-        closeButton = TextView(context).apply {
-            text = "✖"
-            textSize = 11f
-            setTextColor(Color.parseColor("#94A3B8"))
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            val sz = dpToPx(24f)
-            layoutParams = LinearLayout.LayoutParams(sz, sz)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1E293B"))
-            }
-            setOnClickListener {
-                onDismiss()
-            }
-        }
-        containerLayout.addView(closeButton)
+        containerLayout.addView(actionsRow)
 
         // Tapping the main text area also opens full steps
         textColumn.setOnClickListener {
@@ -295,7 +331,7 @@ class FloatingMiniAnswerPillView(
         addView(
             containerLayout,
             LayoutParams(
-                LayoutParams.WRAP_CONTENT,
+                LayoutParams.MATCH_PARENT,
                 LayoutParams.WRAP_CONTENT
             )
         )
@@ -347,10 +383,9 @@ class FloatingMiniAnswerPillView(
                 if (isHindi) "हल उपलब्ध" else "Solution Ready"
             }
             answerView.text = displayAnswer
-            answerView.setTextColor(Color.parseColor("#4ADE80")) // Glowing Emerald Green
+            answerView.setTextColor(Color.parseColor("#4ADE80"))
             fillButton.visibility = if (!cleanAnswer.isNullOrBlank()) View.VISIBLE else View.GONE
 
-            // Glow border animation to signal solution is ready!
             val bg = containerLayout.background as? GradientDrawable
             bg?.setStroke(dpToPx(1.8f), Color.parseColor("#10B981"))
             triggerEntranceBounce()
@@ -358,21 +393,21 @@ class FloatingMiniAnswerPillView(
     }
 
     private fun triggerPulseAnimation(target: View) {
-        val scaleX = ObjectAnimator.ofFloat(target, View.SCALE_X, 1f, 0.9f, 1f)
-        val scaleY = ObjectAnimator.ofFloat(target, View.SCALE_Y, 1f, 0.9f, 1f)
+        val scaleX = ObjectAnimator.ofFloat(target, View.SCALE_X, 1f, 0.92f, 1f)
+        val scaleY = ObjectAnimator.ofFloat(target, View.SCALE_Y, 1f, 0.92f, 1f)
         AnimatorSet().apply {
             playTogether(scaleX, scaleY)
-            duration = 180
+            duration = 160
             start()
         }
     }
 
     private fun triggerEntranceBounce() {
-        val scaleX = ObjectAnimator.ofFloat(this, View.SCALE_X, 0.95f, 1.04f, 1f)
-        val scaleY = ObjectAnimator.ofFloat(this, View.SCALE_Y, 0.95f, 1.04f, 1f)
+        val scaleX = ObjectAnimator.ofFloat(this, View.SCALE_X, 0.96f, 1.03f, 1f)
+        val scaleY = ObjectAnimator.ofFloat(this, View.SCALE_Y, 0.96f, 1.03f, 1f)
         AnimatorSet().apply {
             playTogether(scaleX, scaleY)
-            duration = 240
+            duration = 220
             start()
         }
     }
@@ -380,38 +415,69 @@ class FloatingMiniAnswerPillView(
     private fun animateEntrance() {
         animate().cancel()
         alpha = 0f
-        scaleX = 0.82f
-        scaleY = 0.82f
+        scaleX = 0.88f
+        scaleY = 0.88f
         animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(260)
-            .setInterpolator(OvershootInterpolator(1.2f))
+            .setDuration(220)
+            .setInterpolator(OvershootInterpolator(1.1f))
             .start()
     }
 
+    /**
+     * Immediately stops all animations and timers so the caller can remove this view
+     * synchronously without any risk of leaving an orphaned invisible window.
+     */
+    fun cancelImmediate() {
+        visualState = PillVisualState.DISMISSED
+        cancelAllTimers()
+        animate().setListener(null).cancel()
+    }
+
     fun animateExit(onComplete: () -> Unit) {
-        if (visualState == PillVisualState.EXITING || visualState == PillVisualState.DISMISSED) return
+        if (visualState == PillVisualState.DISMISSED) {
+            onComplete()
+            return
+        }
+        if (visualState == PillVisualState.EXITING) {
+            cancelImmediate()
+            onComplete()
+            return
+        }
         visualState = PillVisualState.EXITING
         cancelAllTimers()
-        animate().cancel()
+        animate().setListener(null).cancel()
+
+        var finished = false
+        fun finishOnce() {
+            if (finished) return
+            finished = true
+            visualState = PillVisualState.DISMISSED
+            onComplete()
+        }
+
         animate()
             .alpha(0f)
-            .scaleX(0.85f)
-            .scaleY(0.85f)
-            .setDuration(180)
-            .withEndAction {
-                visualState = PillVisualState.DISMISSED
-                onComplete()
-            }
+            .scaleX(0.90f)
+            .scaleY(0.90f)
+            .setDuration(150)
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    finishOnce()
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    finishOnce()
+                }
+            })
             .start()
     }
 
     private fun resetAutoDismissTimer() {
         cancelAutoDismissTimer()
         val runnable = Runnable {
-            // After 14 seconds without interaction, gently fade out
             animateExit {
                 onDismiss()
             }
@@ -439,6 +505,6 @@ class FloatingMiniAnswerPillView(
         super.onDetachedFromWindow()
         visualState = PillVisualState.DISMISSED
         cancelAllTimers()
-        animate().cancel()
+        animate().setListener(null).cancel()
     }
 }

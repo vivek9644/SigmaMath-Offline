@@ -120,4 +120,24 @@ class AuditUpgradesTest {
         assertEquals(f1.id, fWrap.id)
         assertTrue(fNegative.formula.isNotBlank())
     }
+
+    @Test
+    fun sensitiveAppManager_shieldsChatGptAndGovtTeacherAppsWithoutFalsePositives() {
+        val mgr = com.sigmamath.solver.lens.InputIntelligenceManager.SensitiveAppManager
+        assertTrue(mgr.isSensitivePackage("com.openai.chatgpt"))
+        assertTrue(mgr.isSensitivePackage("in.gov.mp.hamareshikshak"))
+        assertTrue(mgr.isSensitivePackage("com.eshikshakosh.bihar"))
+        assertTrue(mgr.isSensitivePackage("in.gov.diksha.app"))
+        assertTrue(mgr.isSensitivePackage("com.phonepe.app"))
+
+        // Regular learning apps must remain enabled for Smart Lens
+        assertTrue(!mgr.isSensitivePackage("com.google.android.youtube"))
+        assertTrue(!mgr.isSensitivePackage("com.whatsapp"))
+        assertTrue(!mgr.isSensitivePackage("com.android.chrome"))
+
+        // Keyboards & SystemUI are transient and must not drop an active shield
+        assertTrue(mgr.isTransientSystemPackage("com.android.systemui"))
+        assertTrue(mgr.isTransientSystemPackage("com.google.android.inputmethod.latin"))
+        assertTrue(!mgr.isTransientSystemPackage("com.google.android.youtube"))
+    }
 }

@@ -126,19 +126,35 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     private fun handleAccessibilityEvent(event: AccessibilityEvent) {
         try {
-            // Strictly inspect foreground package transitions solely to shield sensitive/banking apps.
-            // Never passively cache or read arbitrary app text/messages in the background.
+            if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
             val pkg = event.packageName?.toString()
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isNullOrBlank()) {
-                currentForegroundPackage = pkg
+            if (pkg.isNullOrBlank()) return
+
+            // Ignore keyboards, notification shade, volume HUD, and SigmaMath's own overlay window transitions
+            if (pkg == applicationContext.packageName ||
+                InputIntelligenceManager.SensitiveAppManager.isTransientSystemPackage(pkg)
+            ) {
+                return
             }
-            val effectivePkg = pkg ?: currentForegroundPackage
-            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(effectivePkg)) {
+
+            val previousPkg = currentForegroundPackage
+            currentForegroundPackage = pkg
+
+            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(pkg)) {
                 latestDetectedMath = null
                 FloatingSmartLensService.setOverlayHiddenBySensitiveApp(true)
                 return
-            } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !pkg.isNullOrBlank()) {
+            }
+
+            // Leaving a sensitive app -> safely restore bubble
+            if (FloatingSmartLensService.isHiddenBySensitiveApp) {
                 FloatingSmartLensService.setOverlayHiddenBySensitiveApp(false)
+            }
+
+            // Whenever the user switches to a different app, dismiss any open focusable Hub/Snip/Pill
+            // so SigmaMath overlays never steal focus or block newly opened apps.
+            if (previousPkg != null && previousPkg != pkg) {
+                FloatingSmartLensService.onForegroundAppChanged(pkg)
             }
         } catch (e: Exception) {
             Logger.e("Error processing accessibility event", e, TAG)
@@ -316,7 +332,9 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || depth > 30) return
             if (node.isPassword) return
-            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(node.packageName?.toString())) return
+            val nodePkg = node.packageName?.toString()
+            if (nodePkg == applicationContext.packageName) return
+            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(nodePkg)) return
             try {
                 val rawText = if (node.isVisibleToUser) {
                     (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
@@ -494,6 +512,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             // CRITICAL PRIVACY & PLAY STORE POLICY: Never inspect or extract password fields or sensitive apps (H7)
             if (node.isPassword) return
             val packageName = node.packageName?.toString()
+            if (packageName == applicationContext.packageName) return
             if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(packageName)) return
             try {
                 val nodeText = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()

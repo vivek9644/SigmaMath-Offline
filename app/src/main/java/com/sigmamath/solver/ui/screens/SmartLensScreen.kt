@@ -712,8 +712,20 @@ fun CompactStepPermissionSection(
                         text = if (isHindi) "सभी अनुमतियाँ प्राप्त हैं • स्मार्ट लेंस तैयार है ✓" else "All Permissions Granted • Smart Lens Ready ✓",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF10B981)
+                        color = Color(0xFF10B981),
+                        modifier = Modifier.weight(1f)
                     )
+                    TextButton(
+                        onClick = onOpenAccessibility,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("smartlens_quick_accessibility_settings")
+                    ) {
+                        Text(
+                            text = if (isHindi) "सेटिंग्स" else "Manage",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         } else {
@@ -880,13 +892,13 @@ private fun SmartLensHighlightsCard(isHindi: Boolean) {
                 ),
                 Triple(
                     Icons.Default.VerifiedUser,
-                    "बैंकिंग व UPI प्राइवेसी शील्ड",
-                    "GPay, PhonePe, Paytm और बैंकिंग ऐप्स खोलते ही स्मार्ट लेंस स्वतः छिप जाता है।"
+                    "प्राइवेसी व ऐप सुरक्षा शील्ड",
+                    "बैंकिंग, UPI, ChatGPT व सरकारी/शिक्षक ऐप्स खोलते ही ओवरले स्वतः पूरी तरह हट जाता है। यदि कोई सरकारी ऐप एक्सेसिबिलिटी बंद करने को कहे तो ऊपर 'सेटिंग्स' से 1-टैप में बंद करें।"
                 ),
                 Triple(
                     Icons.Default.TouchApp,
                     "आसान नियंत्रण",
-                    "बबल को खींचकर कहीं भी रखें, और बंद करने के लिए नीचे ✕ क्षेत्र पर छोड़ दें।"
+                    "बबल को खींचकर किसी सवाल पर रखें या टैप कर त्वरित मेनू खोलें।"
                 )
             )
         } else {
@@ -898,13 +910,13 @@ private fun SmartLensHighlightsCard(isHindi: Boolean) {
                 ),
                 Triple(
                     Icons.Default.VerifiedUser,
-                    "Banking & UPI Privacy Shield",
-                    "Smart Lens automatically hides whenever you open banking, UPI, or payment apps."
+                    "Privacy & App Compatibility Shield",
+                    "Smart Lens automatically detaches over banking, UPI, ChatGPT, and Govt/Teacher apps. If a strict app blocks Accessibility, tap 'Manage' above to pause it anytime."
                 ),
                 Triple(
                     Icons.Default.TouchApp,
                     "Effortless Controls",
-                    "Move the bubble anywhere on screen, or drag it down to ✕ anytime to dismiss."
+                    "Drag the bubble over any math problem or tap once to open the quick menu."
                 )
             )
         }

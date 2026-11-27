@@ -176,7 +176,7 @@ object InputIntelligenceManager {
     }
 
     // ==========================================
-    // 4. SENSITIVE APP MANAGER (Unified Banking, Password & DRM Shield)
+    // 4. SENSITIVE APP MANAGER (Banking, AI/Integrity, Govt/Teacher & DRM Shield)
     // ==========================================
     object SensitiveAppManager {
         private val sensitiveExactPackages = setOf(
@@ -191,7 +191,18 @@ object InputIntelligenceManager {
             "com.hdfcbank.netbanking",               // HDFC Bank MobileBanking
             "com.bankofbaroda.mconnect",             // BoB World
             "com.netflix.mediaclient",               // Netflix (DRM Protection)
-            "com.amazon.mShop.android.shopping"      // Amazon
+            "com.amazon.mShop.android.shopping",     // Amazon
+            "com.openai.chatgpt",                    // ChatGPT (Play Integrity / Anti-Overlay)
+            "com.digilocker.android",                // DigiLocker
+            "in.gov.uidai.mAadhaarPlus",             // mAadhaar
+            "in.gov.umang.negd.g2c",                 // UMANG
+            "com.nic.mparivahan",                    // mParivahan
+            "in.gov.diksha.app",                     // DIKSHA
+            "com.eshikshakosh.bihar",                // e-Shikshakosh
+            "in.gov.bihar.eshikshakosh",             // e-Shikshakosh Govt
+            "com.nic.hamareshikshak",                // Hamare Shikshak
+            "in.gov.mp.hamareshikshak",              // Hamare Shikshak MP
+            "in.gov.mp.mshikshamitra"                // mShikshaMitra
         )
 
         private val sensitivePackageTokens = listOf(
@@ -207,7 +218,37 @@ object InputIntelligenceManager {
             "phonepe",
             "bhim",
             "yono",
-            "netbanking"
+            "netbanking",
+            "chatgpt",
+            "openai",
+            "shikshak",
+            "shiksha",
+            "prerna",
+            "diksha",
+            "digilocker",
+            "aadhaar",
+            "uidai",
+            "umang",
+            "parivahan",
+            ".gov.",
+            ".nic.",
+            "gov.in",
+            "nic.in",
+            "proctor",
+            "attendance",
+            "incometax",
+            "epfo"
+        )
+
+        private val transientSystemTokens = listOf(
+            "systemui",
+            "inputmethod",
+            "keyboard",
+            "gboard",
+            "swiftkey",
+            "honeyboard",
+            "permissioncontroller",
+            "packageinstaller"
         )
 
         fun isSensitivePackage(packageName: String?): Boolean {
@@ -215,6 +256,17 @@ object InputIntelligenceManager {
             val lower = packageName.lowercase(Locale.ROOT)
             if (sensitiveExactPackages.contains(lower)) return true
             return sensitivePackageTokens.any { token -> lower.contains(token) }
+        }
+
+        /**
+         * Identifies transient system overlays (status bar, volume HUD, soft keyboard, permission dialogs)
+         * that should NOT clear an active sensitive-app overlay shield.
+         */
+        fun isTransientSystemPackage(packageName: String?): Boolean {
+            if (packageName.isNullOrBlank()) return true
+            val lower = packageName.lowercase(Locale.ROOT)
+            if (lower == "android" || lower == "com.android.systemui") return true
+            return transientSystemTokens.any { token -> lower.contains(token) }
         }
     }
 

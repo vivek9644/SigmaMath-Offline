@@ -44,6 +44,7 @@ object RevisionProgressTracker {
     private const val KEY_STREAK = "daily_streak"
     private const val KEY_LAST_DAY = "last_study_epoch_day"
     private const val KEY_MASTERED_CARDS = "total_mastered_cards"
+    private const val KEY_MASTERED_IDS = "mastered_formula_ids"
     private const val KEY_QUIZ_CORRECT = "total_quiz_correct"
     private const val KEY_QUIZ_ATTEMPTED = "total_quiz_attempted"
     private const val KEY_CATEGORIES_SET = "tracked_categories"
@@ -61,21 +62,34 @@ object RevisionProgressTracker {
         return loaded
     }
 
+    /**
+     * Records a flashcard as mastered using its unique [formulaId] so repeated "Got It" taps on the
+     * same formula do not inflate the mastered count or distort Quiz weak-chapter accuracy.
+     */
     fun recordFlashcardMastered(
         context: Context,
-        category: String,
+        formulaId: String,
         todayEpochDay: Long = LocalDate.now().toEpochDay()
     ) {
         val sp = prefs(context)
         val nextStreak = computeNextStreak(sp, todayEpochDay)
-        val mastered = sp.getInt(KEY_MASTERED_CARDS, 0) + 1
+        val updatedIds = mergeMasteredFormulaId(
+            existingIds = sp.getStringSet(KEY_MASTERED_IDS, emptySet()).orEmpty(),
+            formulaId = formulaId
+        )
         sp.edit()
             .putInt(KEY_STREAK, nextStreak)
             .putLong(KEY_LAST_DAY, todayEpochDay)
-            .putInt(KEY_MASTERED_CARDS, mastered)
+            .putStringSet(KEY_MASTERED_IDS, updatedIds)
+            .putInt(KEY_MASTERED_CARDS, updatedIds.size)
             .apply()
-        updateCategoryStat(sp, category, isCorrect = true)
         _summary.value = readFromPrefs(sp, todayEpochDay)
+    }
+
+    internal fun mergeMasteredFormulaId(existingIds: Set<String>, formulaId: String): Set<String> {
+        val normalized = formulaId.trim()
+        if (normalized.isEmpty()) return existingIds
+        return existingIds + normalized
     }
 
     fun recordQuizAnswer(
@@ -135,9 +149,12 @@ object RevisionProgressTracker {
             )
         }
 
+        val masteredIds = sp.getStringSet(KEY_MASTERED_IDS, null)
+        val uniqueMasteredCount = masteredIds?.size ?: sp.getInt(KEY_MASTERED_CARDS, 0)
+
         return RevisionProgressSummary(
             dailyStreak = activeStreak,
-            totalMasteredCards = sp.getInt(KEY_MASTERED_CARDS, 0),
+            totalMasteredCards = uniqueMasteredCount,
             totalQuizCorrect = sp.getInt(KEY_QUIZ_CORRECT, 0),
             totalQuizAttempted = sp.getInt(KEY_QUIZ_ATTEMPTED, 0),
             categoryStats = stats

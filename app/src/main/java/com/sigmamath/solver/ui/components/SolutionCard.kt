@@ -86,7 +86,12 @@ fun SolutionCard(
         else solution.copy(steps = activeSteps, approach = activeMethodName)
     }
 
-    // Stop any previous method's speech cleanly when user switches between Method 1 and Method 2
+    // Stop any active speech cleanly when user switches between Method 1/2 or enters Guided Practice (so hidden answers are not spoken aloud)
+    LaunchedEffect(selectedViewMode) {
+        if (selectedViewMode == 2 && (isSpeaking || isAudioPaused)) {
+            onStopAudio()
+        }
+    }
     LaunchedEffect(clampedMethodIndex) {
         if (isSpeaking || isAudioPaused) {
             onStopAudio()

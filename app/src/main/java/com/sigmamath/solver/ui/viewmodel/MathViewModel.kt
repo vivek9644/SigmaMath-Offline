@@ -448,6 +448,7 @@ open class MathViewModel(
             withContext(Dispatchers.IO) {
                 preferencesManager.updatePreferences(updatedPrefs)
             }
+            com.sigmamath.solver.widget.DailyFormulaWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 

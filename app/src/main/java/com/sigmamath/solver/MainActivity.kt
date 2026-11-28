@@ -660,10 +660,7 @@ fun SigmaMathApp(
                                     if (solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN) {
                                         solverLaunchTarget = SolverLaunchTarget.NONE
                                     }
-                                },
-                                onNavigateToHistory = { currentTab = ScreenTab.HISTORY },
-                                onNavigateToFormulas = { currentTab = ScreenTab.FORMULAS },
-                                onNavigateToSettings = { currentTab = ScreenTab.SETTINGS }
+                                }
                             )
                             ScreenTab.SMART_LENS -> SmartLensScreen(
                                 viewModel = viewModel,

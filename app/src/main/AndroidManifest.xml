@@ -96,6 +96,18 @@
                 android:resource="@xml/daily_formula_widget_info" />
         </receiver>
 
+        <!-- Android Quick Settings Tile (1-Tap Smart Lens Toggle from Status Bar) -->
+        <service
+            android:name=".lens.SmartLensTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_sigma_lens"
+            android:label="@string/qs_tile_smart_lens_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

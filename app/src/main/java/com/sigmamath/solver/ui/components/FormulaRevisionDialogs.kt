@@ -499,7 +499,7 @@ fun FormulaFlashcardDialog(
                             Button(
                                 onClick = {
                                     masteredIds = masteredIds + currentCard.id
-                                    RevisionProgressTracker.recordFlashcardMastered(context, currentCard.category)
+                                    RevisionProgressTracker.recordFlashcardMastered(context, currentCard.id)
                                     isFlipped = false
                                     queue = queue.drop(1)
                                 },

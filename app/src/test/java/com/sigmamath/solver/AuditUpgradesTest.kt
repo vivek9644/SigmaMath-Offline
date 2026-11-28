@@ -1,13 +1,18 @@
 package com.sigmamath.solver
 
+import com.sigmamath.solver.data.engine.SmartMathEngine
+import com.sigmamath.solver.data.engine.SymbolicMathHelper
 import com.sigmamath.solver.data.local.CategoryMastery
 import com.sigmamath.solver.data.local.RevisionProgressSummary
 import com.sigmamath.solver.data.repository.FormulaRepository
+import com.sigmamath.solver.lens.InputIntelligenceManager
 import com.sigmamath.solver.ui.components.UnitCategory
 import com.sigmamath.solver.ui.components.UnitConversionEngine
 import com.sigmamath.solver.widget.DailyFormulaWidgetProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,22 +127,78 @@ class AuditUpgradesTest {
     }
 
     @Test
-    fun sensitiveAppManager_shieldsChatGptAndGovtTeacherAppsWithoutFalsePositives() {
-        val mgr = com.sigmamath.solver.lens.InputIntelligenceManager.SensitiveAppManager
-        assertTrue(mgr.isSensitivePackage("com.openai.chatgpt"))
-        assertTrue(mgr.isSensitivePackage("in.gov.mp.hamareshikshak"))
-        assertTrue(mgr.isSensitivePackage("com.eshikshakosh.bihar"))
-        assertTrue(mgr.isSensitivePackage("in.gov.diksha.app"))
-        assertTrue(mgr.isSensitivePackage("com.phonepe.app"))
+    fun symbolicMathHelper_parsesScientificNotationWithoutBreakingEulerE() {
+        val planckProduct = SymbolicMathHelper.evaluateArithmeticStrict("6.626e-34 * 1e34")
+        assertNotNull(planckProduct)
+        assertEquals(6.626, planckProduct!!, 1e-6)
 
-        // Regular learning apps must remain enabled for Smart Lens
-        assertTrue(!mgr.isSensitivePackage("com.google.android.youtube"))
-        assertTrue(!mgr.isSensitivePackage("com.whatsapp"))
-        assertTrue(!mgr.isSensitivePackage("com.android.chrome"))
+        val avogadroRatio = SymbolicMathHelper.evaluateArithmeticStrict("6.022e23 / 1e23")
+        assertNotNull(avogadroRatio)
+        assertEquals(6.022, avogadroRatio!!, 1e-6)
 
-        // Keyboards & SystemUI are transient and must not drop an active shield
-        assertTrue(mgr.isTransientSystemPackage("com.android.systemui"))
-        assertTrue(mgr.isTransientSystemPackage("com.google.android.inputmethod.latin"))
-        assertTrue(!mgr.isTransientSystemPackage("com.google.android.youtube"))
+        val upperExp = SymbolicMathHelper.evaluateArithmeticStrict("1.5E+2 + 50")
+        assertNotNull(upperExp)
+        assertEquals(200.0, upperExp!!, 1e-6)
+
+        val eulerDouble = SymbolicMathHelper.evaluateArithmeticStrict("2e")
+        assertNotNull(eulerDouble)
+        assertEquals(2.0 * Math.E, eulerDouble!!, 1e-6)
+
+        val eulerSquared = SymbolicMathHelper.evaluateArithmeticStrict("e^2")
+        assertNotNull(eulerSquared)
+        assertEquals(Math.E * Math.E, eulerSquared!!, 1e-6)
+
+        val engineResult = SmartMathEngine.solveOrNull("6.626e-34 * 1e34", language = "en")
+        assertNotNull(engineResult)
+        assertTrue(engineResult!!.finalAnswer.contains("6.626"))
+
+        // Standalone exam constants and tiny unit conversions must not collapse to 0 or misparse Euler e
+        val planckStandalone = SmartMathEngine.solveOrNull("6.626e-34", language = "en")
+        assertNotNull(planckStandalone)
+        assertEquals("6.626e-34", planckStandalone!!.finalAnswer)
+
+        val avogadroStandalone = SmartMathEngine.solveOrNull("6.022e23", language = "en")
+        assertNotNull(avogadroStandalone)
+        assertEquals("6.022e23", avogadroStandalone!!.finalAnswer)
+
+        val microUnit = SmartMathEngine.solveOrNull("1.000000e-06", language = "en")
+        assertNotNull(microUnit)
+        assertEquals("1e-6", microUnit!!.finalAnswer)
+
+        // Division by tiny physical constants (e/m ratio) must work without hitting zero-divisor threshold
+        val chargeToMass = SymbolicMathHelper.evaluateArithmeticStrict("1.602e-19 / 9.109e-31")
+        assertNotNull(chargeToMass)
+        assertEquals(1.7587e11, chargeToMass!!, 1e8)
+    }
+
+    @Test
+    fun revisionProgressTracker_deduplicatesMasteredFlashcardIds() {
+        var mastered = emptySet<String>()
+        mastered = com.sigmamath.solver.data.local.RevisionProgressTracker.mergeMasteredFormulaId(mastered, "alg_1")
+        mastered = com.sigmamath.solver.data.local.RevisionProgressTracker.mergeMasteredFormulaId(mastered, "alg_1")
+        mastered = com.sigmamath.solver.data.local.RevisionProgressTracker.mergeMasteredFormulaId(mastered, "  alg_1 ")
+        mastered = com.sigmamath.solver.data.local.RevisionProgressTracker.mergeMasteredFormulaId(mastered, "calc_2")
+        mastered = com.sigmamath.solver.data.local.RevisionProgressTracker.mergeMasteredFormulaId(mastered, "   ")
+        assertEquals(setOf("alg_1", "calc_2"), mastered)
+    }
+
+    @Test
+    fun sensitiveAppManager_protectsChatGptShikshakSystemDialogsAndAllowsStudyApps() {
+        val shield = InputIntelligenceManager.SensitiveAppManager
+        assertTrue(shield.isSensitivePackage("com.openai.chatgpt"))
+        assertTrue(shield.isSensitivePackage("com.android.permissioncontroller"))
+        assertTrue(shield.isSensitivePackage("com.google.android.packageinstaller"))
+        assertTrue(shield.isSensitivePackage("com.mp.hamareshikshak"))
+        assertTrue(shield.isSensitivePackage("com.msf.kbank.mobile"))
+        assertTrue(shield.isSensitivePackage("com.digilocker.android"))
+        assertTrue(shield.isSensitivePackage("com.sbi.lotusintouch"))
+
+        assertTrue(shield.isTransientSystemPackage("com.android.systemui"))
+        assertTrue(shield.isTransientSystemPackage("com.google.android.inputmethod.latin"))
+        assertFalse(shield.isTransientSystemPackage("com.openai.chatgpt"))
+
+        assertFalse(shield.isSensitivePackage("com.google.android.youtube"))
+        assertFalse(shield.isSensitivePackage("com.android.chrome"))
+        assertFalse(shield.isSensitivePackage("com.sigmamath.solver"))
     }
 }

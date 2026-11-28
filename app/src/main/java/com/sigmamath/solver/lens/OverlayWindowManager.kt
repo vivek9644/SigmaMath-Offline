@@ -1,7 +1,6 @@
 package com.sigmamath.solver.lens
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
@@ -14,7 +13,8 @@ import com.sigmamath.solver.core.util.Logger
 
 /**
  * OverlayWindowManager: Manages Floating Overlay Windows, LayoutParams, Cutout Insets,
- * Screen Dimensions, Orientation Changes, and Android 10+ System Gesture Exclusion Rects.
+ * System Edge-Gesture Insets, Edge-Snap vs Free-Float preference, and reliable
+ * Android 10+ System Gesture Exclusion Rects attached after layout.
  */
 class OverlayWindowManager(private val context: Context) {
 
@@ -25,9 +25,10 @@ class OverlayWindowManager(private val context: Context) {
         private const val KEY_LAST_BUBBLE_Y = "last_bubble_y"
         private const val KEY_BUBBLE_OPACITY = "bubble_opacity"
         private const val KEY_BUBBLE_SIZE_DP = "bubble_size_dp"
-        // Android 12+ (API 31+) blocks touches on protected apps when an overlay window
-        // has alpha > 0.80f (Settings.Global.MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH).
-        const val SAFE_MAX_OVERLAY_ALPHA = 0.78f
+        private const val KEY_EDGE_SNAP_ENABLED = "bubble_edge_snap_enabled"
+
+        /** Android 12+ untrusted-touch filter blocks touches beneath overlays above 0.8f opacity. */
+        const val SAFE_MAX_OVERLAY_ALPHA = 0.8f
     }
 
     private val windowManager: WindowManager =
@@ -46,6 +47,11 @@ class OverlayWindowManager(private val context: Context) {
     var cutoutInsetRight: Int = 0
         private set
     var cutoutInsetBottom: Int = 0
+        private set
+
+    var systemGestureInsetLeft: Int = 0
+        private set
+    var systemGestureInsetRight: Int = 0
         private set
 
     var bubbleParams: WindowManager.LayoutParams? = null
@@ -91,21 +97,18 @@ class OverlayWindowManager(private val context: Context) {
 
     fun saveBubbleOpacity(alpha: Float) {
         try {
-            overlayPrefs.edit().putFloat(KEY_BUBBLE_OPACITY, sanitizeOverlayAlpha(alpha)).apply()
+            val maxAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SAFE_MAX_OVERLAY_ALPHA else 1.0f
+            overlayPrefs.edit().putFloat(KEY_BUBBLE_OPACITY, alpha.coerceIn(0.3f, maxAlpha)).apply()
         } catch (_: Exception) {}
     }
 
     fun getSavedBubbleOpacity(): Float {
+        val maxAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SAFE_MAX_OVERLAY_ALPHA else 1.0f
         return try {
-            sanitizeOverlayAlpha(overlayPrefs.getFloat(KEY_BUBBLE_OPACITY, SAFE_MAX_OVERLAY_ALPHA))
+            overlayPrefs.getFloat(KEY_BUBBLE_OPACITY, maxAlpha).coerceIn(0.3f, maxAlpha)
         } catch (_: Exception) {
-            SAFE_MAX_OVERLAY_ALPHA
+            maxAlpha
         }
-    }
-
-    fun sanitizeOverlayAlpha(alpha: Float): Float {
-        val maxAllowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SAFE_MAX_OVERLAY_ALPHA else 1.0f
-        return alpha.coerceIn(0.3f, maxAllowed)
     }
 
     fun saveBubbleSizeDp(sizeDp: Float) {
@@ -119,6 +122,20 @@ class OverlayWindowManager(private val context: Context) {
             overlayPrefs.getFloat(KEY_BUBBLE_SIZE_DP, 56f).coerceIn(40f, 80f)
         } catch (_: Exception) {
             56f
+        }
+    }
+
+    fun saveEdgeSnapEnabled(enabled: Boolean) {
+        try {
+            overlayPrefs.edit().putBoolean(KEY_EDGE_SNAP_ENABLED, enabled).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun isEdgeSnapEnabled(): Boolean {
+        return try {
+            overlayPrefs.getBoolean(KEY_EDGE_SNAP_ENABLED, true)
+        } catch (_: Exception) {
+            true
         }
     }
 
@@ -138,15 +155,21 @@ class OverlayWindowManager(private val context: Context) {
             screenHeight = bounds.height()
 
             val insets = metrics.windowInsets
-            val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) insets.displayCutout else null
+            val cutout = insets.displayCutout
             val systemBars = insets.getInsetsIgnoringVisibility(
                 android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()
+            )
+            val gestureInsets = insets.getInsetsIgnoringVisibility(
+                android.view.WindowInsets.Type.systemGestures()
             )
 
             cutoutInsetLeft = (cutout?.safeInsetLeft ?: 0).coerceAtLeast(systemBars.left)
             cutoutInsetTop = (cutout?.safeInsetTop ?: 0).coerceAtLeast(systemBars.top)
             cutoutInsetRight = (cutout?.safeInsetRight ?: 0).coerceAtLeast(systemBars.right)
             cutoutInsetBottom = (cutout?.safeInsetBottom ?: 0).coerceAtLeast(systemBars.bottom)
+
+            systemGestureInsetLeft = gestureInsets.left.coerceAtLeast(dpToPx(20f))
+            systemGestureInsetRight = gestureInsets.right.coerceAtLeast(dpToPx(20f))
             return
         }
 
@@ -159,6 +182,27 @@ class OverlayWindowManager(private val context: Context) {
         cutoutInsetTop = dpToPx(24f)
         cutoutInsetRight = dpToPx(8f)
         cutoutInsetBottom = dpToPx(24f)
+        val fallbackGesture = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) dpToPx(24f) else dpToPx(8f)
+        systemGestureInsetLeft = fallbackGesture
+        systemGestureInsetRight = fallbackGesture
+    }
+
+    /**
+     * Gesture-safe resting left X coordinate so the bubble sits comfortably clear of
+     * Android's edge Back-Swipe trigger strip without hiding off-screen.
+     */
+    fun safeRestingLeftX(): Int {
+        val gestureSafe = (systemGestureInsetLeft * 0.72f).toInt().coerceAtLeast(dpToPx(14f))
+        return maxOf(cutoutInsetLeft + dpToPx(12f), gestureSafe)
+    }
+
+    /**
+     * Gesture-safe resting right X coordinate.
+     */
+    fun safeRestingRightX(viewWidthPx: Int = dpToPx(56f)): Int {
+        val gestureSafe = (systemGestureInsetRight * 0.72f).toInt().coerceAtLeast(dpToPx(14f))
+        val rightMargin = maxOf(cutoutInsetRight + dpToPx(12f), gestureSafe)
+        return (screenWidth - rightMargin - viewWidthPx).coerceAtLeast(safeRestingLeftX())
     }
 
     fun createBubbleLayoutParams(sizePx: Int): WindowManager.LayoutParams {
@@ -170,7 +214,7 @@ class OverlayWindowManager(private val context: Context) {
         }
 
         val savedPos = getSavedBubblePosition()
-        val defaultX = dpToPx(8f)
+        val defaultX = safeRestingLeftX()
         val defaultY = screenHeight / 3
 
         val initialX = savedPos?.first ?: defaultX
@@ -181,49 +225,17 @@ class OverlayWindowManager(private val context: Context) {
             sizePx,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = initialX
             y = initialY
-            alpha = getSavedBubbleOpacity()
             clampInsideScreen(this, sizePx, sizePx)
         }.also { bubbleParams = it }
     }
 
-    /**
-     * Pure testable geometry calculation for the Mini-Answer Pill so it is always
-     * horizontally bounded inside the safe screen width (never clipped off-screen)
-     * and placed cleanly below or above the floating bubble without overlapping it.
-     */
-    fun computeSafePillFrame(
-        bubbleY: Int,
-        bubbleHeightPx: Int,
-        estimatedPillHeightPx: Int
-    ): Triple<Int, Int, Int> {
-        val horizontalMargin = dpToPx(10f)
-        val availableWidth = (screenWidth - cutoutInsetLeft - cutoutInsetRight - horizontalMargin * 2)
-            .coerceAtLeast(dpToPx(220f))
-        val pillWidth = availableWidth.coerceAtMost(dpToPx(380f))
-        val targetX = cutoutInsetLeft + horizontalMargin + ((availableWidth - pillWidth) / 2).coerceAtLeast(0)
-
-        val gap = dpToPx(10f)
-        val minY = (cutoutInsetTop + dpToPx(8f)).coerceAtLeast(0)
-        val maxY = (screenHeight - cutoutInsetBottom - estimatedPillHeightPx - dpToPx(12f)).coerceAtLeast(minY)
-
-        val belowY = bubbleY + bubbleHeightPx + gap
-        val aboveY = bubbleY - estimatedPillHeightPx - gap
-        val targetY = when {
-            belowY <= maxY -> belowY
-            aboveY >= minY -> aboveY
-            else -> belowY.coerceIn(minY, maxY)
-        }
-        return Triple(targetX, targetY, pillWidth)
-    }
-
     fun createPillLayoutParams(bubbleX: Int, bubbleY: Int, isLeftEdge: Boolean): WindowManager.LayoutParams {
-        updateScreenDimensions()
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -231,16 +243,23 @@ class OverlayWindowManager(private val context: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val bubbleH = bubbleParams?.height?.takeIf { it > 0 } ?: dpToPx(56f)
-        val estimatedPillHeight = dpToPx(112f)
-        val (targetX, targetY, pillWidth) = computeSafePillFrame(bubbleY, bubbleH, estimatedPillHeight)
+        val pillHeight = dpToPx(58f)
+        val pillWidth = dpToPx(330f).coerceAtMost((screenWidth * 0.90f).toInt())
+
+        val targetX = if (isLeftEdge) {
+            bubbleX + dpToPx(58f) + dpToPx(4f)
+        } else {
+            (bubbleX - pillWidth - dpToPx(4f)).coerceAtLeast(cutoutInsetLeft)
+        }
+        val targetY = (bubbleY + dpToPx(2f)).coerceIn(cutoutInsetTop, screenHeight - cutoutInsetBottom - pillHeight)
 
         return WindowManager.LayoutParams(
-            pillWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -250,14 +269,18 @@ class OverlayWindowManager(private val context: Context) {
     }
 
     fun updatePillPosition(pillView: View?, bubbleX: Int, bubbleY: Int, isLeftEdge: Boolean) {
-        updateScreenDimensions()
         val p = pillParams ?: return
         val v = pillView ?: return
-        val bubbleH = bubbleParams?.height?.takeIf { it > 0 } ?: dpToPx(56f)
-        val pillHeight = v.height.takeIf { it > 0 } ?: dpToPx(112f)
-        val (targetX, targetY, pillWidth) = computeSafePillFrame(bubbleY, bubbleH, pillHeight)
+        val pillWidth = v.width.takeIf { it > 0 } ?: dpToPx(270f).coerceAtMost((screenWidth * 0.80f).toInt())
+        val pillHeight = v.height.takeIf { it > 0 } ?: dpToPx(52f)
 
-        p.width = pillWidth
+        val targetX = if (isLeftEdge) {
+            bubbleX + dpToPx(58f) + dpToPx(4f)
+        } else {
+            (bubbleX - pillWidth - dpToPx(4f)).coerceAtLeast(cutoutInsetLeft)
+        }
+        val targetY = (bubbleY + dpToPx(2f)).coerceIn(cutoutInsetTop, screenHeight - cutoutInsetBottom - pillHeight)
+
         p.x = targetX
         p.y = targetY
         updateViewLayoutSafe(v, p)
@@ -271,16 +294,16 @@ class OverlayWindowManager(private val context: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val maxHudX = (screenWidth - cutoutInsetRight - dpToPx(240f)).coerceAtLeast(cutoutInsetLeft)
         val hudY = (bubbleY - dpToPx(55f)).coerceAtLeast(cutoutInsetTop)
-        val hudX = (bubbleX - dpToPx(50f)).coerceIn(cutoutInsetLeft, maxHudX)
+        val hudX = (bubbleX - dpToPx(50f)).coerceIn(cutoutInsetLeft, screenWidth - dpToPx(250f))
 
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -292,8 +315,7 @@ class OverlayWindowManager(private val context: Context) {
     fun updateHudPosition(hudView: View?, bubbleX: Int, bubbleY: Int) {
         val p = hudParams ?: return
         val v = hudView ?: return
-        val maxHudX = (screenWidth - cutoutInsetRight - dpToPx(240f)).coerceAtLeast(cutoutInsetLeft)
-        p.x = (bubbleX - dpToPx(40f)).coerceIn(cutoutInsetLeft, maxHudX)
+        p.x = (bubbleX - dpToPx(40f)).coerceIn(cutoutInsetLeft, screenWidth - dpToPx(240f))
         p.y = (bubbleY - dpToPx(55f)).coerceAtLeast(cutoutInsetTop)
         updateViewLayoutSafe(v, p)
     }
@@ -314,7 +336,7 @@ class OverlayWindowManager(private val context: Context) {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
-            dimAmount = 0.22f
+            dimAmount = 0.25f
             flags = flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
         }.also { hubParams = it }
     }
@@ -348,7 +370,7 @@ class OverlayWindowManager(private val context: Context) {
             }
             FloatingOverlayMode.FLOATING_SETTINGS -> {
                 val w = dpToPx(330f).coerceAtMost((screenWidth * 0.92f).toInt())
-                val h = dpToPx(390f)
+                val h = dpToPx(430f)
                 Pair(w, h)
             }
             FloatingOverlayMode.MORE_TOOLS -> {
@@ -371,13 +393,16 @@ class OverlayWindowManager(private val context: Context) {
 
     /**
      * Android 10+ (API 29+) System Gesture Exclusion:
-     * Prevents back navigation gestures from firing when the floating bubble is at screen edge.
+     * Prevents OS Edge-Back swipe from firing when dragging/tapping the floating bubble.
+     * Respects Android's 200dp vertical exclusion budget cleanly.
      */
     fun updateGestureExclusion(view: View?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && view != null) {
             if (view.isAttachedToWindow && view.width > 0 && view.height > 0) {
                 try {
-                    val exclusionZone = Rect(0, 0, view.width, view.height)
+                    val maxVerticalPx = dpToPx(190f)
+                    val rectH = view.height.coerceAtMost(maxVerticalPx)
+                    val exclusionZone = Rect(0, 0, view.width, rectH)
                     view.systemGestureExclusionRects = listOf(exclusionZone)
                 } catch (e: Exception) {
                     Logger.e("Failed to set gesture exclusion", e, TAG)
@@ -386,11 +411,23 @@ class OverlayWindowManager(private val context: Context) {
         }
     }
 
+    /**
+     * Attaches a layout listener so systemGestureExclusionRects is guaranteed to be
+     * applied AFTER the first measure/layout pass (when width/height > 0) and on every resize.
+     */
+    fun attachPersistentGestureExclusion(view: View) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            updateGestureExclusion(v)
+        }
+        view.post { updateGestureExclusion(view) }
+    }
+
     fun addViewSafe(view: View, params: WindowManager.LayoutParams): Boolean {
         return try {
             if (!view.isAttachedToWindow) {
                 windowManager.addView(view, params)
-                updateGestureExclusion(view)
+                view.post { updateGestureExclusion(view) }
                 true
             } else false
         } catch (e: Exception) {
@@ -426,9 +463,13 @@ class OverlayWindowManager(private val context: Context) {
         }
     }
 
-    fun clampInsideScreen(params: WindowManager.LayoutParams, viewWidthPx: Int = dpToPx(56f), viewHeightPx: Int = dpToPx(56f)) {
-        val minX = cutoutInsetLeft
-        val maxX = (screenWidth - cutoutInsetRight - viewWidthPx).coerceAtLeast(minX)
+    fun clampInsideScreen(
+        params: WindowManager.LayoutParams,
+        viewWidthPx: Int = dpToPx(56f),
+        viewHeightPx: Int = dpToPx(56f)
+    ) {
+        val minX = safeRestingLeftX()
+        val maxX = safeRestingRightX(viewWidthPx).coerceAtLeast(minX)
         val minY = (cutoutInsetTop + dpToPx(8f)).coerceAtLeast(0)
         val maxY = (screenHeight - cutoutInsetBottom - viewHeightPx - dpToPx(16f)).coerceAtLeast(minY)
 

@@ -106,6 +106,21 @@ object SymbolicMathHelper {
                         if (dotCount > 1) return null
                         i++
                     }
+                    // Parse optional scientific notation exponent (e.g. 6.626e-34, 6.022e23, 1.5E+8)
+                    // Only consumes 'e'/'E' when directly followed by an exponent integer (not variables/Euler e)
+                    if (i < s.length && (s[i] == 'e' || s[i] == 'E')) {
+                        var expIdx = i + 1
+                        if (expIdx < s.length && (s[expIdx] == '+' || s[expIdx] == '-')) {
+                            expIdx++
+                        }
+                        val expDigitsStart = expIdx
+                        while (expIdx < s.length && s[expIdx].isDigit()) {
+                            expIdx++
+                        }
+                        if (expIdx > expDigitsStart) {
+                            i = expIdx
+                        }
+                    }
                     val num = s.substring(start, i).toDoubleOrNull() ?: return null
                     raw.add(Token.Number(num))
                 }
@@ -328,7 +343,7 @@ object SymbolicMathHelper {
             is Expr.Mul -> evalExpr(expr.left, vars, trigInDegrees) * evalExpr(expr.right, vars, trigInDegrees)
             is Expr.Div -> {
                 val den = evalExpr(expr.right, vars, trigInDegrees)
-                if (abs(den) < 1e-12 || den.isNaN()) Double.NaN else evalExpr(expr.left, vars, trigInDegrees) / den
+                if (den == 0.0 || den.isNaN()) Double.NaN else evalExpr(expr.left, vars, trigInDegrees) / den
             }
             is Expr.Pow -> {
                 val b = evalExpr(expr.base, vars, trigInDegrees)
@@ -340,8 +355,8 @@ object SymbolicMathHelper {
                 if (a.isNaN()) return Double.NaN
                 val rad = if (trigInDegrees) Math.toRadians(a) else a
                 when (expr.func) {
-                    "sin" -> sin(rad)
-                    "cos" -> cos(rad)
+                    "sin" -> sin(rad).let { if (abs(it) < 1e-12) 0.0 else it }
+                    "cos" -> cos(rad).let { if (abs(it) < 1e-12) 0.0 else it }
                     "tan" -> {
                         val c = cos(rad)
                         if (abs(c) < 1e-10) Double.NaN else tan(rad)

@@ -16,4 +16,10 @@
     <!-- Home-Screen Widget -->
     <string name="widget_daily_formula_label">Daily Math Formula &amp; Scan</string>
     <string name="widget_daily_formula_desc">Daily math formula revision card with 1-tap Camera Quick Scan.</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="qs_tile_smart_lens_label">SigmaMath Lens</string>
+    <string name="qs_tile_smart_lens_on">Active</string>
+    <string name="qs_tile_smart_lens_off">Tap to start</string>
+    <string name="qs_tile_smart_lens_paused">Paused</string>
 </resources>

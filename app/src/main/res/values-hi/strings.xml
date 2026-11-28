@@ -12,4 +12,10 @@
     <!-- Home-Screen Widget -->
     <string name="widget_daily_formula_label">आज का गणित सूत्र व स्कैन</string>
     <string name="widget_daily_formula_desc">होम स्क्रीन पर रोज़ाना एक नया गणित सूत्र और 1-टैप कैमरा स्कैन शॉर्टकट।</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="qs_tile_smart_lens_label">सिग्मा लेंस</string>
+    <string name="qs_tile_smart_lens_on">सक्रिय</string>
+    <string name="qs_tile_smart_lens_off">चालू करें</string>
+    <string name="qs_tile_smart_lens_paused">रुका हुआ</string>
 </resources>

@@ -124,10 +124,13 @@ object InputIntelligenceManager {
     // 3. SENSITIVE CLIPBOARD FILTER
     // ==========================================
     object SensitiveClipboardFilter {
-        // Unambiguous math symbols (excluding plain '-' and '/' which appear constantly in English prose like "Offline-First" or "PDFs/web")
-        private val strongMathOperatorsRegex = Regex("""[+*^=≤≥≠√π∫∑%×÷]""")
-        private val equationStructureRegex = Regex("""(?<![a-zA-Z])[a-zA-Z]\s*[=+\-*/^]\s*\d|\d\s*[+\-*/^=×÷]\s*\d|\d\s*[+\-*/^=×÷]\s*[a-zA-Z](?![a-zA-Z])""")
+        // Strong mathematical symbols that unambiguously signal math even without digits
+        private val strongMathSymbolsRegex = Regex("""[=^<>≤≥≠√π∫∑×÷]""")
+        // Arithmetic operators adjacent to numbers or single-letter math operands (ignores prose hyphens like "Offline-First" or "PDFs/web")
+        private val arithmeticMathRegex = Regex("""(?:\d|\b[a-zA-Z]\b|\))\s*[+\-*/%]\s*(?:\d|\b[a-zA-Z]\b|\()""")
+        private val equationStructureRegex = Regex("""(?:\b[a-zA-Z]\b)\s*[=+\-*/^]\s*(?:\d|\b[a-zA-Z]\b)|\d\s*[+\-*/^=]""")
         private val latexKeywordRegex = Regex("""\\(frac|sqrt|sum|int|sin|cos|tan|log|lim|alpha|beta|theta)""")
+        private val proseCompoundRegex = Regex("""\b[a-zA-Z]{2,}(?:[-/][a-zA-Z]{2,})+\b""")
 
         // Sensitive pattern blacklists (OTP, Card numbers, Passwords)
         private val otpRegex = Regex("""^\b\d{4,8}\b$""")
@@ -152,60 +155,80 @@ object InputIntelligenceManager {
         }
 
         fun isSafeMathExpression(text: String): Boolean {
-            val trimmed = text.trim()
-            if (trimmed.length !in 2..300) return false
+            if (text.length !in 2..300) return false
 
-            val lower = trimmed.lowercase(Locale.ROOT)
+            val lower = text.lowercase(Locale.ROOT)
             // 2. Reject sensitive keywords
             if (sensitiveKeywords.any { lower.contains(it) }) {
                 return false
             }
 
             // 3. Reject plain OTPs and credit card sequences
-            if (otpRegex.matches(trimmed) || creditCardRegex.matches(trimmed)) {
+            if (otpRegex.matches(text) || creditCardRegex.matches(text)) {
                 return false
             }
 
-            // 4. Must possess genuine mathematical structure — never trigger on hyphenated UI prose ("Offline-First", "Auto-Fill")
-            if (EquationNormalizer.isLikelyMathExpression(trimmed)) return true
-            if (latexKeywordRegex.containsMatchIn(trimmed)) return true
+            // Strip English compound hyphen/slash prose tokens (e.g. "Offline-First", "Step-by-Step", "PDFs/web")
+            val withoutProseCompounds = proseCompoundRegex.replace(text, " ")
 
-            val hasDigits = trimmed.any { it.isDigit() || it in '\u0966'..'\u096F' }
-            if (equationStructureRegex.containsMatchIn(trimmed)) return true
-            if (hasDigits && strongMathOperatorsRegex.containsMatchIn(trimmed)) return true
+            // 4. Must possess recognizable mathematical characteristics or quantitative problem structure
+            val hasStrongMathSymbol = strongMathSymbolsRegex.containsMatchIn(withoutProseCompounds)
+            val hasArithmeticOp = arithmeticMathRegex.containsMatchIn(withoutProseCompounds)
+            val hasEquationStructure = equationStructureRegex.containsMatchIn(withoutProseCompounds)
+            val hasLatex = latexKeywordRegex.containsMatchIn(withoutProseCompounds)
+            val isNormalizerMath = EquationNormalizer.isLikelyMathExpression(text)
 
-            return false
+            return hasStrongMathSymbol || hasArithmeticOp || hasEquationStructure || hasLatex || isNormalizerMath
         }
     }
 
     // ==========================================
-    // 4. SENSITIVE APP MANAGER (Banking, AI/Integrity, Govt/Teacher & DRM Shield)
+    // 4. SENSITIVE APP MANAGER (Unified Banking, Password & DRM Shield)
     // ==========================================
     object SensitiveAppManager {
         private val sensitiveExactPackages = setOf(
+            // UPI & Payments
             "com.google.android.apps.nbu.paisa.user", // Google Pay (Tez)
             "com.phonepe.app",                       // PhonePe
             "net.one97.paytm",                       // Paytm
             "in.org.npci.upiapp",                    // BHIM UPI
-            "cris.org.in.prs.ima",                   // IRCTC
+            "com.dreamplug.androidapp",              // CRED
+            // Major Indian Banks & Financial Brokers
             "com.sbi.lotusintouch",                  // YONO SBI
+            "com.sbi.SBIFreedomPlus",                // YONO Lite SBI
             "com.axis.mobile",                       // Axis Mobile
             "com.icicibank.mobile",                  // iMobile Pay
-            "com.hdfcbank.netbanking",               // HDFC Bank MobileBanking
+            "com.snapwork.hdfc",                     // HDFC Bank MobileBanking
+            "com.hdfcbank.netbanking",               // HDFC NetBanking
             "com.bankofbaroda.mconnect",             // BoB World
+            "com.msf.kbank.mobile",                  // Kotak Mobile Banking
+            "com.Version1",                          // PNB One
+            "com.canarabank.mobility",               // Canara ai1
+            "com.infrasofttech.indianbank",          // IndOASIS
+            "com.unionbank.ecommerce.mobile.android",// Vyom Union Bank
+            "com.nextbillion.groww",                 // Groww
+            "com.zerodha.kite3",                     // Zerodha Kite
+            "com.msf.angelmobile",                   // Angel One
+            "in.upstox.app",                         // Upstox
+            // Govt, Education Portals, Identity & DRM / Integrity-Protected Apps
+            "cris.org.in.prs.ima",                   // IRCTC
+            "com.digilocker.android",                // DigiLocker
+            "in.gov.umang.negd.g2c",                 // UMANG
+            "in.gov.uidai.mAadhaarPlus",             // mAadhaar
+            "com.nic.mparivahan",                    // mParivahan
+            "com.openai.chatgpt",                    // ChatGPT (Play Integrity / Anti-Overlay)
             "com.netflix.mediaclient",               // Netflix (DRM Protection)
             "com.amazon.mShop.android.shopping",     // Amazon
-            "com.openai.chatgpt",                    // ChatGPT (Play Integrity / Anti-Overlay)
-            "com.digilocker.android",                // DigiLocker
-            "in.gov.uidai.mAadhaarPlus",             // mAadhaar
-            "in.gov.umang.negd.g2c",                 // UMANG
-            "com.nic.mparivahan",                    // mParivahan
-            "in.gov.diksha.app",                     // DIKSHA
-            "com.eshikshakosh.bihar",                // e-Shikshakosh
-            "in.gov.bihar.eshikshakosh",             // e-Shikshakosh Govt
-            "com.nic.hamareshikshak",                // Hamare Shikshak
-            "in.gov.mp.hamareshikshak",              // Hamare Shikshak MP
-            "in.gov.mp.mshikshamitra"                // mShikshaMitra
+            // Android System Permission, Installer & Security Dialogs (prevents Tapjacking button block)
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.miui.packageinstaller",
+            "com.samsung.android.packageinstaller",
+            "com.oplus.appdetail",
+            "com.android.vpndialogs",
+            "com.android.certinstaller"
         )
 
         private val sensitivePackageTokens = listOf(
@@ -222,54 +245,55 @@ object InputIntelligenceManager {
             "bhim",
             "yono",
             "netbanking",
-            "chatgpt",
-            "openai",
-            "shikshak",
-            "shiksha",
-            "prerna",
-            "diksha",
+            "kotak",
+            "icici",
+            "hdfc",
+            "canarabank",
+            "unionbank",
+            "indusind",
+            "idfc",
             "digilocker",
-            "aadhaar",
-            "uidai",
-            "umang",
-            "parivahan",
-            ".gov.",
-            ".nic.",
-            "gov.in",
-            "nic.in",
-            "proctor",
-            "attendance",
-            "incometax",
-            "epfo"
+            "shikshak",
+            "hamare",
+            "mpeducation",
+            "pariksha",
+            "in.gov.",
+            ".gov.in",
+            ".nic.in",
+            "permissioncontroller",
+            "packageinstaller"
+        )
+
+        private val transientSystemExactPackages = setOf(
+            "com.android.systemui",
+            "android",
+            "com.google.android.inputmethod.latin",
+            "com.samsung.android.honeyboard",
+            "com.touchtype.swiftkey",
+            "com.android.inputmethod.latin"
         )
 
         private val transientSystemTokens = listOf(
-            "systemui",
             "inputmethod",
             "keyboard",
             "gboard",
             "swiftkey",
             "honeyboard",
-            "permissioncontroller",
-            "packageinstaller"
+            "systemui"
         )
+
+        fun isTransientSystemPackage(packageName: String?): Boolean {
+            if (packageName.isNullOrBlank()) return true
+            val lower = packageName.lowercase(Locale.ROOT)
+            if (transientSystemExactPackages.contains(lower)) return true
+            return transientSystemTokens.any { token -> lower.contains(token) }
+        }
 
         fun isSensitivePackage(packageName: String?): Boolean {
             if (packageName.isNullOrBlank()) return false
             val lower = packageName.lowercase(Locale.ROOT)
             if (sensitiveExactPackages.contains(lower)) return true
             return sensitivePackageTokens.any { token -> lower.contains(token) }
-        }
-
-        /**
-         * Identifies transient system overlays (status bar, volume HUD, soft keyboard, permission dialogs)
-         * that should NOT clear an active sensitive-app overlay shield.
-         */
-        fun isTransientSystemPackage(packageName: String?): Boolean {
-            if (packageName.isNullOrBlank()) return true
-            val lower = packageName.lowercase(Locale.ROOT)
-            if (lower == "android" || lower == "com.android.systemui") return true
-            return transientSystemTokens.any { token -> lower.contains(token) }
         }
     }
 

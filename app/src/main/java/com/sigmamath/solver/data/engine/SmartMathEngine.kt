@@ -223,6 +223,7 @@ object SmartMathEngine {
     // ==========================================
     private fun detectSingleVariable(eq: String): String {
         val cleaned = SymbolicMathHelper.normalizeInput(eq)
+            .replace(Regex("""\d+(?:\.\d+)?[eE][+-]?\d+"""), "")
             .replace(Regex("""(?i)\b(sin|cos|tan|csc|sec|cot|asin|acos|atan|sinh|cosh|tanh|log10|log2|log|ln|exp|sqrt|cbrt|abs|pi|phi|deg|rad)\b"""), "")
         for (greek in listOf("theta", "alpha", "beta", "gamma", "lambda")) {
             if (cleaned.contains(greek, ignoreCase = true)) return greek
@@ -426,7 +427,8 @@ object SmartMathEngine {
 
         val verification = if (d >= 0 && rootsList.isNotEmpty()) {
             val r1 = rootsList[0]
-            val lhsCalc = a * r1 * r1 + b * r1 + c
+            val rawLhs = a * r1 * r1 + b * r1 + c
+            val lhsCalc = if (abs(rawLhs) < 1e-9) 0.0 else rawLhs
             if (isHi) "जाँच: x = ${formatNumber(r1)} रखने पर, LHS = $a(${formatNumber(r1)})² + ($b)(${formatNumber(r1)}) + $c = ${formatNumber(lhsCalc)} ≈ 0 (RHS = 0) ✓ सिद्ध हुआ।"
             else "Verification: Substituting x = ${formatNumber(r1)} into LHS = $a(${formatNumber(r1)})² + ($b)(${formatNumber(r1)}) + $c = ${formatNumber(lhsCalc)} ≈ 0 = RHS ✓ Verified."
         } else {
@@ -1245,15 +1247,28 @@ object SmartMathEngine {
     fun formatNumber(d: Double): String {
         if (d.isNaN()) return "NaN"
         if (d.isInfinite()) return if (d > 0) "∞" else "-∞"
-        val clean = if (abs(d) < 1e-12) 0.0 else d
-        return if (abs(clean - clean.toLong().toDouble()) < 1e-11 && abs(clean) < 1e15) {
-            clean.toLong().toString()
+        if (d == 0.0) return "0"
+        val absD = abs(d)
+        val digits = decimalPrecision.coerceIn(1, 8)
+        if (absD < 1e-4 || absD >= 1e12) {
+            val rawSci = String.format(java.util.Locale.US, "%.${digits}e", d)
+            val parts = rawSci.split("e")
+            if (parts.size == 2) {
+                val mantissa = parts[0].trimEnd('0').trimEnd('.').ifEmpty { "0" }
+                val expInt = parts[1].toIntOrNull()
+                val expStr = expInt?.toString() ?: parts[1]
+                return "${mantissa}e${expStr}"
+            }
+            return rawSci
+        }
+        return if (abs(d - d.toLong().toDouble()) < 1e-11 && absD < 1e15) {
+            d.toLong().toString()
         } else {
-            val digits = decimalPrecision.coerceIn(1, 8)
-            String.format(java.util.Locale.US, "%.${digits}f", clean)
+            val formatted = String.format(java.util.Locale.US, "%.${digits}f", d)
                 .trimEnd('0')
                 .trimEnd('.')
                 .ifEmpty { "0" }
+            if (formatted == "-0") "0" else formatted
         }
     }
 

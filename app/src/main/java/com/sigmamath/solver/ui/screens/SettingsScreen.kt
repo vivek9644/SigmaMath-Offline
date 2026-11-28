@@ -88,6 +88,7 @@ fun SettingsScreen(
     val overlayWindowManager = remember(context) { OverlayWindowManager(context) }
     var bubbleOpacity by remember { mutableFloatStateOf(overlayWindowManager.getSavedBubbleOpacity()) }
     var bubbleSizeDp by remember { mutableFloatStateOf(overlayWindowManager.getSavedBubbleSizeDp()) }
+    var edgeSnapEnabled by remember { mutableStateOf(overlayWindowManager.isEdgeSnapEnabled()) }
     var isBatteryUnrestricted by remember {
         mutableStateOf(InputIntelligenceManager.OEMAutoStartHelper.isBatteryOptimizationIgnored(context))
     }
@@ -97,6 +98,7 @@ fun SettingsScreen(
         isBatteryUnrestricted = InputIntelligenceManager.OEMAutoStartHelper.isBatteryOptimizationIgnored(context)
         bubbleOpacity = overlayWindowManager.getSavedBubbleOpacity()
         bubbleSizeDp = overlayWindowManager.getSavedBubbleSizeDp()
+        edgeSnapEnabled = overlayWindowManager.isEdgeSnapEnabled()
     }
 
     val normalizedQuery = searchQuery.trim().lowercase()
@@ -115,7 +117,7 @@ fun SettingsScreen(
         "language hindi english solution explanation translation भाषा हिंदी इंग्लिश समाधान"
     )
     val showSmartLens = matchesSearch(
-        "smart lens floating bubble opacity size position reset walkthrough guide battery optimization unrestricted autostart स्मार्ट लेंस बबल गाइड बैटरी ऑटोस्टार्ट"
+        "smart lens floating bubble opacity size position reset snap float gesture back tile edge walkthrough guide battery optimization unrestricted autostart स्मार्ट लेंस बबल गाइड बैटरी ऑटोस्टार्ट किनारा बैक स्वाइप जेस्चर फ्री फ्लोट"
     )
     val showBackupPrivacy = matchesSearch(
         "history auto delete days backup json csv export restore privacy policy terms legal dpdp routing इतिहास ऑटो डिलीट दिन बैकअप प्राइवेसी शर्तें"
@@ -605,19 +607,25 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                val maxSafeOpacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    OverlayWindowManager.SAFE_MAX_OVERLAY_ALPHA
+                                } else {
+                                    1.0f
+                                }
                                 Text(
                                     text = if (isHindi) "बबल पारदर्शिता: ${(bubbleOpacity * 100).roundToInt()}%" else "Bubble Opacity: ${(bubbleOpacity * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Slider(
-                                    value = bubbleOpacity,
+                                    value = bubbleOpacity.coerceIn(0.45f, maxSafeOpacity),
                                     onValueChange = { newVal ->
-                                        bubbleOpacity = newVal
-                                        overlayWindowManager.saveBubbleOpacity(newVal)
+                                        val clamped = newVal.coerceIn(0.45f, maxSafeOpacity)
+                                        bubbleOpacity = clamped
+                                        overlayWindowManager.saveBubbleOpacity(clamped)
                                         FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
                                     },
-                                    valueRange = 0.45f..1.0f,
+                                    valueRange = 0.45f..maxSafeOpacity,
                                     modifier = Modifier.testTag("settings_bubble_opacity_slider")
                                 )
                             }
@@ -663,6 +671,63 @@ fun SettingsScreen(
                                         FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
                                     },
                                     modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp)
+                                ) {
+                                    Text(
+                                        text = if (isHindi) "बबल ऑटो-स्नैप (किनारे से सुरक्षित)" else "Gesture-Safe Edge Snap",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (isHindi) {
+                                            if (edgeSnapEnabled) {
+                                                "चालू: बबल बैक-स्वाइप ज़ोन से दूर सुरक्षित किनारे पर रुकता है।"
+                                            } else {
+                                                "बंद (फ्री-फ्लोट): बबल स्क्रीन पर जहाँ छोड़ेंगे वहीं रहेगा।"
+                                            }
+                                        } else {
+                                            if (edgeSnapEnabled) {
+                                                "On: Bubble snaps cleanly inside back-swipe safe margins."
+                                            } else {
+                                                "Off (Free Float): Bubble stays exactly where you release it."
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = edgeSnapEnabled,
+                                    onCheckedChange = { enabled ->
+                                        edgeSnapEnabled = enabled
+                                        overlayWindowManager.saveEdgeSnapEnabled(enabled)
+                                        FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
+                                    },
+                                    modifier = Modifier.testTag("settings_bubble_edge_snap_switch")
                                 )
                             }
                         }

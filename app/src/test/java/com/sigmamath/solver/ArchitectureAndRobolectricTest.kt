@@ -185,4 +185,25 @@ class ArchitectureAndRobolectricTest {
         val favorites = dao.getFavoriteProblems().first()
         assertEquals(1, favorites.size)
     }
+
+    @Test
+    fun testRevisionProgressTrackerDeduplicatesFlashcardsAndIsolatesWeakChapters() {
+        val tracker = com.sigmamath.solver.data.local.RevisionProgressTracker
+        // Record a missed quiz answer in Algebra -> Algebra should show up as a weak chapter
+        tracker.recordQuizAnswer(context, category = "Algebra", isCorrect = false, todayEpochDay = 20500L)
+        // Repeatedly tap "Got It" on the same Algebra flashcard 3 times + 1 Calculus card
+        tracker.recordFlashcardMastered(context, formulaId = "alg_1", todayEpochDay = 20500L)
+        tracker.recordFlashcardMastered(context, formulaId = "alg_1", todayEpochDay = 20500L)
+        tracker.recordFlashcardMastered(context, formulaId = "alg_1", todayEpochDay = 20500L)
+        tracker.recordFlashcardMastered(context, formulaId = "calc_1", todayEpochDay = 20500L)
+
+        val summary = tracker.refresh(context, todayEpochDay = 20500L)
+        assertEquals("Duplicate taps on same card must not inflate count", 2, summary.totalMasteredCards)
+        assertEquals(1, summary.totalQuizAttempted)
+        assertEquals(0, summary.totalQuizCorrect)
+        assertTrue(
+            "Flashcard taps must not dilute Quiz weak-chapter accuracy",
+            summary.weakCategories.any { it.category == "Algebra" && it.accuracyPercent == 0 }
+        )
+    }
 }

@@ -19,7 +19,12 @@ import kotlin.math.abs
 
 /**
  * LensGestureController: Explicit Finite State Machine (FSM) handling touch events,
- * hover-lens morphing, tracked edge-docking/snapping animations, and idle dimming.
+ * hover-lens morphing, gesture-safe edge snapping / free-float placement, and subtle idle dimming.
+ *
+ * Anti-Edge-Back Design:
+ * - Never pushes the bubble half-off-screen into Android's edge Back-Swipe strip.
+ * - Idle state dims opacity + subtly scales down while remaining 100% inside gesture-safe bounds.
+ * - Supports both Safe Edge Snap and Free-Float mode (stays wherever the user drops it).
  */
 class LensGestureController(
     private val context: Context,
@@ -30,7 +35,7 @@ class LensGestureController(
 
     enum class BubbleVisualState {
         IDLE_VISIBLE,
-        EDGE_DOCKED,
+        IDLE_DIMMED,
         TOUCH_ARMED,
         DRAGGING_HOVER_LENS,
         LONG_PRESS_TRIGGERED,
@@ -53,7 +58,7 @@ class LensGestureController(
         get() = currentState == BubbleVisualState.DRAGGING_HOVER_LENS
 
     val isDockedToEdge: Boolean
-        get() = currentState == BubbleVisualState.EDGE_DOCKED
+        get() = currentState == BubbleVisualState.IDLE_DIMMED
 
     private var initialX = 0
     private var initialY = 0
@@ -84,7 +89,7 @@ class LensGestureController(
         idleJob = serviceScope.launch {
             delay(3500L)
             if (!isOverlayOpen && currentState == BubbleVisualState.IDLE_VISIBLE) {
-                dockBubbleIntoEdgeTab(bubbleView, params)
+                dimIdleBubbleSafely(bubbleView, params)
             }
         }
     }
@@ -113,77 +118,57 @@ class LensGestureController(
         val v = bubbleView ?: return
         val p = params ?: return
 
-        // Always stop any running dock/snap animator so it cannot overwrite p.x or alpha mid-touch.
         cancelActiveAnimations(v)
 
-        val wasDockedOrOffEdge = currentState == BubbleVisualState.EDGE_DOCKED ||
-            p.x < windowManager.cutoutInsetLeft ||
-            p.x > (windowManager.screenWidth - windowManager.cutoutInsetRight - normalSizePx)
-
-        if (wasDockedOrOffEdge) {
-            val isLeft = (p.x + normalSizePx / 2) < windowManager.screenWidth / 2
-            val restoreX = if (isLeft) {
-                windowManager.cutoutInsetLeft + windowManager.dpToPx(8f)
-            } else {
-                (windowManager.screenWidth - windowManager.cutoutInsetRight - normalSizePx - windowManager.dpToPx(8f))
-                    .coerceAtLeast(windowManager.cutoutInsetLeft)
-            }
-            p.x = restoreX
+        // Ensure bubble is always clamped inside gesture-safe screen margins
+        val beforeX = p.x
+        val beforeY = p.y
+        windowManager.clampInsideScreen(p, normalSizePx, normalSizePx)
+        if (p.x != beforeX || p.y != beforeY) {
             windowManager.updateViewLayoutSafe(v, p)
         }
 
-        if (v.alpha < 0.99f) {
+        if (v.alpha < 0.99f || v.scaleX < 0.99f || v.scaleY < 0.99f) {
             v.animate()
                 .alpha(1.0f)
-                .setDuration(150L)
+                .scaleX(1.0f)
+                .scaleY(1.0f)
+                .setDuration(140L)
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         } else {
             v.alpha = 1.0f
+            v.scaleX = 1.0f
+            v.scaleY = 1.0f
         }
 
-        if (currentState == BubbleVisualState.EDGE_DOCKED || currentState == BubbleVisualState.SNAPPING_TO_EDGE) {
+        if (currentState == BubbleVisualState.IDLE_DIMMED || currentState == BubbleVisualState.SNAPPING_TO_EDGE) {
             currentState = BubbleVisualState.IDLE_VISIBLE
         }
     }
 
-    private fun dockBubbleIntoEdgeTab(bubbleView: View?, params: WindowManager.LayoutParams?) {
-        val p = params ?: return
+    /**
+     * Gentle idle dimming that stays 100% inside gesture-safe bounds (never slides off-screen
+     * into Android's Back-Swipe trigger strip).
+     */
+    private fun dimIdleBubbleSafely(bubbleView: View?, params: WindowManager.LayoutParams?) {
         val v = bubbleView ?: return
+        val p = params ?: return
         if (currentState != BubbleVisualState.IDLE_VISIBLE) return
 
         cancelActiveAnimations(v)
-        currentState = BubbleVisualState.EDGE_DOCKED
+        currentState = BubbleVisualState.IDLE_DIMMED
 
-        val isLeft = (p.x + normalSizePx / 2) < windowManager.screenWidth / 2
-        val peekWidth = (normalSizePx * 0.42f).toInt().coerceAtLeast(windowManager.dpToPx(22f))
-        val dockTargetX = if (isLeft) {
-            windowManager.cutoutInsetLeft - (normalSizePx - peekWidth)
-        } else {
-            windowManager.screenWidth - windowManager.cutoutInsetRight - peekWidth
-        }
+        windowManager.clampInsideScreen(p, normalSizePx, normalSizePx)
+        windowManager.updateViewLayoutSafe(v, p)
 
-        activePositionAnimator = ValueAnimator.ofInt(p.x, dockTargetX).apply {
-            duration = 300L
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { va ->
-                if (currentState != BubbleVisualState.EDGE_DOCKED) {
-                    va.cancel()
-                    return@addUpdateListener
-                }
-                p.x = va.animatedValue as Int
-                windowManager.updateViewLayoutSafe(v, p)
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (activePositionAnimator === animation) {
-                        activePositionAnimator = null
-                    }
-                }
-            })
-            start()
-        }
-        v.animate().alpha(0.45f).setDuration(300L).start()
+        v.animate()
+            .alpha(0.58f)
+            .scaleX(0.90f)
+            .scaleY(0.90f)
+            .setDuration(260L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
     }
 
     fun snapBubbleToEdge(
@@ -197,25 +182,37 @@ class LensGestureController(
         val v = bubbleView ?: return
 
         cancelActiveAnimations(v)
-        currentState = BubbleVisualState.SNAPPING_TO_EDGE
         v.alpha = 1.0f
+        v.scaleX = 1.0f
+        v.scaleY = 1.0f
 
-        val isLeft = (currentX + normalSizePx / 2) < windowManager.screenWidth / 2
-        val targetX = if (isLeft) {
-            windowManager.cutoutInsetLeft + windowManager.dpToPx(6f)
-        } else {
-            (windowManager.screenWidth - windowManager.cutoutInsetRight - normalSizePx - windowManager.dpToPx(6f))
-                .coerceAtLeast(windowManager.cutoutInsetLeft)
-        }
+        val minX = windowManager.safeRestingLeftX()
+        val maxX = windowManager.safeRestingRightX(normalSizePx).coerceAtLeast(minX)
         val minY = (windowManager.cutoutInsetTop + windowManager.dpToPx(8f)).coerceAtLeast(0)
         val maxY = (windowManager.screenHeight - windowManager.cutoutInsetBottom - normalSizePx - windowManager.dpToPx(16f))
             .coerceAtLeast(minY)
         p.y = currentY.coerceIn(minY, maxY)
 
+        // Free-Float Mode: keep the bubble right where the user dropped it (clamped inside safe bounds)
+        if (!windowManager.isEdgeSnapEnabled()) {
+            p.x = currentX.coerceIn(minX, maxX)
+            currentState = BubbleVisualState.IDLE_VISIBLE
+            windowManager.updateViewLayoutSafe(v, p)
+            windowManager.saveBubblePosition(p.x, p.y)
+            onSnapEnd?.invoke()
+            startIdleTimer(v, p, isOverlayOpen = false)
+            return
+        }
+
+        // Safe Edge-Snap Mode: snap smoothly to gesture-safe left or right resting margin
+        currentState = BubbleVisualState.SNAPPING_TO_EDGE
+        val isLeft = (currentX + normalSizePx / 2) < windowManager.screenWidth / 2
+        val targetX = if (isLeft) minX else maxX
+
         var wasCancelled = false
         activePositionAnimator = ValueAnimator.ofInt(currentX, targetX).apply {
-            duration = 260L
-            interpolator = OvershootInterpolator(1.15f)
+            duration = 250L
+            interpolator = OvershootInterpolator(1.05f)
             addUpdateListener { va ->
                 if (currentState != BubbleVisualState.SNAPPING_TO_EDGE) {
                     wasCancelled = true
@@ -275,10 +272,9 @@ class LensGestureController(
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    // Ignore movement once long-press capture has triggered or if touch is not armed.
                     if (currentState == BubbleVisualState.LONG_PRESS_TRIGGERED ||
                         currentState == BubbleVisualState.IDLE_VISIBLE ||
-                        currentState == BubbleVisualState.EDGE_DOCKED ||
+                        currentState == BubbleVisualState.IDLE_DIMMED ||
                         currentState == BubbleVisualState.SNAPPING_TO_EDGE
                     ) {
                         return@setOnTouchListener true
@@ -299,8 +295,8 @@ class LensGestureController(
                     }
 
                     if (currentState == BubbleVisualState.DRAGGING_HOVER_LENS) {
-                        val minDragX = -lensSizePx / 4
-                        val maxDragX = (windowManager.screenWidth - (lensSizePx * 3) / 4).coerceAtLeast(minDragX)
+                        val minDragX = 0
+                        val maxDragX = (windowManager.screenWidth - lensSizePx).coerceAtLeast(0)
                         val minDragY = windowManager.cutoutInsetTop
                         val maxDragY = (windowManager.screenHeight - windowManager.cutoutInsetBottom - lensSizePx / 2)
                             .coerceAtLeast(minDragY)
@@ -331,7 +327,6 @@ class LensGestureController(
                             callbacks.onBubbleClicked()
                         }
                         BubbleVisualState.LONG_PRESS_TRIGGERED -> {
-                            // Long press already launched CAPTURE; simply reset state cleanly.
                             currentState = BubbleVisualState.IDLE_VISIBLE
                         }
                         else -> {

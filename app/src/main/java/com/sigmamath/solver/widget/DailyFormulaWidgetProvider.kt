@@ -67,6 +67,18 @@ class DailyFormulaWidgetProvider : AppWidgetProvider() {
             return next
         }
 
+        fun refreshAllWidgets(context: Context) {
+            try {
+                val appContext = context.applicationContext
+                val manager = AppWidgetManager.getInstance(appContext) ?: return
+                val ids = manager.getAppWidgetIds(ComponentName(appContext, DailyFormulaWidgetProvider::class.java))
+                val offset = getFormulaOffset(appContext)
+                for (widgetId in ids) {
+                    updateWidget(appContext, manager, widgetId, offset)
+                }
+            } catch (_: Exception) {}
+        }
+
         fun updateWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,

@@ -712,20 +712,8 @@ fun CompactStepPermissionSection(
                         text = if (isHindi) "सभी अनुमतियाँ प्राप्त हैं • स्मार्ट लेंस तैयार है ✓" else "All Permissions Granted • Smart Lens Ready ✓",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF10B981),
-                        modifier = Modifier.weight(1f)
+                        color = Color(0xFF10B981)
                     )
-                    TextButton(
-                        onClick = onOpenAccessibility,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("smartlens_quick_accessibility_settings")
-                    ) {
-                        Text(
-                            text = if (isHindi) "सेटिंग्स" else "Manage",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
             }
         } else {
@@ -837,7 +825,7 @@ fun CompactStepPermissionSection(
             }
         }
 
-        // Reassuring compatibility badge for Android 8–10 (API 26–29) devices using MediaProjection Screen OCR
+        // Reassuring compatibility badge for Android 8–10 (API 26–29) devices using Accessibility text detection
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -855,7 +843,7 @@ fun CompactStepPermissionSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Screenshot,
+                        imageVector = Icons.Default.AccessibilityNew,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(16.dp)
@@ -863,9 +851,9 @@ fun CompactStepPermissionSection(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (isHindi) {
-                            "स्क्रीन स्कैन तैयार: एरिया स्निप शुरू करते समय एक बार स्क्रीन कैप्चर अनुमति दें।"
+                            "Android 8–10 मोड: Accessibility सेवा से तुरंत स्क्रीन टेक्स्ट स्कैन उपलब्ध है (फुल स्क्रीनशॉट स्निप Android 11+ पर चलता है)।"
                         } else {
-                            "Screen Scan Ready: Approve the one-tap screen capture prompt when snipping."
+                            "Android 8–10 Mode: Instant Accessibility text scanning is active (full screenshot Area Snip requires Android 11+)."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontSize = 11.sp,
@@ -878,7 +866,7 @@ fun CompactStepPermissionSection(
 }
 
 /**
- * Clean, focused Smart Lens highlights card (Privacy Shield + Floating Controls).
+ * Clean, focused Smart Lens highlights card (Auto-Detach Shield + Gesture-Safe Controls).
  */
 @Composable
 private fun SmartLensHighlightsCard(isHindi: Boolean) {
@@ -892,13 +880,13 @@ private fun SmartLensHighlightsCard(isHindi: Boolean) {
                 ),
                 Triple(
                     Icons.Default.VerifiedUser,
-                    "प्राइवेसी व ऐप सुरक्षा शील्ड",
-                    "बैंकिंग, UPI, ChatGPT व सरकारी/शिक्षक ऐप्स खोलते ही ओवरले स्वतः पूरी तरह हट जाता है। यदि कोई सरकारी ऐप एक्सेसिबिलिटी बंद करने को कहे तो ऊपर 'सेटिंग्स' से 1-टैप में बंद करें।"
+                    "ऑटो-डिटैच प्राइवेसी शील्ड",
+                    "बैंकिंग, UPI, सरकारी/शिक्षक ऐप्स, ChatGPT और सिस्टम अनुमति पॉपअप पर ओवरले पूरी तरह हट जाता है ताकि कोई ऐप बाधित न हो।"
                 ),
                 Triple(
                     Icons.Default.TouchApp,
-                    "आसान नियंत्रण",
-                    "बबल को खींचकर किसी सवाल पर रखें या टैप कर त्वरित मेनू खोलें।"
+                    "जेस्चर-सेफ़ बबल और 1-टैप क्विक टाइल",
+                    "बबल साइड बैक-स्वाइप ज़ोन से दूर रहता है (सेटिंग्स में फ्री-फ्लोट विकल्प) और नोटिफिकेशन या Quick Settings टाइल से 1-टैप में रोकें/चलाएँ।"
                 )
             )
         } else {
@@ -910,13 +898,13 @@ private fun SmartLensHighlightsCard(isHindi: Boolean) {
                 ),
                 Triple(
                     Icons.Default.VerifiedUser,
-                    "Privacy & App Compatibility Shield",
-                    "Smart Lens automatically detaches over banking, UPI, ChatGPT, and Govt/Teacher apps. If a strict app blocks Accessibility, tap 'Manage' above to pause it anytime."
+                    "Auto-Detach Privacy Shield",
+                    "Completely detaches the overlay over Banking, UPI, Govt/Shikshak, ChatGPT & Permission dialogs so other apps open smoothly."
                 ),
                 Triple(
                     Icons.Default.TouchApp,
-                    "Effortless Controls",
-                    "Drag the bubble over any math problem or tap once to open the quick menu."
+                    "Gesture-Safe Bubble & Quick Tile",
+                    "Stays clear of side Back-Swipe zones (with Free-Float toggle in Settings) and pauses in 1 tap from Notifications or Quick Settings."
                 )
             )
         }

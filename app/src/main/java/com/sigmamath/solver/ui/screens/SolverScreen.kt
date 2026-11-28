@@ -78,10 +78,7 @@ fun SolverScreen(
     viewModel: MathViewModel,
     modifier: Modifier = Modifier,
     initialScanOpen: Boolean = false,
-    onScanOpened: (() -> Unit)? = null,
-    onNavigateToHistory: () -> Unit = {},
-    onNavigateToFormulas: () -> Unit = {},
-    onNavigateToSettings: (() -> Unit)? = null
+    onScanOpened: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -658,7 +655,7 @@ fun SolverScreen(
                                         !t.any { it in '\u0900'..'\u097F' } &&
                                         (t.contains("^") || t.contains("sqrt") || t.contains("∫") ||
                                                 t.contains("d/dx", ignoreCase = true) || t.contains("pi", ignoreCase = true) ||
-                                                t.contains("<= ") || t.contains(">=") || t.contains("/"))
+                                                t.contains("<=") || t.contains(">=") || t.contains("/"))
                             }
                             AnimatedVisibility(visible = showLivePreview) {
                                 Surface(

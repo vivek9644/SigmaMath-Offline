@@ -95,15 +95,23 @@ internal fun MathSolutionSurface(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.ElectricBolt,
-                            contentDescription = null,
-                            tint = Color(0xFF818CF8),
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF6366F1),
+                            modifier = Modifier.size(20.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Σ",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (isHindi) "⚡ ऑन-डिवाइस त्वरित हल" else "⚡ On-Device Instant Solution",
+                            text = if (isHindi) "ऑन-डिवाइस त्वरित हल" else "On-Device Instant Solution",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold

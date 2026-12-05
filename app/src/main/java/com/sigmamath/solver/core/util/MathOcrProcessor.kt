@@ -175,20 +175,79 @@ class MathOcrProcessor {
     companion object {
 
         fun selectBestDualOcrResult(latinText: String, devanagariText: String): String {
+            return mergeDualScriptOcrLines(latinText, devanagariText)
+        }
+
+        /**
+         * Line-aware dual-script OCR merger:
+         * - Preserves genuine Hindi Devanagari lines (titles, Hindi word problems).
+         * - Preserves clean Latin 2D-reconstructed symbolic equations (`(x + 1)^2 = 4`, `det([1,2,3;...])`,
+         *   `d/dx(...)`, `∫ ...`) even when a Hindi heading appears in the same cropped region.
+         */
+        fun mergeDualScriptOcrLines(latinText: String, devanagariText: String): String {
             if (devanagariText.isBlank()) return latinText
             if (latinText.isBlank()) return devanagariText
 
-            val devCharCount = devanagariText.count { it in '\u0900'..'\u097F' }
-            val latinHasPureSymbolicMath = latinText.any { it in "+-*=/^√∫" } &&
-                    latinText.count { it.isLetter() } <= 8 &&
-                    devCharCount == 0
-
-            return when {
-                devCharCount >= 3 -> devanagariText
-                latinHasPureSymbolicMath -> latinText
-                devanagariText.length > latinText.length + 4 && devCharCount > 0 -> devanagariText
-                else -> latinText
+            val devCharTotal = devanagariText.count { it in '\u0900'..'\u097F' }
+            if (devCharTotal < 2) {
+                return latinText
             }
+
+            val latinLines = latinText.lines().map { it.trim() }.filter { it.isNotBlank() }
+            val devLines = devanagariText.lines().map { it.trim() }.filter { it.isNotBlank() }
+            if (latinLines.isEmpty()) return devanagariText
+            if (devLines.isEmpty()) return latinText
+
+            fun isPureSymbolicLatinLine(line: String): Boolean {
+                if (line.any { it in '\u0900'..'\u097F' }) return false
+                val hasMathOp = line.any { it in "=^√∫/" } ||
+                        Regex("""(?i)\b(det|inv|trace|transpose|rref|sin|cos|tan|log\d*|ln|lim|d/dx|sum|product|nCr|nPr)\b""").containsMatchIn(line) ||
+                        (line.any { it in "+-*()" } && line.any { it.isDigit() })
+                return hasMathOp
+            }
+
+            // Equal line count: merge cleanly line-by-line
+            if (latinLines.size == devLines.size) {
+                val merged = latinLines.indices.map { i ->
+                    val lat = latinLines[i]
+                    val dev = devLines[i]
+                    val devCount = dev.count { it in '\u0900'..'\u097F' }
+                    when {
+                        devCount >= 2 -> dev
+                        isPureSymbolicLatinLine(lat) || devCount == 0 -> lat
+                        else -> dev
+                    }
+                }
+                return merged.joinToString("\n").trim()
+            }
+
+            // Unequal line count: preserve genuine Hindi lines, substitute clean Latin symbolic lines for non-Hindi lines
+            val remainingSymbolicLatin = latinLines.filter { isPureSymbolicLatinLine(it) }.toMutableList()
+            val output = mutableListOf<String>()
+            for (devLine in devLines) {
+                val devCount = devLine.count { it in '\u0900'..'\u097F' }
+                if (devCount >= 2) {
+                    output.add(devLine)
+                } else {
+                    val devDigits = devLine.filter { it.isDigit() }
+                    val bestMatchIdx = remainingSymbolicLatin.indexOfFirst { lat ->
+                        val latDigits = lat.filter { it.isDigit() }
+                        devDigits.isNotEmpty() && latDigits == devDigits
+                    }.takeIf { it >= 0 } ?: if (remainingSymbolicLatin.isNotEmpty()) 0 else -1
+
+                    if (bestMatchIdx >= 0) {
+                        output.add(remainingSymbolicLatin.removeAt(bestMatchIdx))
+                    } else {
+                        output.add(devLine)
+                    }
+                }
+            }
+            for (leftover in remainingSymbolicLatin) {
+                if (output.none { it.equals(leftover, ignoreCase = true) }) {
+                    output.add(leftover)
+                }
+            }
+            return output.joinToString("\n").trim()
         }
 
         /**
@@ -407,8 +466,8 @@ class MathOcrProcessor {
                     val canBeBase = prevText.lastOrNull()?.let { it.isLetterOrDigit() || it == ')' || it == ']' } == true
                     val isExponentToken = Regex("""^[0-9xyzntmXYZ\-\+]{1,3}$""").matches(t)
                     val horizontalGap = box.left - prevBox.right
-                    val isSmallerHeight = box.height() < prevBox.height() * 0.80f
-                    val isElevatedCenter = box.centerY() < prevBox.top + prevBox.height() * 0.42f
+                    val isSmallerHeight = box.height() < prevBox.height() * 0.85f
+                    val isElevatedCenter = box.centerY() < prevBox.top + prevBox.height() * 0.48f
 
                     if (canBeBase && isExponentToken && isSmallerHeight && isElevatedCenter &&
                         horizontalGap in (-prevBox.width() / 2)..(prevBox.height() * 1.4f).toInt()

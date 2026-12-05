@@ -258,8 +258,7 @@ fun SmartStarterDeckCard(
                                         text = prompt,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 6
                                     )
                                 } else {
                                     PrettyMathText(

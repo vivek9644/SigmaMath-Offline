@@ -353,27 +353,141 @@ object FractionAndPercentageSolver {
         )
     }
 
-    fun isPercentage(eq: String): Boolean = eq.contains("%")
+    fun isPercentage(eq: String): Boolean {
+        if (!eq.contains("%")) return false
+        val trimmed = eq.trim()
+        // Pure modulo expression like "10 % 3" or "25 % 4" (digit space % space digit, no 'of'/'का'/+/-/word)
+        val moduloRegex = Regex("""^\s*-?\d+(?:\.\d+)?\s+%\s+-?\d+(?:\.\d+)?\s*$""")
+        if (moduloRegex.matches(trimmed)) return false
+        // Must have a number directly followed by '%' (e.g. "20%", "12.5%")
+        return Regex("""\d+(?:\.\d+)?\s*%""").containsMatchIn(trimmed)
+    }
 
     fun solvePercentage(eq: String, isHi: Boolean): MathSolution? {
-        val numbers = Regex("-?\\d+(\\.\\d+)?").findAll(eq).map { it.value.toDouble() }.toList()
-        if (numbers.size < 2) return null
-        val p = numbers[0]
-        val total = numbers[1]
+        val trimmed = eq.trim()
+        val normalized = SmartMathEngine.normalizeSymbols(trimmed)
+
+        // Pattern 1: Adding / Subtracting two percentages: "20% + 30%" or "50% - 15%"
+        val pctOpPct = Regex("""^\s*(-?\d+(?:\.\d+)?)\s*%\s*([+\-])\s*(-?\d+(?:\.\d+)?)\s*%\s*$""").matchEntire(normalized)
+        if (pctOpPct != null) {
+            val a = pctOpPct.groupValues[1].toDouble()
+            val op = pctOpPct.groupValues[2]
+            val b = pctOpPct.groupValues[3].toDouble()
+            val resPct = if (op == "+") a + b else a - b
+            val decVal = resPct / 100.0
+            val fmtPct = SmartMathEngine.formatNumber(resPct)
+            val fmtDec = SmartMathEngine.formatNumber(decVal)
+            val steps = listOf(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "समान प्रतिशत पदों को संयोजित करें" else "Combine Percentage Terms",
+                    explanation = "$a% $op $b% = $fmtPct%",
+                    expression = "$fmtPct% (= $fmtDec)"
+                )
+            )
+            return MathSolution(
+                problem = eq,
+                category = if (isHi) "अंकगणित (Arithmetic)" else "Arithmetic",
+                finalAnswer = "$fmtPct% ($fmtDec)",
+                approach = if (isHi) "प्रतिशत योग/घटाव" else "Percentage Addition/Subtraction",
+                steps = steps,
+                formulaUsed = "a% ± b% = (a ± b)%",
+                verification = "$fmtPct% = $fmtDec",
+                isAiGenerated = false
+            )
+        }
+
+        // Pattern 2: Base +/- Percentage of Base: "100 + 10%" -> 110, "200 - 15%" -> 170
+        val basePlusPct = Regex("""^\s*(-?\d+(?:\.\d+)?)\s*([+\-])\s*(-?\d+(?:\.\d+)?)\s*%\s*$""").matchEntire(normalized)
+        if (basePlusPct != null) {
+            val base = basePlusPct.groupValues[1].toDouble()
+            val op = basePlusPct.groupValues[2]
+            val p = basePlusPct.groupValues[3].toDouble()
+            val delta = base * (p / 100.0)
+            val result = if (op == "+") base + delta else base - delta
+            val fmtBase = SmartMathEngine.formatNumber(base)
+            val fmtP = SmartMathEngine.formatNumber(p)
+            val fmtDelta = SmartMathEngine.formatNumber(delta)
+            val fmtRes = SmartMathEngine.formatNumber(result)
+            val steps = listOf(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "मूल संख्या का प्रतिशत मान निकालें" else "Calculate Percentage of Base",
+                    explanation = if (isHi) "$fmtBase का $fmtP% = $fmtBase × ($fmtP / 100) = $fmtDelta"
+                    else "$fmtP% of $fmtBase = $fmtBase × ($fmtP / 100) = $fmtDelta",
+                    expression = "$fmtP% × $fmtBase = $fmtDelta"
+                ),
+                SolutionStep(
+                    stepNumber = 2,
+                    title = if (isHi) "अंतिम मान निकालें" else "Compute Final Result",
+                    explanation = "$fmtBase $op $fmtDelta = $fmtRes",
+                    expression = "Answer = $fmtRes"
+                )
+            )
+            return MathSolution(
+                problem = eq,
+                category = if (isHi) "अंकगणित (Arithmetic)" else "Arithmetic",
+                finalAnswer = fmtRes,
+                approach = if (isHi) "प्रतिशत वृद्धि/कमी" else "Percentage Increase/Decrease",
+                steps = steps,
+                formulaUsed = "Result = Base × (1 $op P/100)",
+                verification = "$fmtBase $op $fmtDelta = $fmtRes",
+                isAiGenerated = false
+            )
+        }
+
+        // Pattern 3: Single percentage conversion: "25%" -> 0.25 (1/4)
+        val singlePct = Regex("""^\s*(-?\d+(?:\.\d+)?)\s*%\s*$""").matchEntire(normalized)
+        if (singlePct != null) {
+            val p = singlePct.groupValues[1].toDouble()
+            val res = p / 100.0
+            val fmtRes = SmartMathEngine.formatAnswerNumber(res)
+            val steps = listOf(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "प्रतिशत को दशमलव/भिन्न में बदलें" else "Convert Percentage to Decimal/Fraction",
+                    explanation = "${SmartMathEngine.formatNumber(p)}% = ${SmartMathEngine.formatNumber(p)} / 100 = $fmtRes",
+                    expression = "= $fmtRes"
+                )
+            )
+            return MathSolution(
+                problem = eq,
+                category = if (isHi) "अंकगणित (Arithmetic)" else "Arithmetic",
+                finalAnswer = fmtRes,
+                approach = if (isHi) "प्रतिशत रूपांतरण" else "Percentage Conversion",
+                steps = steps,
+                formulaUsed = "P% = P / 100",
+                verification = "$fmtRes × 100 = ${SmartMathEngine.formatNumber(p)}%",
+                isAiGenerated = false
+            )
+        }
+
+        // Pattern 4: "20% of 500" OR Hindi "500 का 20%" — accurately bind the number attached to '%' as P
+        val pctMatches = Regex("""(-?\d+(?:\.\d+)?)\s*%""").findAll(normalized).toList()
+        val allNumbers = Regex("""-?\d+(?:\.\d+)?""").findAll(normalized).toList()
+        if (pctMatches.isEmpty() || allNumbers.size < 2) return null
+
+        val pctMatch = pctMatches.first()
+        val p = pctMatch.groupValues[1].toDouble()
+        val totalMatch = allNumbers.firstOrNull { it.range.first !in pctMatch.range } ?: return null
+        val total = totalMatch.value.toDouble()
         val result = (p / 100.0) * total
+        val fmtP = SmartMathEngine.formatNumber(p)
+        val fmtTotal = SmartMathEngine.formatNumber(total)
         val fmtRes = SmartMathEngine.formatNumber(result)
+        val fmtRatio = SmartMathEngine.formatNumber(p / 100.0)
 
         val steps = listOf(
             SolutionStep(
                 stepNumber = 1,
                 title = if (isHi) "प्रतिशत को भिन्न में बदलें" else "Convert Percentage to Fraction",
-                explanation = if (isHi) "$p% का मान $p / 100 होता है।" else "$p% equals $p / 100 = ${p / 100}",
-                expression = "$p% = $p / 100 = ${p / 100}"
+                explanation = if (isHi) "$fmtP% का मान $fmtP / 100 = $fmtRatio होता है।" else "$fmtP% equals $fmtP / 100 = $fmtRatio",
+                expression = "$fmtP% = $fmtP / 100 = $fmtRatio"
             ),
             SolutionStep(
                 stepNumber = 2,
                 title = if (isHi) "मूल राशि से गुणा करें" else "Multiply by Base Amount",
-                explanation = "(${p / 100}) × $total = $fmtRes",
+                explanation = "$fmtRatio × $fmtTotal = $fmtRes",
                 expression = "Answer = $fmtRes"
             )
         )
@@ -385,7 +499,7 @@ object FractionAndPercentageSolver {
             approach = if (isHi) "प्रतिशत सूत्र" else "Percentage Formula",
             steps = steps,
             formulaUsed = "Value = (P / 100) × Total",
-            verification = if (isHi) "$fmtRes / $total = ${p / 100} = $p%" else "Verified",
+            verification = if (isHi) "$fmtRes / $fmtTotal = $fmtRatio = $fmtP%" else "$fmtRes / $fmtTotal = $fmtRatio = $fmtP% verified",
             isAiGenerated = false
         )
     }

@@ -146,6 +146,7 @@ fun FloatingQuickMenuAndSolutionDialog(
     onModeChange: (FloatingOverlayMode) -> Unit = {},
     onBubbleOpacityChange: (Float) -> Unit = {},
     onBubbleSizeChange: (Float) -> Unit = {},
+    onResetBubblePosition: () -> Unit = {},
     onStopFloatingService: () -> Unit = {},
     isHindiOverride: Boolean? = null,
     onLanguageToggle: (() -> Unit)? = null,
@@ -226,19 +227,24 @@ fun FloatingQuickMenuAndSolutionDialog(
                         }
                         Spacer(Modifier.width(4.dp))
                     } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFF6366F1).copy(alpha = 0.25f),
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.ElectricBolt,
-                                    contentDescription = null,
-                                    tint = Color(0xFF818CF8),
-                                    modifier = Modifier.size(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(Color(0xFF6366F1), Color(0xFFA855F7))
+                                    )
                                 )
-                            }
+                                .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Σ",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                         Spacer(Modifier.width(6.dp))
                     }
@@ -251,7 +257,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                             FloatingOverlayMode.HISTORY_SHEET -> if (isHindi) "📜 हाल के हल" else "📜 Recent History"
                             FloatingOverlayMode.FLOATING_SETTINGS -> if (isHindi) "⚙️ बबल सेटिंग्स" else "⚙️ Bubble Settings"
                             FloatingOverlayMode.MORE_TOOLS -> if (isHindi) "⋮ अधिक टूल्स" else "⋮ More Tools"
-                            FloatingOverlayMode.SOLUTION_DIALOG -> if (isHindi) "⚡ ऑफ़लाइन समाधान" else "⚡ Offline Solution"
+                            FloatingOverlayMode.SOLUTION_DIALOG -> if (isHindi) "Σ ऑफ़लाइन समाधान" else "Σ Offline Solution"
                             FloatingOverlayMode.GRAPH_DIALOG -> if (isHindi) "📊 2D ग्राफ़" else "📊 2D Graph"
                         }
                         Text(
@@ -262,9 +268,9 @@ fun FloatingQuickMenuAndSolutionDialog(
                         )
                         screenContext?.let { sc ->
                             val badgeText = when (sc.contextType) {
-                                ContextType.MATH_EQUATION -> if (isHindi) "⚡ गणित समीकरण पहचाना" else "⚡ Math Detected"
+                                ContextType.MATH_EQUATION -> if (isHindi) "Σ गणित समीकरण पहचाना" else "Σ Math Detected"
                                 ContextType.TEXT_SNIPPET -> if (isHindi) "📝 स्क्रीन टेक्स्ट पहचाना" else "📝 Screen Text Detected"
-                                else -> if (isHindi) "⚡ ऑफ़लाइन-फर्स्ट लेंस" else "⚡ Offline-First Lens"
+                                else -> if (isHindi) "Σ ऑफ़लाइन-फर्स्ट लेंस" else "Σ Offline-First Lens"
                             }
                             Text(
                                 text = badgeText,
@@ -452,6 +458,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                         onLanguageToggle = toggleLanguage,
                         onBubbleOpacityChange = onBubbleOpacityChange,
                         onBubbleSizeChange = onBubbleSizeChange,
+                        onResetBubblePosition = onResetBubblePosition,
                         onStopFloatingService = onStopFloatingService,
                         onBack = { onModeChange(FloatingOverlayMode.RADIAL_QUICK_MENU) },
                         onClose = onClose

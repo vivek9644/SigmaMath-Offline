@@ -154,7 +154,9 @@ internal object TrigLogCombinatoricsSolver {
     // ==========================================
     fun isCombinatorics(eq: String): Boolean {
         val l = eq.lowercase()
-        return l.contains("!") || l.contains("ncr") || l.contains("npr") ||
+        val hasFactorial = Regex("""(?<!=)\d+\s*!(?!=)""").containsMatchIn(l)
+        return hasFactorial ||
+                Regex("""(?i)\b(ncr|npr)\b""").containsMatchIn(l) ||
                 Regex("""(?i)\b[cp]\(\s*\d+\s*,\s*\d+\s*\)""").containsMatchIn(l)
     }
 
@@ -248,10 +250,10 @@ internal object TrigLogCombinatoricsSolver {
     // ==========================================
     fun isTrigonometric(eq: String): Boolean {
         val l = eq.lowercase()
-        return l.contains("sin") || l.contains("cos") || l.contains("tan") ||
-                l.contains("sec") || l.contains("csc") || l.contains("cot") ||
-                l.contains("asin") || l.contains("acos") || l.contains("atan") ||
-                l.contains("sinh") || l.contains("cosh") || l.contains("tanh")
+        val trigCallRegex = Regex(
+            """(?<![a-z])(asin|acos|atan|arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|sec|csc|cot)(?:\s*\(|\s*\^|\s*²|\s+-?\d)"""
+        )
+        return trigCallRegex.containsMatchIn(l)
     }
 
     fun solveTrigonometry(eq: String, isHi: Boolean): MathSolution? {

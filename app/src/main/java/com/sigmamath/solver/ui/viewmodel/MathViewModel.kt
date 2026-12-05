@@ -72,11 +72,20 @@ open class MathViewModel(
 
     init {
         val initialPrefs = _userPreferences.value
+        syncMathEngineConfig(initialPrefs)
         if (initialPrefs.autoDeleteHistoryEnabled) {
             viewModelScope.launch {
                 repository.pruneHistoryByAge(initialPrefs.autoDeleteHistoryDays)
             }
         }
+    }
+
+    private fun syncMathEngineConfig(prefs: UserPreferences = preferencesManager.getPreferences()) {
+        SmartMathEngine.updateConfig(
+            angleUnit = prefs.angleUnit,
+            decimalPrecision = prefs.decimalPrecision,
+            answerFormat = prefs.answerFormat
+        )
     }
 
     private val _inputEquation = MutableStateFlow("")
@@ -243,6 +252,7 @@ open class MathViewModel(
 
         activeSolveJob = viewModelScope.launch {
             try {
+                syncMathEngineConfig()
                 val targetLang = resolveEffectiveSolutionLanguage(eq)
 
                 val result = solveMathUseCase(
@@ -336,6 +346,7 @@ open class MathViewModel(
 
         activeSolveJob = viewModelScope.launch {
             try {
+                syncMathEngineConfig()
                 val targetLang = resolveEffectiveSolutionLanguage(eq)
                 val localSolution = withContext(Dispatchers.Default) {
                     SmartMathEngine.solve(eq, targetLang)
@@ -540,6 +551,7 @@ open class MathViewModel(
         preferencesManager.setAngleUnit(unit)
         val updated = preferencesManager.getPreferences()
         _userPreferences.value = updated
+        syncMathEngineConfig(updated)
         // Live re-evaluate active solved equation when angle unit changes
         if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
             solveMath(_inputEquation.value, forceRefresh = true)
@@ -553,7 +565,9 @@ open class MathViewModel(
 
     fun setDecimalPrecision(digits: Int) {
         preferencesManager.setDecimalPrecision(digits)
-        _userPreferences.value = preferencesManager.getPreferences()
+        val updated = preferencesManager.getPreferences()
+        _userPreferences.value = updated
+        syncMathEngineConfig(updated)
         if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
             solveMath(_inputEquation.value, forceRefresh = true)
         }
@@ -561,7 +575,9 @@ open class MathViewModel(
 
     fun setAnswerFormat(format: String) {
         preferencesManager.setAnswerFormat(format)
-        _userPreferences.value = preferencesManager.getPreferences()
+        val updated = preferencesManager.getPreferences()
+        _userPreferences.value = updated
+        syncMathEngineConfig(updated)
         if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
             solveMath(_inputEquation.value, forceRefresh = true)
         }

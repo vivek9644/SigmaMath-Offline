@@ -23,6 +23,18 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "SmartLensAccessibility"
+        const val SIGMA_OVERLAY_IGNORE_TAG = "SIGMA_OVERLAY_SELF_IGNORE"
+        private val OWN_OVERLAY_TEXT_MARKERS = setOf(
+            "Σ", "⚡", "‹", "›",
+            "शब्द", "वाक्य", "पैराग्राफ़", "गणित",
+            "Word", "Sentence", "Paragraph", "Math",
+            "लक्ष्य खोज रहे हैं...", "Scanning target...",
+            "🔍 सवाल पर ले जाएँ • छोड़ने पर OCR", "🔍 Aim at math • Release for OCR",
+            "सवाल पर ले जाएँ • छोड़ने पर OCR", "Aim at math • Release for OCR",
+            "सवाल पर रोकें या छोड़ें • लाइव OCR", "Hold steady or release • Live OCR",
+            "टेक्स्ट या सवाल पर ले जाएँ", "Aim at text or math",
+            "लाइव OCR स्कैन हो रहा है...", "Scanning Live OCR..."
+        )
         var instance: SmartLensAccessibilityService? = null
             private set
         var latestDetectedMath: String? = null
@@ -104,6 +116,94 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             }
             return false
+        }
+
+        private fun isLikelyHeadingLine(line: String): Boolean {
+            val t = line.trim()
+            if (t.isBlank()) return true
+            if (t in OWN_OVERLAY_TEXT_MARKERS) return true
+            if (t.length <= 32 && !t.any { it in "=+-*/^√∫%?" } && !t.contains("।")) {
+                val hasLetters = t.any { it.isLetter() || it in '\u0900'..'\u097F' }
+                val hasNoMathCall = !Regex("""(?i)\b(det|inv|trace|transpose|sin|cos|tan|log|ln|lim|sum|nCr|nPr)\b""").containsMatchIn(t)
+                if (hasLetters && hasNoMathCall && !EquationNormalizer.isLikelyMathExpression(t)) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        /**
+         * Pure testable OCR candidate selector for Drag-and-Aim & Area Snip crops:
+         * 1. Rejects pure card titles / headings (`3×3 सारणिक`, `द्विघात विस्तार`, etc.).
+         * 2. Merges multi-line Hindi/English word problems into a single complete question
+         *    instead of chopping to Line 1.
+         * 3. For symbolic crops, picks the best solvable math expression closest to the
+         *    crop center (where the user actually aimed!).
+         */
+        fun selectBestOcrMathCandidate(rawOcrText: String): String? {
+            val lines = rawOcrText.lines().map { it.trim() }.filter { it.isNotBlank() && it !in OWN_OVERLAY_TEXT_MARKERS }
+            if (lines.isEmpty()) return null
+
+            val nonHeadingLines = lines.filterNot { isLikelyHeadingLine(it) }
+            if (nonHeadingLines.isEmpty()) return null
+
+            // 1. Check if consecutive prose lines form a solvable multi-line Word Problem
+            val proseLines = nonHeadingLines.filter { line ->
+                val isPureSymbolic = line.contains("=") || line.contains("∫") ||
+                        Regex("""(?i)\b(det|inv|trace|transpose|d/dx|log\d*|sin|cos|tan)\s*\(""").containsMatchIn(line)
+                !isPureSymbolic
+            }
+            if (proseLines.size >= 2) {
+                val mergedProse = EquationNormalizer.normalize(proseLines.joinToString(" "))
+                if (com.sigmamath.solver.data.engine.WordProblemSolver.looksLikeWordProblem(mergedProse) &&
+                    com.sigmamath.solver.data.engine.WordProblemSolver.canSolve(mergedProse)
+                ) {
+                    return mergedProse
+                }
+            }
+
+            // 2. Score each non-heading candidate line (prefer solvable math closest to vertical center)
+            val midIdx = (nonHeadingLines.size - 1) / 2.0
+            var bestCandidate: String? = null
+            var bestScore = Double.NEGATIVE_INFINITY
+
+            for ((idx, line) in nonHeadingLines.withIndex()) {
+                val norm = EquationNormalizer.normalize(line)
+                val looksMath = EquationNormalizer.isLikelyMathExpression(line) ||
+                        EquationNormalizer.isLikelyMathExpression(norm)
+                if (!looksMath) continue
+
+                var score = 0.0
+                if (com.sigmamath.solver.data.engine.SmartMathEngine.canSolve(norm)) {
+                    score += 100.0
+                }
+                // Center proximity (user aimed the bubble crosshair at the middle of the crop)
+                score += (24.0 - kotlin.math.abs(idx - midIdx) * 8.0).coerceAtLeast(0.0)
+                if (norm.contains("=") || norm.contains("∫") || norm.contains("^") ||
+                    Regex("""(?i)\b(det|inv|trace|transpose|d/dx|log\d*|sin|cos|tan|sum|nCr|nPr)\b""").containsMatchIn(norm)
+                ) {
+                    score += 18.0
+                }
+                if (com.sigmamath.solver.data.engine.WordProblemSolver.canSolve(norm)) {
+                    score += 15.0
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestCandidate = norm
+                }
+            }
+
+            if (bestCandidate != null) return bestCandidate
+
+            // 3. Fallback: join remaining non-heading lines if combined form is valid math/word problem
+            val mergedAll = EquationNormalizer.normalize(nonHeadingLines.joinToString(" "))
+            return if (EquationNormalizer.isLikelyMathExpression(mergedAll) ||
+                com.sigmamath.solver.data.engine.SmartMathEngine.canSolve(mergedAll)
+            ) {
+                mergedAll
+            } else {
+                null
+            }
         }
     }
 
@@ -329,11 +429,19 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
         val candidates = mutableListOf<CandidateScoredNode>()
 
+        fun isOwnOverlayNode(node: AccessibilityNodeInfo): Boolean {
+            val desc = node.contentDescription?.toString()
+            if (desc == SIGMA_OVERLAY_IGNORE_TAG) return true
+            val txt = node.text?.toString()?.trim()
+            if (txt != null && txt in OWN_OVERLAY_TEXT_MARKERS) return true
+            return false
+        }
+
         fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || depth > 30) return
             if (node.isPassword) return
+            if (isOwnOverlayNode(node)) return
             val nodePkg = node.packageName?.toString()
-            if (nodePkg == applicationContext.packageName) return
             if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(nodePkg)) return
             try {
                 val rawText = if (node.isVisibleToUser) {
@@ -341,7 +449,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 } else {
                     null
                 }
-                if (!rawText.isNullOrBlank()) {
+                if (!rawText.isNullOrBlank() && rawText != SIGMA_OVERLAY_IGNORE_TAG && rawText !in OWN_OVERLAY_TEXT_MARKERS) {
                     val bounds = Rect()
                     node.getBoundsInScreen(bounds)
                     if (bounds.width() > 0 && bounds.height() > 0) {
@@ -364,10 +472,14 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                             }
                             val mathDensityWeight = (mathChars.toDouble() / rawText.length.coerceAtLeast(1)) * 35.0
 
-                            // 4. Depth specificity bonus (leaf nodes are deeper in AST)
+                            // 4. Math expression affinity (ensures equations/word problems beat card titles)
+                            val isMathCandidate = EquationNormalizer.isLikelyMathExpression(rawText)
+                            val mathExpressionBonus = if (isMathCandidate) 55.0 else -35.0
+
+                            // 5. Depth specificity bonus (leaf nodes are deeper in AST)
                             val depthBonus = (depth * 1.5).coerceAtMost(25.0)
 
-                            // 5. Class affinity
+                            // 6. Class affinity
                             val className = node.className?.toString() ?: ""
                             val classBonus = when {
                                 className.contains("TextView", ignoreCase = true) || className.contains("EditText", ignoreCase = true) -> 20.0
@@ -376,7 +488,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                                 else -> 0.0
                             }
 
-                            val totalScore = containmentWeight + areaWeight + mathDensityWeight + depthBonus + classBonus
+                            val totalScore = containmentWeight + areaWeight + mathDensityWeight + mathExpressionBonus + depthBonus + classBonus
                             candidates.add(CandidateScoredNode(rawText, bounds, totalScore))
                         }
                     }
@@ -415,6 +527,87 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 bounds = bestCandidate.bounds
             )
         } else null
+    }
+
+    /**
+     * Collects visible, non-password, non-overlay screen text nodes with bounding boxes
+     * for [ContextAwareTextDetector] (Hi Translate-style Word / Sentence / Paragraph / Math detection).
+     */
+    fun collectVisibleTextBlocks(maxDepth: Int = 30, maxBlocks: Int = 260): List<TextBoundingBlock> {
+        if (isActiveWindowSensitive()) return emptyList()
+        val roots = getActiveRoots()
+        if (roots.isEmpty()) return emptyList()
+        val blocks = mutableListOf<TextBoundingBlock>()
+
+        fun isOwnOverlayNode(node: AccessibilityNodeInfo): Boolean {
+            val desc = node.contentDescription?.toString()
+            if (desc == SIGMA_OVERLAY_IGNORE_TAG) return true
+            val txt = node.text?.toString()?.trim()
+            if (txt != null && txt in OWN_OVERLAY_TEXT_MARKERS) return true
+            return false
+        }
+
+        fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > maxDepth || blocks.size >= maxBlocks) return
+            if (node.isPassword) return
+            if (isOwnOverlayNode(node)) return
+            val nodePkg = node.packageName?.toString()
+            if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(nodePkg)) return
+
+            try {
+                if (node.isVisibleToUser) {
+                    val rawText = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
+                    if (!rawText.isNullOrBlank() && rawText != SIGMA_OVERLAY_IGNORE_TAG && rawText !in OWN_OVERLAY_TEXT_MARKERS) {
+                        val bounds = Rect()
+                        node.getBoundsInScreen(bounds)
+                        if (bounds.width() > 0 && bounds.height() > 0) {
+                            blocks.add(
+                                TextBoundingBlock(
+                                    text = rawText,
+                                    bounds = bounds,
+                                    depth = depth,
+                                    className = node.className?.toString().orEmpty()
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val count = node.childCount
+                for (i in 0 until count) {
+                    if (blocks.size >= maxBlocks) break
+                    val child = node.getChild(i) ?: continue
+                    try {
+                        traverse(child, depth + 1)
+                    } finally {
+                        try { child.recycle() } catch (_: Exception) {}
+                    }
+                }
+            } catch (e: Exception) {
+                Logger.e("Error collecting visible text blocks", e, TAG)
+            }
+        }
+
+        try {
+            for (root in roots) {
+                traverse(root, 0)
+            }
+        } finally {
+            roots.forEach {
+                try { it.recycle() } catch (_: Exception) {}
+            }
+        }
+        return blocks
+    }
+
+    /**
+     * Hi Translate-style Context-Aware Text Detection centered at lifted magnifier coordinates ([x], [y]).
+     * Recognizes Single Word, Complete Sentence, Complete Paragraph, or Math Expressions in reading order.
+     */
+    fun scanContextNearPoint(x: Float, y: Float): ContextTextDetectionResult? {
+        val blocks = collectVisibleTextBlocks()
+        if (blocks.isEmpty()) return null
+        return ContextAwareTextDetector.detectContextAtPoint(x.toInt(), y.toInt(), blocks)
     }
 
     override fun onInterrupt() {
@@ -486,15 +679,19 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Filter and score candidate math lines
-        val candidates = mutableListOf<String>()
+        // Prioritize multi-line word problems & center-best solvable equations via selectBestOcrMathCandidate
+        val ranked = mutableListOf<String>()
+        selectBestOcrMathCandidate(allTexts.joinToString("\n"))?.let { best ->
+            if (best.isNotBlank()) ranked.add(best)
+        }
         for (raw in allTexts) {
             val trimmed = raw.trim()
             if (isLikelyMathExpression(trimmed)) {
-                candidates.add(cleanMathString(trimmed))
+                val cleaned = cleanMathString(trimmed)
+                if (cleaned.isNotBlank()) ranked.add(cleaned)
             }
         }
-        return candidates.distinct()
+        return ranked.distinct()
     }
 
     /**
@@ -511,12 +708,12 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             if (node == null || depth > 25) return
             // CRITICAL PRIVACY & PLAY STORE POLICY: Never inspect or extract password fields or sensitive apps (H7)
             if (node.isPassword) return
+            if (node.contentDescription?.toString() == SIGMA_OVERLAY_IGNORE_TAG) return
             val packageName = node.packageName?.toString()
-            if (packageName == applicationContext.packageName) return
             if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(packageName)) return
             try {
                 val nodeText = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
-                if (!nodeText.isNullOrBlank()) {
+                if (!nodeText.isNullOrBlank() && nodeText != SIGMA_OVERLAY_IGNORE_TAG && nodeText !in OWN_OVERLAY_TEXT_MARKERS) {
                     val bounds = Rect()
                     node.getBoundsInScreen(bounds)
                     if (bounds.width() > 0 && bounds.height() > 0) {
@@ -528,6 +725,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                             val areaWeight = 50.0 / Math.log10(area.toDouble() + 10.0)
                             val mathChars = nodeText.count { it.isDigit() || it in "+-*/=^√π∫%±≈≠≤≥∑∂∆×÷()[]{}xyzabcXYZABC" }
                             val mathDensityWeight = (mathChars.toDouble() / nodeText.length.coerceAtLeast(1)) * 35.0
+                            val mathExpressionBonus = if (EquationNormalizer.isLikelyMathExpression(nodeText)) 55.0 else -35.0
                             val depthBonus = (depth * 1.5).coerceAtMost(25.0)
                             val className = node.className?.toString() ?: ""
                             val classBonus = when {
@@ -536,7 +734,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                                 className.contains("ViewGroup", ignoreCase = true) || className.contains("Layout", ignoreCase = true) -> -25.0
                                 else -> 0.0
                             }
-                            val score = containmentWeight + areaWeight + mathDensityWeight + depthBonus + classBonus
+                            val score = containmentWeight + areaWeight + mathDensityWeight + mathExpressionBonus + depthBonus + classBonus
                             candidates.add(CandidateScoredNode(nodeText, bounds, score))
                         }
                     }
@@ -662,16 +860,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                             forceHighContrastFallback = true,
                             preferDevanagariIfPresent = true
                         )
-                        val lines = combinedText.lines().map { it.trim() }.filter { it.isNotBlank() }
-                        var bestMath: String? = lines.firstOrNull { isLikelyMathExpression(it) }?.let { cleanMathString(it) }
-                        if (bestMath == null && lines.isNotEmpty()) {
-                            val merged = lines.joinToString(" ")
-                            bestMath = if (isLikelyMathExpression(merged) || merged.any { it in "+-*=^/×÷√π∫" }) {
-                                cleanMathString(merged)
-                            } else {
-                                cleanMathString(lines.first())
-                            }
-                        }
+                        val bestMath = selectBestOcrMathCandidate(combinedText)
                         onResult(bestMath, rawCropped)
                     } catch (e: Exception) {
                         Logger.e("ML Kit Target OCR error", e, TAG)
@@ -684,6 +873,95 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     }
                 } catch (e: Exception) {
                     Logger.e("Error in extractMathWithOcrAtPosition", e, TAG)
+                    try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                    onResult(null, null)
+                }
+            }
+        }
+    }
+
+    /**
+     * Context-aware OCR fallback around lifted magnifier coordinates ([screenX], [screenY]) for PDFs/Images:
+     * returns either the best math expression OR the clean recognized Word/Sentence/Paragraph text.
+     */
+    fun extractContextWithOcrAtPosition(
+        screenX: Int,
+        screenY: Int,
+        boxWidthPx: Int,
+        boxHeightPx: Int,
+        onBitmapCaptured: (() -> Unit)? = null,
+        onResult: (result: ContextTextDetectionResult?, croppedBitmap: Bitmap?) -> Unit
+    ) {
+        captureScreenBitmap { fullBitmap ->
+            onBitmapCaptured?.invoke()
+            if (fullBitmap == null) {
+                val fallback = scanContextNearPoint(screenX.toFloat(), screenY.toFloat())
+                onResult(fallback, null)
+                return@captureScreenBitmap
+            }
+
+            ocrExecutor.execute {
+                try {
+                    val cropLeft = (screenX - boxWidthPx / 2).coerceIn(0, (fullBitmap.width - 1).coerceAtLeast(0))
+                    val cropTop = (screenY - boxHeightPx / 2).coerceIn(0, (fullBitmap.height - 1).coerceAtLeast(0))
+                    val cropWidth = boxWidthPx.coerceIn(1, (fullBitmap.width - cropLeft).coerceAtLeast(1))
+                    val cropHeight = boxHeightPx.coerceIn(1, (fullBitmap.height - cropTop).coerceAtLeast(1))
+
+                    val rawCropped = Bitmap.createBitmap(fullBitmap, cropLeft, cropTop, cropWidth, cropHeight)
+                    try { fullBitmap.recycle() } catch (_: Exception) {}
+
+                    val processedBitmap = preprocessOcrBitmap(rawCropped)
+                    val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
+                    try {
+                        val combinedText = ocrProcessor.recognizeBitmap(
+                            bitmap = processedBitmap,
+                            forceHighContrastFallback = true,
+                            preferDevanagariIfPresent = true
+                        )
+                        val cropBounds = Rect(cropLeft, cropTop, cropLeft + cropWidth, cropTop + cropHeight)
+                        val bestMath = selectBestOcrMathCandidate(combinedText)
+                        val detected = if (!bestMath.isNullOrBlank()) {
+                            ContextTextDetectionResult(
+                                text = bestMath,
+                                scope = TextRecognitionScope.MATH,
+                                isMath = true,
+                                targetX = screenX,
+                                targetY = screenY,
+                                bounds = cropBounds,
+                                lineCount = combinedText.lines().count { it.isNotBlank() }.coerceAtLeast(1)
+                            )
+                        } else {
+                            val cleanLines = combinedText.lines()
+                                .map { it.trim() }
+                                .filter { it.isNotBlank() && it !in OWN_OVERLAY_TEXT_MARKERS }
+                            val joined = cleanLines.joinToString(" ").trim()
+                            if (joined.length >= 2) {
+                                val scope = ContextAwareTextDetector.classifyScope(joined, cleanLines.size)
+                                ContextTextDetectionResult(
+                                    text = joined,
+                                    scope = scope,
+                                    isMath = scope == TextRecognitionScope.MATH,
+                                    targetX = screenX,
+                                    targetY = screenY,
+                                    bounds = cropBounds,
+                                    lineCount = cleanLines.size.coerceAtLeast(1)
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                        onResult(detected, rawCropped)
+                    } catch (e: Exception) {
+                        Logger.e("ML Kit Context OCR error", e, TAG)
+                        onResult(null, rawCropped)
+                    } finally {
+                        ocrProcessor.close()
+                        if (processedBitmap !== rawCropped && !processedBitmap.isRecycled) {
+                            try { processedBitmap.recycle() } catch (_: Exception) {}
+                        }
+                    }
+                } catch (e: Exception) {
+                    Logger.e("Error in extractContextWithOcrAtPosition", e, TAG)
                     try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
                     onResult(null, null)
                 }
@@ -747,12 +1025,17 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                         forceHighContrastFallback = false,
                         preferDevanagariIfPresent = true
                     )
-                    val detectedMathLines = recognizedText.lines()
+                    val ranked = mutableListOf<String>()
+                    selectBestOcrMathCandidate(recognizedText)?.let { best ->
+                        if (best.isNotBlank()) ranked.add(best)
+                    }
+                    recognizedText.lines()
                         .map { it.trim() }
                         .filter { it.isNotBlank() && isLikelyMathExpression(it) }
                         .map { cleanMathString(it) }
-                        .distinct()
-                    onResult(detectedMathLines, fullBitmap)
+                        .filter { it.isNotBlank() }
+                        .forEach { ranked.add(it) }
+                    onResult(ranked.distinct(), fullBitmap)
                 } catch (e: Exception) {
                     Logger.e("Error processing full screen OCR", e, TAG)
                     onResult(emptyList(), fullBitmap)
@@ -775,15 +1058,18 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         if (node == null || currentDepth > maxDepth || list.size > 200) return
         // CRITICAL PRIVACY & PLAY STORE POLICY: Never inspect or extract password fields or sensitive apps (H7)
         if (node.isPassword) return
+        if (node.contentDescription?.toString() == SIGMA_OVERLAY_IGNORE_TAG) return
+        val ownTextCheck = node.text?.toString()?.trim()
+        if (ownTextCheck != null && ownTextCheck in OWN_OVERLAY_TEXT_MARKERS) return
         val packageName = node.packageName?.toString()
         if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(packageName)) return
 
         try {
-            val text = node.text?.toString()?.trim()
+            val text = ownTextCheck
             val desc = node.contentDescription?.toString()?.trim()
-            if (!text.isNullOrBlank() && node.isVisibleToUser) {
+            if (!text.isNullOrBlank() && node.isVisibleToUser && text != SIGMA_OVERLAY_IGNORE_TAG) {
                 list.add(text)
-            } else if (!desc.isNullOrBlank() && node.isVisibleToUser) {
+            } else if (!desc.isNullOrBlank() && node.isVisibleToUser && desc != SIGMA_OVERLAY_IGNORE_TAG && desc !in OWN_OVERLAY_TEXT_MARKERS) {
                 list.add(desc)
             }
 

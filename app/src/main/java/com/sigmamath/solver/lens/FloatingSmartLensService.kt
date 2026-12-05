@@ -139,11 +139,23 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
     private var bubbleNormalContainer: FrameLayout? = null
     private var hoverLensView: HoverLensView? = null
+    private var edgeDockHandleView: EdgeDockHandleView? = null
     private var areaSnipView: FloatingAreaSnipView? = null
     private var areaSnipParams: WindowManager.LayoutParams? = null
     private var dragHudTooltipView: FloatingDragHudTooltipView? = null
     private var isDragHudHiding = false
     private var lastHoverDetectedText: String? = null
+    private var lastHoverDetectedContext: ContextTextDetectionResult? = null
+    private var lastHoverFromOcr: Boolean = false
+    private var lastHoverOcrX: Float = -1f
+    private var lastHoverOcrY: Float = -1f
+    private var lastDragScanTimestampMs: Long = 0L
+    private var lastDragScanX: Float = -1f
+    private var lastDragScanY: Float = -1f
+    private var dwellAnchorX: Float = -1f
+    private var dwellAnchorY: Float = -1f
+    private var lastDwellOcrTimestampMs: Long = 0L
+    private var hoverDwellOcrJob: Job? = null
     private var lastTargetAnchorX: Int = -1
     private var lastTargetAnchorY: Int = -1
     private var snipConfirmJob: Job? = null
@@ -153,6 +165,12 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
     private fun invalidatePendingOcr() {
         ocrRequestEpoch++
+        cancelHoverDwellOcr()
+    }
+
+    private fun cancelHoverDwellOcr() {
+        hoverDwellOcrJob?.cancel()
+        hoverDwellOcrJob = null
     }
 
     // Layer 2 Input Intelligence
@@ -186,11 +204,12 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         miniPillRequestEpoch++
         snipConfirmJob?.cancel()
         snipConfirmJob = null
+        audioBridge.stop()
         stateCoordinator.cancelActiveSolve()
         lensGestureController.cancelPendingGestures(bubbleView)
         forceRemoveDragHudTooltip()
         removeAreaSnipView()
-        hideMiniAnswerPill()
+        forceRemoveMiniAnswerPill()
         if (isHubOpen || hubView != null) {
             closeHub()
         }
@@ -204,15 +223,25 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         val bv = bubbleView
         val params = overlayWindowManager.bubbleParams
         if (bv != null && params != null) {
+            val normalPx = lensGestureController.getNormalSizePx()
+            params.width = normalPx
+            params.height = normalPx
+            bv.layoutParams?.width = normalPx
+            bv.layoutParams?.height = normalPx
+            edgeDockHandleView?.visibility = View.GONE
+            hoverLensView?.visibility = View.GONE
+            bubbleNormalContainer?.visibility = View.VISIBLE
             if (!bv.isAttachedToWindow) {
                 bv.visibility = View.VISIBLE
                 bv.alpha = overlayWindowManager.getSavedBubbleOpacity()
                 bv.scaleX = 1.0f
                 bv.scaleY = 1.0f
-                overlayWindowManager.clampInsideScreen(params, params.width, params.height)
+                overlayWindowManager.clampInsideScreen(params, normalPx, normalPx)
                 overlayWindowManager.addViewSafe(bv, params)
             } else {
                 bv.visibility = View.VISIBLE
+                overlayWindowManager.clampInsideScreen(params, normalPx, normalPx)
+                overlayWindowManager.updateViewLayoutSafe(bv, params)
             }
             if (!isHubOpen && !lensGestureController.isDragging) {
                 lensGestureController.startIdleTimer(bv, params, isOverlayOpen = false)
@@ -237,7 +266,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             if (!isRunning || isHiddenBySensitiveApp || isPausedByUser) return@launch
             // Dismiss transient capture/pill surfaces and unpinned focusable Hub when user switches apps
             removeAreaSnipView()
-            hideMiniAnswerPill()
+            forceRemoveMiniAnswerPill()
             forceRemoveDragHudTooltip()
             if (isHubOpen && !isHubPinned) {
                 closeHub()
@@ -267,6 +296,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             val newPx = overlayWindowManager.dpToPx(savedSizeDp)
             lensGestureController.updateNormalSize(newPx)
             val p = overlayWindowManager.bubbleParams ?: return@launch
+            if (lensGestureController.isDockedToEdge || lensGestureController.isHiddenForPill) {
+                lensGestureController.restoreFullBubbleAppearance(bubbleView, p)
+            }
             p.alpha = savedOpacity
             p.width = newPx
             p.height = newPx
@@ -280,6 +312,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             bubbleView?.layoutParams?.width = newPx
             bubbleView?.layoutParams?.height = newPx
             overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
+            if (!isHubOpen && !isHiddenBySensitiveApp && !isPausedByUser) {
+                lensGestureController.startIdleTimer(bubbleView, p, isOverlayOpen = false)
+            }
         }
     }
 
@@ -345,8 +380,22 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         overlayWindowManager.updateScreenDimensions()
         val p = overlayWindowManager.bubbleParams
         if (p != null) {
-            overlayWindowManager.clampInsideScreen(p)
-            overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
+            if (lensGestureController.currentState == LensGestureController.BubbleVisualState.DOCKED_EDGE_ARROW) {
+                val targetX = if (lensGestureController.dockedEdge == EdgeDockHandleView.DockEdge.LEFT) {
+                    overlayWindowManager.dockHandleLeftX()
+                } else {
+                    overlayWindowManager.dockHandleRightX()
+                }
+                val minY = (overlayWindowManager.cutoutInsetTop + overlayWindowManager.dpToPx(8f)).coerceAtLeast(0)
+                val maxY = (overlayWindowManager.screenHeight - overlayWindowManager.cutoutInsetBottom - p.height - overlayWindowManager.dpToPx(16f))
+                    .coerceAtLeast(minY)
+                p.x = targetX
+                p.y = p.y.coerceIn(minY, maxY)
+                overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
+            } else {
+                overlayWindowManager.clampInsideScreen(p, p.width, p.height)
+                overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
+            }
         }
         if (isHubOpen) {
             repositionHub()
@@ -391,6 +440,8 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
         val bubbleFrame = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(sizePx, sizePx)
+            contentDescription = SmartLensAccessibilityService.SIGMA_OVERLAY_IGNORE_TAG
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             if (isHiddenBySensitiveApp) {
                 visibility = View.GONE
             }
@@ -408,8 +459,8 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             elevation = overlayWindowManager.dpToPx(12f).toFloat()
 
             val iconView = TextView(context).apply {
-                text = "⚡"
-                textSize = 22f
+                text = "Σ"
+                textSize = 24f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
@@ -447,8 +498,15 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
         hoverLensView = hoverLens
 
+        val dockHandle = EdgeDockHandleView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            visibility = View.GONE
+        }
+        edgeDockHandleView = dockHandle
+
         bubbleFrame.addView(normalView)
         bubbleFrame.addView(hoverLens)
+        bubbleFrame.addView(dockHandle)
 
         lensGestureController.attachTouchListener(bubbleFrame, params)
         overlayWindowManager.attachPersistentGestureExclusion(bubbleFrame)
@@ -484,12 +542,13 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     }
 
     override fun onBubbleLongPressed() {
+        cancelHoverDwellOcr()
         hideMiniAnswerPill()
         forceRemoveDragHudTooltip()
         val isHi = stateCoordinator.getLanguage() == "hi"
         Toast.makeText(
             this,
-            if (isHi) "⚡ त्वरित स्क्रीन कैप्चर..." else "⚡ Quick Screen Capture...",
+            if (isHi) "Σ त्वरित स्क्रीन कैप्चर..." else "Σ Quick Screen Capture...",
             Toast.LENGTH_SHORT
         ).show()
         actionRouter.execute(FloatingAction.CAPTURE)
@@ -516,13 +575,19 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
     }
 
-    private fun updateDragHudText(text: String?, x: Int, y: Int) {
+    private fun updateDragHudContext(
+        text: String?,
+        scope: TextRecognitionScope?,
+        previewAnswer: String?,
+        x: Int,
+        y: Int
+    ) {
         if (dragHudTooltipView == null || isDragHudHiding) {
             showDragHudTooltip(x, y)
         } else {
             overlayWindowManager.updateHudPosition(dragHudTooltipView, x, y)
         }
-        dragHudTooltipView?.updateDetectedText(text)
+        dragHudTooltipView?.updateDetectedContext(text, scope, previewAnswer)
     }
 
     private fun hideDragHudTooltip() {
@@ -548,38 +613,279 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     }
 
     override fun onBubbleDragStarted() {
-        hideMiniAnswerPill()
+        cancelHoverDwellOcr()
+        hideMiniAnswerPill(restoreBubble = false)
         lastHoverDetectedText = null
+        lastHoverDetectedContext = null
+        lastHoverFromOcr = false
+        lastHoverOcrX = -1f
+        lastHoverOcrY = -1f
+        lastDragScanTimestampMs = 0L
+        lastDragScanX = -1f
+        lastDragScanY = -1f
+        dwellAnchorX = -1f
+        dwellAnchorY = -1f
         val p = overlayWindowManager.bubbleParams
         if (p != null) {
-            showDragHudTooltip(p.x, p.y)
+            showDragHudTooltip(p.x + p.width / 2, p.y + p.height / 2)
+        }
+    }
+
+    private fun computeInstantPreviewAnswer(candidate: String): String? {
+        return try {
+            stateCoordinator.syncMathEngineNow()
+            val norm = EquationNormalizer.normalize(candidate).ifBlank { candidate }
+            val sol = com.sigmamath.solver.data.engine.SmartMathEngine.solveOrNull(
+                norm,
+                stateCoordinator.getLanguage()
+            )
+            if (sol != null &&
+                !com.sigmamath.solver.data.engine.SmartMathEngine.isOfflineLimited(sol) &&
+                com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(sol, norm)
+            ) {
+                sol.finalAnswer.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun scheduleHoverDwellOcrPreview(targetX: Float, targetY: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val acc = SmartLensAccessibilityService.instance ?: return
+        if (!isRunning || isHiddenBySensitiveApp || isPausedByUser) return
+
+        // Skip dwell OCR if reticle is simply resting near screen edge band
+        val edgeBand = overlayWindowManager.dpToPx(48f)
+        val isNearEdge = targetX <= overlayWindowManager.cutoutInsetLeft + edgeBand ||
+            targetX >= overlayWindowManager.screenWidth - overlayWindowManager.cutoutInsetRight - edgeBand
+        if (isNearEdge) {
+            cancelHoverDwellOcr()
+            return
+        }
+
+        val dwellSlopPx = overlayWindowManager.dpToPx(24f).toFloat()
+        if (lastHoverFromOcr && lastHoverDetectedContext != null) {
+            val distFromLocked = kotlin.math.hypot((targetX - lastHoverOcrX).toDouble(), (targetY - lastHoverOcrY).toDouble())
+            if (distFromLocked <= dwellSlopPx) {
+                overlayWindowManager.updateHudPosition(dragHudTooltipView, targetX.toInt(), targetY.toInt())
+                return
+            }
+        }
+
+        val movedSinceAnchor = dwellAnchorX < 0f ||
+            kotlin.math.hypot((targetX - dwellAnchorX).toDouble(), (targetY - dwellAnchorY).toDouble()) > dwellSlopPx
+        if (!movedSinceAnchor && hoverDwellOcrJob?.isActive == true) {
+            return
+        }
+
+        dwellAnchorX = targetX
+        dwellAnchorY = targetY
+        cancelHoverDwellOcr()
+
+        val myEpoch = ++ocrRequestEpoch
+        hoverDwellOcrJob = serviceScope.launch(Dispatchers.Main) {
+            kotlinx.coroutines.delay(520L)
+            if (ocrRequestEpoch != myEpoch || !lensGestureController.isDragging || isHiddenBySensitiveApp || isPausedByUser || !isRunning) {
+                return@launch
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            val remainingCooldown = 1200L - (now - lastDwellOcrTimestampMs)
+            if (remainingCooldown > 0L) {
+                kotlinx.coroutines.delay(remainingCooldown)
+            }
+            if (ocrRequestEpoch != myEpoch || !lensGestureController.isDragging || isHiddenBySensitiveApp || isPausedByUser || !isRunning) {
+                return@launch
+            }
+
+            lastDwellOcrTimestampMs = android.os.SystemClock.elapsedRealtime()
+            dragHudTooltipView?.showScanningOcrState()
+
+            val screenW = overlayWindowManager.screenWidth
+            val screenH = overlayWindowManager.screenHeight
+            val isLandscape = screenW > screenH
+            val boxW = if (isLandscape) overlayWindowManager.dpToPx(380f).coerceAtMost(screenW - 32) else overlayWindowManager.dpToPx(310f).coerceAtMost(screenW - 24)
+            val boxH = if (isLandscape) overlayWindowManager.dpToPx(140f).coerceAtMost(screenH - 40) else overlayWindowManager.dpToPx(150f).coerceAtMost(screenH - 80)
+
+            val prevBubbleVis = bubbleView?.visibility ?: View.VISIBLE
+            val prevHudVis = dragHudTooltipView?.visibility ?: View.VISIBLE
+            bubbleView?.visibility = View.INVISIBLE
+            dragHudTooltipView?.visibility = View.INVISIBLE
+            awaitCleanCompositorFrames(frameCount = 1)
+
+            if (ocrRequestEpoch != myEpoch || !lensGestureController.isDragging || isHiddenBySensitiveApp || !isRunning) {
+                if (!isHiddenBySensitiveApp) {
+                    bubbleView?.visibility = prevBubbleVis
+                    dragHudTooltipView?.visibility = prevHudVis
+                }
+                return@launch
+            }
+
+            acc.extractContextWithOcrAtPosition(
+                screenX = targetX.toInt(),
+                screenY = targetY.toInt(),
+                boxWidthPx = boxW,
+                boxHeightPx = boxH,
+                onBitmapCaptured = {
+                    serviceScope.launch(Dispatchers.Main) {
+                        if (!isHiddenBySensitiveApp && isRunning) {
+                            bubbleView?.visibility = View.VISIBLE
+                            if (lensGestureController.isDragging) {
+                                dragHudTooltipView?.visibility = View.VISIBLE
+                            }
+                        }
+                    }
+                },
+                onResult = { ocrContext, croppedBitmap ->
+                    try {
+                        val previewAns = if (ocrContext != null && ocrContext.isMath) {
+                            computeInstantPreviewAnswer(ocrContext.text)
+                        } else {
+                            null
+                        }
+                        serviceScope.launch(Dispatchers.Main) {
+                            if (ocrRequestEpoch != myEpoch || !lensGestureController.isDragging || isHiddenBySensitiveApp || !isRunning) {
+                                return@launch
+                            }
+                            if (ocrContext != null && ocrContext.text.isNotBlank()) {
+                                lastHoverDetectedContext = ocrContext
+                                lastHoverDetectedText = ocrContext.text
+                                lastHoverFromOcr = true
+                                lastHoverOcrX = targetX
+                                lastHoverOcrY = targetY
+                                updateDragHudContext(
+                                    text = ocrContext.text,
+                                    scope = ocrContext.scope,
+                                    previewAnswer = previewAns,
+                                    x = targetX.toInt(),
+                                    y = targetY.toInt()
+                                )
+                                hoverLensView?.setLockState(
+                                    if (ocrContext.isMath) HoverLensView.LensLockState.MATH_LOCKED
+                                    else HoverLensView.LensLockState.TEXT_LOCKED
+                                )
+                            } else {
+                                updateDragHudContext(null, null, null, targetX.toInt(), targetY.toInt())
+                                hoverLensView?.setLockState(HoverLensView.LensLockState.SEARCHING)
+                            }
+                        }
+                    } finally {
+                        try {
+                            if (croppedBitmap != null && !croppedBitmap.isRecycled) croppedBitmap.recycle()
+                        } catch (_: Exception) {}
+                    }
+                }
+            )
         }
     }
 
     override fun onBubbleDragMoved(rawX: Float, rawY: Float) {
-        val acc = SmartLensAccessibilityService.instance
-        val result = acc?.scanTextNearPoint(rawX, rawY)
-        updateDragHudText(result?.detectedText, rawX.toInt(), rawY.toInt())
+        // Always update HUD position smoothly at 60fps above the lifted magnifier reticle
+        if (dragHudTooltipView != null && !isDragHudHiding) {
+            overlayWindowManager.updateHudPosition(dragHudTooltipView, rawX.toInt(), rawY.toInt())
+        }
 
-        if (result != null && result.detectedText.isNotBlank()) {
-            lastHoverDetectedText = result.detectedText
-            hoverLensView?.setTargetLocked(true)
+        // Throttle Accessibility AST traversal (~55ms + 8px movement delta) to keep dragging butter-smooth
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val movedDist = if (lastDragScanX < 0f) Double.MAX_VALUE
+        else kotlin.math.hypot((rawX - lastDragScanX).toDouble(), (rawY - lastDragScanY).toDouble())
+        if (nowMs - lastDragScanTimestampMs < 55L && movedDist < 12.0 && lastHoverDetectedContext != null) {
+            return
+        }
+        lastDragScanTimestampMs = nowMs
+        lastDragScanX = rawX
+        lastDragScanY = rawY
+
+        val acc = SmartLensAccessibilityService.instance
+        val contextResult = acc?.scanContextNearPoint(rawX, rawY)
+
+        if (contextResult != null && contextResult.text.isNotBlank()) {
+            cancelHoverDwellOcr()
+            lastHoverFromOcr = false
+            lastHoverDetectedContext = contextResult
+            lastHoverDetectedText = contextResult.text
+
+            val previewAns = if (contextResult.isMath) {
+                computeInstantPreviewAnswer(contextResult.text)
+            } else {
+                null
+            }
+            updateDragHudContext(
+                text = contextResult.text,
+                scope = contextResult.scope,
+                previewAnswer = previewAns,
+                x = rawX.toInt(),
+                y = rawY.toInt()
+            )
+            hoverLensView?.setLockState(
+                if (contextResult.isMath) HoverLensView.LensLockState.MATH_LOCKED
+                else HoverLensView.LensLockState.TEXT_LOCKED
+            )
         } else {
-            lastHoverDetectedText = null
-            hoverLensView?.setTargetLocked(false)
+            val dwellSlopPx = overlayWindowManager.dpToPx(24f).toFloat()
+            val keepLockedOcr = lastHoverFromOcr && lastHoverDetectedContext != null &&
+                kotlin.math.hypot((rawX - lastHoverOcrX).toDouble(), (rawY - lastHoverOcrY).toDouble()) <= dwellSlopPx
+
+            if (keepLockedOcr) {
+                overlayWindowManager.updateHudPosition(dragHudTooltipView, rawX.toInt(), rawY.toInt())
+            } else {
+                lastHoverDetectedContext = null
+                lastHoverDetectedText = null
+                lastHoverFromOcr = false
+                updateDragHudContext(null, null, null, rawX.toInt(), rawY.toInt())
+                hoverLensView?.setLockState(HoverLensView.LensLockState.SEARCHING)
+                scheduleHoverDwellOcrPreview(rawX, rawY)
+            }
         }
     }
 
+    /**
+     * Updates the bubble's resting edge coordinates quietly (while hidden for Pill) so that when
+     * the Pill closes, the bubble smoothly reappears at the nearest safe screen edge.
+     */
+    private fun prepareBubbleRestingEdgeForPillRestore(bubbleX: Int, bubbleY: Int) {
+        val p = overlayWindowManager.bubbleParams ?: return
+        val normalPx = lensGestureController.getNormalSizePx()
+        val isLeft = (bubbleX + normalPx / 2) < overlayWindowManager.screenWidth / 2
+        val targetX = if (overlayWindowManager.isEdgeSnapEnabled()) {
+            if (isLeft) overlayWindowManager.safeRestingLeftX()
+            else overlayWindowManager.safeRestingRightX(normalPx)
+        } else {
+            bubbleX
+        }
+        p.x = targetX
+        p.y = bubbleY
+        overlayWindowManager.clampInsideScreen(p, normalPx, normalPx)
+        overlayWindowManager.saveBubblePosition(p.x, p.y)
+    }
+
     override fun onBubbleDropped(dropX: Int, dropY: Int, bubbleX: Int, bubbleY: Int) {
+        cancelHoverDwellOcr()
         hideDragHudTooltip()
         lastTargetAnchorX = dropX
         lastTargetAnchorY = dropY
-        val detected = lastHoverDetectedText
-        if (!detected.isNullOrBlank()) {
-            val normalized = EquationNormalizer.normalize(detected)
-            lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, bubbleX, bubbleY) {
+        val detectedCtx = lastHoverDetectedContext
+        lastHoverFromOcr = false
+
+        if (detectedCtx != null && detectedCtx.text.isNotBlank()) {
+            prepareBubbleRestingEdgeForPillRestore(bubbleX, bubbleY)
+            if (detectedCtx.isMath) {
+                val normalized = EquationNormalizer.normalize(detectedCtx.text).ifBlank { detectedCtx.text }
                 presentMiniAnswer(normalized)
+            } else {
+                presentTextPreviewPill(detectedCtx.text, detectedCtx.scope)
             }
+            return
+        }
+
+        val edgeBand = overlayWindowManager.dpToPx(64f)
+        val isRestingEdgeDrop = bubbleX <= overlayWindowManager.safeRestingLeftX() + edgeBand ||
+            bubbleX >= overlayWindowManager.screenWidth - overlayWindowManager.cutoutInsetRight - edgeBand
+        if (isRestingEdgeDrop) {
+            // User repositioned the bubble near the screen edge — snap cleanly & dock after 3s
+            lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, bubbleX, bubbleY)
         } else {
             handleDragAndAimDrop(dropX, dropY, bubbleX, bubbleY)
         }
@@ -594,18 +900,39 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         frame.layoutParams.width = newSizePx
         frame.layoutParams.height = newSizePx
 
+        edgeDockHandleView?.visibility = View.GONE
         if (isHover) {
+            frame.visibility = View.VISIBLE
             frame.alpha = 1.0f
             bubbleNormalContainer?.visibility = View.GONE
             hoverLensView?.visibility = View.VISIBLE
-            hoverLensView?.setTargetLocked(false)
+            hoverLensView?.setLockState(HoverLensView.LensLockState.SEARCHING)
         } else {
-            hoverLensView?.setTargetLocked(false)
+            hoverLensView?.setLockState(HoverLensView.LensLockState.SEARCHING)
             hoverLensView?.visibility = View.GONE
             bubbleNormalContainer?.visibility = View.VISIBLE
         }
 
         overlayWindowManager.updateViewLayoutSafe(frame, p)
+    }
+
+    override fun onEdgeDockVisualChanged(
+        isDocked: Boolean,
+        edge: EdgeDockHandleView.DockEdge,
+        newWidthPx: Int,
+        newHeightPx: Int
+    ) {
+        edgeDockHandleView?.dockEdge = edge
+        if (isDocked) {
+            bubbleNormalContainer?.visibility = View.GONE
+            hoverLensView?.visibility = View.GONE
+            edgeDockHandleView?.visibility = View.VISIBLE
+        } else {
+            edgeDockHandleView?.visibility = View.GONE
+            if (!lensGestureController.isDragging) {
+                bubbleNormalContainer?.visibility = View.VISIBLE
+            }
+        }
     }
 
     private fun handleDragAndAimDrop(dropX: Int, dropY: Int, currentBubbleX: Int, currentBubbleY: Int) {
@@ -617,11 +944,14 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             return
         }
 
-        val detectedMath = accessibility?.extractTextAtPosition(dropX, dropY)
-        if (!detectedMath.isNullOrBlank() && (InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedMath) || detectedMath.length in 2..500)) {
-            val normalized = EquationNormalizer.normalize(detectedMath)
-            lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, currentBubbleX, currentBubbleY) {
+        val detectedCtx = accessibility?.scanContextNearPoint(dropX.toFloat(), dropY.toFloat())
+        if (detectedCtx != null && detectedCtx.text.isNotBlank()) {
+            prepareBubbleRestingEdgeForPillRestore(currentBubbleX, currentBubbleY)
+            if (detectedCtx.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedCtx.text)) {
+                val normalized = EquationNormalizer.normalize(detectedCtx.text).ifBlank { detectedCtx.text }
                 presentMiniAnswer(normalized)
+            } else {
+                presentTextPreviewPill(detectedCtx.text, detectedCtx.scope)
             }
             return
         }
@@ -630,24 +960,26 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             val screenW = overlayWindowManager.screenWidth
             val screenH = overlayWindowManager.screenHeight
             val isLandscape = screenW > screenH
-            val boxWidth = if (isLandscape) overlayWindowManager.dpToPx(420f).coerceAtMost(screenW - 32) else overlayWindowManager.dpToPx(360f).coerceAtMost(screenW - 24)
-            val boxHeight = if (isLandscape) overlayWindowManager.dpToPx(180f).coerceAtMost(screenH - 40) else overlayWindowManager.dpToPx(240f).coerceAtMost(screenH - 80)
-            accessibility.extractMathWithOcrAtPosition(dropX, dropY, boxWidth, boxHeight) { ocrText, croppedBitmap ->
+            val boxWidth = if (isLandscape) overlayWindowManager.dpToPx(400f).coerceAtMost(screenW - 32) else overlayWindowManager.dpToPx(320f).coerceAtMost(screenW - 24)
+            val boxHeight = if (isLandscape) overlayWindowManager.dpToPx(150f).coerceAtMost(screenH - 40) else overlayWindowManager.dpToPx(160f).coerceAtMost(screenH - 80)
+            accessibility.extractContextWithOcrAtPosition(dropX, dropY, boxWidth, boxHeight) { ocrCtx, croppedBitmap ->
                 try {
-                    if (croppedBitmap != null && !frameDiffEngine.shouldTriggerOCR(croppedBitmap)) {
-                        return@extractMathWithOcrAtPosition
+                    if (croppedBitmap != null && !frameDiffEngine.shouldTriggerOCR(croppedBitmap) && ocrCtx == null) {
+                        return@extractContextWithOcrAtPosition
                     }
-
-                    val targetText = ocrText?.trim()?.takeIf { it.isNotBlank() }
-                    if (!targetText.isNullOrBlank()) {
-                        serviceScope.launch(Dispatchers.Main) {
-                            presentMiniAnswer(targetText)
-                        }
-                    } else {
-                        serviceScope.launch(Dispatchers.Main) {
+                    serviceScope.launch(Dispatchers.Main) {
+                        if (!isRunning || isHiddenBySensitiveApp) return@launch
+                        if (ocrCtx != null && ocrCtx.text.isNotBlank()) {
+                            prepareBubbleRestingEdgeForPillRestore(currentBubbleX, currentBubbleY)
+                            if (ocrCtx.isMath) {
+                                presentMiniAnswer(ocrCtx.text)
+                            } else {
+                                presentTextPreviewPill(ocrCtx.text, ocrCtx.scope)
+                            }
+                        } else {
                             Toast.makeText(
                                 this@FloatingSmartLensService,
-                                if (isHi) "कोई गणितीय सवाल नहीं मिला" else "No math detected at target",
+                                if (isHi) "कोई टेक्स्ट या गणितीय सवाल नहीं मिला" else "No text or math detected at target",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -678,6 +1010,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         if (cleanEq.isBlank()) return
 
         val myPillEpoch = ++miniPillRequestEpoch
+        stateCoordinator.syncMathEngineNow()
 
         // 1. Try instantaneous validated local on-device solve (< 5ms)
         val localSolution = try {
@@ -686,6 +1019,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 if (isHi) "hi" else "en"
             )
             if (candidate != null &&
+                !com.sigmamath.solver.data.engine.SmartMathEngine.isOfflineLimited(candidate) &&
                 com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(candidate, cleanEq)
             ) {
                 candidate
@@ -697,45 +1031,76 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
 
         if (localSolution != null && localSolution.finalAnswer.isNotBlank()) {
-            showMiniAnswerPill(cleanEq, localSolution.finalAnswer, isCalculating = false)
+            showMiniAnswerPill(cleanEq, localSolution.finalAnswer, isCalculating = false, isError = false)
             stateCoordinator.executeSolve(cleanEq) { sol ->
                 if (miniPillRequestEpoch == myPillEpoch && !isHiddenBySensitiveApp && sol != null &&
+                    !com.sigmamath.solver.data.engine.SmartMathEngine.isOfflineLimited(sol) &&
+                    com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(sol, cleanEq) &&
                     sol.finalAnswer.isNotBlank() && sol.finalAnswer != localSolution.finalAnswer
                 ) {
-                    miniAnswerPillView?.setSolution(cleanEq, sol.finalAnswer, isCalculating = false)
+                    miniAnswerPillView?.setSolution(cleanEq, sol.finalAnswer, isCalculating = false, isError = false)
                 }
             }
         } else {
-            showMiniAnswerPill(cleanEq, null, isCalculating = true)
+            showMiniAnswerPill(cleanEq, null, isCalculating = true, isError = false)
             stateCoordinator.executeSolve(cleanEq) { sol ->
                 if (miniPillRequestEpoch != myPillEpoch || isHiddenBySensitiveApp) return@executeSolve
                 val pill = miniAnswerPillView ?: return@executeSolve
-                if (sol != null && sol.finalAnswer.isNotBlank()) {
-                    pill.setSolution(cleanEq, sol.finalAnswer, isCalculating = false)
+                val isValid = sol != null &&
+                    !com.sigmamath.solver.data.engine.SmartMathEngine.isOfflineLimited(sol) &&
+                    com.sigmamath.solver.domain.usecase.SolveMathUseCase.isMathematicallyValid(sol, cleanEq) &&
+                    sol.finalAnswer.isNotBlank()
+                if (isValid && sol != null) {
+                    pill.setSolution(cleanEq, sol.finalAnswer, isCalculating = false, isError = false)
                 } else {
-                    pill.setSolution(cleanEq, if (isHi) "हल उपलब्ध" else "Solution Ready", isCalculating = false)
+                    pill.setSolution(
+                        cleanEq,
+                        if (isHi) "ऑफ़लाइन हल नहीं मिला • संपादित करें" else "Couldn't solve • Tap Edit",
+                        isCalculating = false,
+                        isError = true
+                    )
                 }
             }
         }
     }
 
-    private fun showMiniAnswerPill(problem: String, answer: String?, isCalculating: Boolean = false) {
+    private fun presentTextPreviewPill(detectedText: String, scope: TextRecognitionScope) {
+        if (isHiddenBySensitiveApp || !isRunning) return
+        val cleanText = detectedText.trim()
+        if (cleanText.isBlank()) return
+        miniPillRequestEpoch++
+        ensureMiniPillMounted()
+        miniAnswerPillView?.setTextPreview(cleanText, scope)
+    }
+
+    private fun ensureMiniPillMounted() {
         if (isHiddenBySensitiveApp || !isRunning) return
         closeHub() // Ensure full window does not cover the screen
+        // Immediately hide the floating bubble while the Answer / Text Pill is visible
+        lensGestureController.hideBubbleForPill(bubbleView)
+
         val p = overlayWindowManager.bubbleParams ?: return
         val isLeftEdge = p.x < overlayWindowManager.screenWidth / 2
+        val isHi = stateCoordinator.getLanguage() == "hi"
 
         if (miniAnswerPillView == null) {
             val pillParams = overlayWindowManager.createPillLayoutParams(p.x, p.y, isLeftEdge)
-            val isHi = stateCoordinator.getLanguage() == "hi"
 
-            miniAnswerPillView = FloatingMiniAnswerPillView(
+            val newPill = FloatingMiniAnswerPillView(
                 context = this,
                 isHindi = isHi,
                 onOpenSteps = { activeProblem ->
-                    hideMiniAnswerPill()
-                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                    stateCoordinator.executeSolve(activeProblem)
+                    val wasError = miniAnswerPillView?.isErrorState() == true
+                    val wasTextMode = miniAnswerPillView?.isTextPreviewMode() == true
+                    hideMiniAnswerPill(restoreBubble = false)
+                    if (wasError || (wasTextMode && !EquationNormalizer.isLikelyMathExpression(activeProblem))) {
+                        stateCoordinator.equation.value = activeProblem
+                        stateCoordinator.solution.value = null
+                        openHub(FloatingOverlayMode.QUICK_MENU)
+                    } else {
+                        openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                        stateCoordinator.executeSolve(activeProblem)
+                    }
                 },
                 onAutoFill = { ans ->
                     val filled = SmartLensAccessibilityService.instance?.autoFillAnswer(
@@ -755,30 +1120,102 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     ).show()
                 },
                 onExplain = { prob ->
-                    hideMiniAnswerPill()
+                    hideMiniAnswerPill(restoreBubble = false)
                     openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                    stateCoordinator.executeSolve(prob)
+                    Toast.makeText(
+                        this@FloatingSmartLensService,
+                        if (isHi) "🔊 स्टेप-बाय-स्टेप समझा रहे हैं..." else "🔊 Explaining step-by-step...",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    stateCoordinator.executeSolve(prob) { sol ->
+                        if (sol != null && !com.sigmamath.solver.data.engine.SmartMathEngine.isOfflineLimited(sol)) {
+                            audioBridge.getEngine().speakSolution(sol)
+                        }
+                    }
+                },
+                onCopyText = { text ->
+                    stateCoordinator.copyToClipboard(text, "SigmaMath Text")
+                    Toast.makeText(
+                        this@FloatingSmartLensService,
+                        if (isHi) "टेक्स्ट कॉपी किया गया" else "Text copied!",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 },
                 onDismiss = {
-                    hideMiniAnswerPill()
+                    hideMiniAnswerPill(restoreBubble = true)
                 }
             )
-            overlayWindowManager.addViewSafe(miniAnswerPillView!!, pillParams)
+            // Re-clamp Y once real multi-line height is measured so the bottom never clips
+            newPill.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                val measuredH = bottom - top
+                val oldH = oldBottom - oldTop
+                if (measuredH > 0 && measuredH != oldH) {
+                    val bp = overlayWindowManager.bubbleParams ?: return@addOnLayoutChangeListener
+                    val currentLeft = bp.x < overlayWindowManager.screenWidth / 2
+                    val pp = overlayWindowManager.pillParams ?: return@addOnLayoutChangeListener
+                    val maxAllowedY = (overlayWindowManager.screenHeight - overlayWindowManager.cutoutInsetBottom - measuredH - overlayWindowManager.dpToPx(12f))
+                        .coerceAtLeast(overlayWindowManager.cutoutInsetTop + overlayWindowManager.dpToPx(8f))
+                    if (pp.y > maxAllowedY) {
+                        overlayWindowManager.updatePillPosition(v, bp.x, bp.y, currentLeft)
+                    }
+                }
+            }
+            miniAnswerPillView = newPill
+            overlayWindowManager.addViewSafe(newPill, pillParams)
         } else {
             overlayWindowManager.updatePillPosition(miniAnswerPillView, p.x, p.y, isLeftEdge)
         }
-
-        miniAnswerPillView?.setSolution(problem, answer, isCalculating)
     }
 
-    private fun hideMiniAnswerPill() {
+    private fun showMiniAnswerPill(
+        problem: String,
+        answer: String?,
+        isCalculating: Boolean = false,
+        isError: Boolean = false
+    ) {
+        if (isHiddenBySensitiveApp || !isRunning) return
+        ensureMiniPillMounted()
+        miniAnswerPillView?.setSolution(problem, answer, isCalculating, isError)
+    }
+
+    private fun hideMiniAnswerPill(restoreBubble: Boolean = true) {
         miniPillRequestEpoch++
-        if (miniAnswerPillView != null) {
+        val hadPill = miniAnswerPillView != null
+        if (hadPill) {
             val v = miniAnswerPillView
             miniAnswerPillView = null
             v?.animateExit {
                 overlayWindowManager.removeViewSafe(v)
+                if (restoreBubble && isRunning && !isHiddenBySensitiveApp && !isPausedByUser && !isHubOpen) {
+                    lensGestureController.restoreBubbleAfterPill(
+                        bubbleView = bubbleView,
+                        params = overlayWindowManager.bubbleParams,
+                        isHubOpen = isHubOpen
+                    )
+                }
             }
+        } else if (restoreBubble && lensGestureController.isHiddenForPill && isRunning && !isHiddenBySensitiveApp && !isPausedByUser && !isHubOpen) {
+            lensGestureController.restoreBubbleAfterPill(
+                bubbleView = bubbleView,
+                params = overlayWindowManager.bubbleParams,
+                isHubOpen = isHubOpen
+            )
+        }
+    }
+
+    private fun forceRemoveMiniAnswerPill() {
+        miniPillRequestEpoch++
+        miniAnswerPillView?.let { v ->
+            miniAnswerPillView = null
+            v.cancelImmediate()
+            overlayWindowManager.removeViewSafe(v)
+        }
+        if (lensGestureController.isHiddenForPill && isRunning && !isHiddenBySensitiveApp && !isPausedByUser && !isHubOpen) {
+            lensGestureController.restoreBubbleAfterPill(
+                bubbleView = bubbleView,
+                params = overlayWindowManager.bubbleParams,
+                isHubOpen = isHubOpen
+            )
         }
     }
 
@@ -787,7 +1224,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     // ==========================================
     fun openHub(mode: FloatingOverlayMode = FloatingOverlayMode.QUICK_MENU) {
         if (isHiddenBySensitiveApp) return
-        hideMiniAnswerPill()
+        hideMiniAnswerPill(restoreBubble = false)
         lensGestureController.cancelIdleTimer()
         stateCoordinator.refreshLanguageFromPreferences()
         stateCoordinator.overlayMode.value = mode
@@ -828,6 +1265,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     fun closeHub() {
         isHubPinned = false
         invalidatePendingOcr()
+        audioBridge.stop()
         stateCoordinator.cancelActiveSolve()
         if (hubView != null) {
             overlayWindowManager.removeViewSafe(hubView)
@@ -836,13 +1274,23 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         overlayLifecycleOwner?.destroy()
         overlayLifecycleOwner = null
         isHubOpen = false
-        if (!isHiddenBySensitiveApp) {
-            lensGestureController.startIdleTimer(bubbleView, overlayWindowManager.bubbleParams, isOverlayOpen = false)
+        if (!isHiddenBySensitiveApp && !isPausedByUser && isRunning) {
+            if (lensGestureController.isHiddenForPill) {
+                lensGestureController.restoreBubbleAfterPill(
+                    bubbleView = bubbleView,
+                    params = overlayWindowManager.bubbleParams,
+                    isHubOpen = false
+                )
+            } else {
+                lensGestureController.startIdleTimer(bubbleView, overlayWindowManager.bubbleParams, isOverlayOpen = false)
+            }
         }
     }
 
     private fun createHubComposeView(): View {
-        val composeView = ComposeView(this)
+        val composeView = ComposeView(this).apply {
+            contentDescription = SmartLensAccessibilityService.SIGMA_OVERLAY_IGNORE_TAG
+        }
         val lifecycle = OverlayLifecycleOwner()
         lifecycle.attachToComposeView(composeView)
         overlayLifecycleOwner = lifecycle
@@ -902,6 +1350,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 },
                 onSolveEquation = { eq ->
                     invalidatePendingOcr()
+                    audioBridge.stop()
                     stateCoordinator.overlayMode.value = FloatingOverlayMode.SOLUTION_DIALOG
                     updateHubDimensions(FloatingOverlayMode.SOLUTION_DIALOG)
                     stateCoordinator.executeSolve(eq)
@@ -915,6 +1364,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 onLiveCamera = { openLiveCamera() },
                 onOpenHistory = {
                     invalidatePendingOcr()
+                    audioBridge.stop()
                     stateCoordinator.cancelActiveSolve()
                     stateCoordinator.overlayMode.value = FloatingOverlayMode.HISTORY_SHEET
                     updateHubDimensions(FloatingOverlayMode.HISTORY_SHEET)
@@ -922,6 +1372,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 onClose = { closeHub() },
                 onModeChange = { newMode ->
                     invalidatePendingOcr()
+                    if (newMode != FloatingOverlayMode.SOLUTION_DIALOG) {
+                        audioBridge.stop()
+                    }
                     stateCoordinator.cancelActiveSolve()
                     stateCoordinator.overlayMode.value = newMode
                     updateHubDimensions(newMode)
@@ -942,6 +1395,15 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                         bubbleView?.layoutParams?.height = newPx
                         overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
                     }
+                },
+                onResetBubblePosition = {
+                    overlayWindowManager.resetBubblePosition()
+                    applySavedBubbleAppearance(resetPosition = true)
+                    Toast.makeText(
+                        this@FloatingSmartLensService,
+                        if (isHindi) "बबल की स्थिति रीसेट कर दी गई" else "Bubble position reset to default",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 },
                 onStopFloatingService = {
                     closeHub()
@@ -1031,12 +1493,13 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             }
             acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
                 try {
-                    val firstMath = recognizedLines.firstOrNull { EquationNormalizer.isLikelyMathExpression(it) }
+                    val bestMath = recognizedLines.firstOrNull { it.isNotBlank() && EquationNormalizer.isLikelyMathExpression(it) }
+                        ?: SmartLensAccessibilityService.selectBestOcrMathCandidate(recognizedLines.joinToString("\n"))
                     serviceScope.launch(Dispatchers.Main) {
                         if (ocrRequestEpoch != myEpoch || isHiddenBySensitiveApp || !isRunning) return@launch
-                        if (!firstMath.isNullOrBlank()) {
+                        if (!bestMath.isNullOrBlank()) {
                             openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                            stateCoordinator.executeSolve(EquationNormalizer.normalize(firstMath))
+                            stateCoordinator.executeSolve(EquationNormalizer.normalize(bestMath).ifBlank { bestMath })
                         } else {
                             Toast.makeText(
                                 this@FloatingSmartLensService,
@@ -1267,7 +1730,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
 
                 // Completely exclude all SigmaMath overlay surfaces from SurfaceFlinger before screenshot
                 forceRemoveDragHudTooltip()
-                hideMiniAnswerPill()
+                forceRemoveMiniAnswerPill()
                 bubbleView?.visibility = View.GONE
                 areaSnipParams?.let { p ->
                     p.alpha = 0f
@@ -1294,7 +1757,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     openHub(FloatingOverlayMode.RADIAL_QUICK_MENU)
                 }
             }
-        )
+        ).apply {
+            contentDescription = SmartLensAccessibilityService.SIGMA_OVERLAY_IGNORE_TAG
+        }
 
         overlayWindowManager.addViewSafe(areaSnipView!!, snipParams)
     }
@@ -1395,7 +1860,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     private fun removeViews() {
         forceRemoveDragHudTooltip()
         removeAreaSnipView()
-        hideMiniAnswerPill()
+        forceRemoveMiniAnswerPill()
         if (bubbleView != null) {
             overlayWindowManager.removeViewSafe(bubbleView)
             bubbleView = null

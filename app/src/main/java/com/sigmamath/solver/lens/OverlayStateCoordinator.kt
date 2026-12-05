@@ -66,6 +66,10 @@ class OverlayStateCoordinator(
         isHindiState.value = (getLanguage() == "hi")
     }
 
+    fun syncMathEngineNow() {
+        syncMathEngineFromPreferences(context.applicationContext as? SigmaMathApplication)
+    }
+
     private fun syncMathEngineFromPreferences(app: SigmaMathApplication?) {
         val prefs = app?.container?.preferencesManager?.userPreferences?.value ?: return
         SmartMathEngine.updateConfig(

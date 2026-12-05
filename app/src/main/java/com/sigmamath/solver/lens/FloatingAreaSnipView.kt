@@ -217,7 +217,7 @@ class FloatingAreaSnipView(
 
             // Solve / Confirm Button
             val solveBtn = TextView(context).apply {
-                text = if (isHindi) "⚡ हल करें" else "⚡ Solve"
+                text = if (isHindi) "Σ हल करें" else "Σ Solve"
                 textSize = 12.5f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD

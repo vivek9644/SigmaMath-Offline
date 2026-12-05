@@ -24,8 +24,14 @@ class HoverLensView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    enum class LensLockState {
+        SEARCHING,
+        TEXT_LOCKED,
+        MATH_LOCKED
+    }
+
     private val density = resources.displayMetrics.density
-    private var isTargetLocked = false
+    private var lockState: LensLockState = LensLockState.SEARCHING
     private var pulseOffset = 0f
     private var pulseAnimator: ValueAnimator? = null
     private var colorAnimator: ValueAnimator? = null
@@ -33,6 +39,10 @@ class HoverLensView @JvmOverloads constructor(
     private val cyanPrimary = Color.parseColor("#00F2FF")
     private val cyanGlow = Color.parseColor("#3300F2FF")
     private val cyanReticle = Color.parseColor("#B300F2FF")
+
+    private val textPrimary = Color.parseColor("#818CF8")
+    private val textGlow = Color.parseColor("#55818CF8")
+    private val textReticle = Color.parseColor("#CC818CF8")
 
     private val greenPrimary = Color.parseColor("#22C55E")
     private val greenGlow = Color.parseColor("#6622C55E")
@@ -99,19 +109,40 @@ class HoverLensView @JvmOverloads constructor(
         pulseOffset = 0f
     }
 
+    fun getLockState(): LensLockState = lockState
+
     /**
-     * Smooth color morph when lens locks on or loses detected mathematical text.
+     * Backward-compatible boolean lock toggle (maps true -> MATH_LOCKED, false -> SEARCHING).
      */
     fun setTargetLocked(locked: Boolean) {
-        if (isTargetLocked == locked) return
-        isTargetLocked = locked
+        setLockState(if (locked) LensLockState.MATH_LOCKED else LensLockState.SEARCHING)
+    }
+
+    /**
+     * Smooth color morph across SEARCHING (Cyan), TEXT_LOCKED (Indigo), and MATH_LOCKED (Emerald).
+     */
+    fun setLockState(newState: LensLockState) {
+        if (lockState == newState) return
+        lockState = newState
 
         val startPrimary = currentPrimaryColor
-        val endPrimary = if (locked) greenPrimary else cyanPrimary
+        val endPrimary = when (newState) {
+            LensLockState.SEARCHING -> cyanPrimary
+            LensLockState.TEXT_LOCKED -> textPrimary
+            LensLockState.MATH_LOCKED -> greenPrimary
+        }
         val startGlow = currentGlowColor
-        val endGlow = if (locked) greenGlow else cyanGlow
+        val endGlow = when (newState) {
+            LensLockState.SEARCHING -> cyanGlow
+            LensLockState.TEXT_LOCKED -> textGlow
+            LensLockState.MATH_LOCKED -> greenGlow
+        }
         val startReticle = currentReticleColor
-        val endReticle = if (locked) greenReticle else cyanReticle
+        val endReticle = when (newState) {
+            LensLockState.SEARCHING -> cyanReticle
+            LensLockState.TEXT_LOCKED -> textReticle
+            LensLockState.MATH_LOCKED -> greenReticle
+        }
 
         colorAnimator?.cancel()
         val evaluator = ArgbEvaluator()

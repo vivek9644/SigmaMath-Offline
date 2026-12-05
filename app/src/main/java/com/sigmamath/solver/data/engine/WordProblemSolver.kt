@@ -57,9 +57,12 @@ object WordProblemSolver {
         val text = EquationNormalizer.normalizeIndicNumerals(rawInput.trim()).lowercase()
         if (text.length < 6) return false
         val hasNumber = Regex("""\d+(\.\d+)?""").containsMatchIn(text) ||
-                containsAny(text, "पासा", "पासे", "सिक्का", "सिक्के", "ताश", "पत्ते", "dice", "die", "coin", "card", "deck")
+                containsAnyWord(text, "पासा", "पासे", "सिक्का", "सिक्के", "ताश", "पत्ते", "dice", "die", "coin", "card", "deck")
         if (!hasNumber) return false
-        return WORD_TOPIC_HINTS.any { text.contains(it) }
+        return WORD_TOPIC_HINTS.any { hint ->
+            if (hint.all { it.code < 128 } || hint.length <= 3) containsWord(text, hint)
+            else text.contains(hint)
+        }
     }
 
     fun solveOrNull(rawInput: String, isHi: Boolean): MathSolution? {
@@ -204,8 +207,8 @@ object WordProblemSolver {
         }
 
         // Pattern C: Combined (A + B) and A alone given -> find B alone
-        val hasAloneQuery = containsAny(lower, "अकेला", "अकेले", "alone") &&
-                containsAny(lower, "दोनों", "मिलकर", "together", "and")
+        val hasAloneQuery = containsAnyWord(lower, "अकेला", "अकेले", "alone") &&
+                containsAnyWord(lower, "दोनों", "मिलकर", "together", "and")
         if (hasAloneQuery && nums.size >= 2 && nums[0].value > 0 && nums[1].value > 0) {
             val combined = minOf(nums[0].value, nums[1].value)
             val single = maxOf(nums[0].value, nums[1].value)
@@ -244,8 +247,14 @@ object WordProblemSolver {
             }
         }
 
-        // Pattern D: 3 workers/pipes working together
-        if (nums.size >= 3 && containsAny(lower, "तीन", "तीनों", "मिलकर", "together", "c")) {
+        // Pattern D: 3 workers/pipes working together (boundary-safe so 'c' never matches 'can'/'complete'/'each')
+        val timeTaggedCount = nums.count {
+            containsAny(it.afterContext, "दिन", "दिनों", "घंटे", "घंटों", "घण्टे", "मिनट", "day", "days", "hour", "hours", "hr", "min")
+        }
+        val hasThreeWorkerCue = containsAnyWord(lower, "तीन", "तीनों", "three", "third", "c") ||
+                (timeTaggedCount >= 3 && containsAnyWord(lower, "मिलकर", "together") &&
+                        !containsAnyWord(lower, "बाद", "छोड़", "छोड़कर", "after", "left", "leaves"))
+        if (nums.size >= 3 && hasThreeWorkerCue) {
             val a = nums[0].value
             val b = nums[1].value
             val c = nums[2].value
@@ -414,19 +423,19 @@ object WordProblemSolver {
             val ctxBefore = tn.beforeContext
             when {
                 ctxAfter.contains("km/h") || ctxAfter.contains("kmph") || ctxAfter.contains("किमी/घं") || ctxAfter.contains("किलोमीटर प्रति") ||
-                        (ctxAfter.contains("km") && ctxAfter.contains("hour")) -> speedKmh = tn.value
+                        (containsWord(ctxAfter, "km") && containsAnyWord(ctxAfter, "hour", "hours", "hr")) -> speedKmh = tn.value
                 ctxAfter.contains("m/s") || ctxAfter.contains("मी/से") || ctxAfter.contains("मीटर प्रति") -> speedMs = tn.value
-                ctxBefore.contains("चाल") || ctxBefore.contains("गति") || ctxBefore.contains("speed") -> {
+                containsAnyWord(ctxBefore, "चाल", "गति", "speed") -> {
                     if (ctxAfter.contains("मीटर") || ctxAfter.contains("m/s")) speedMs = tn.value else speedKmh = tn.value
                 }
-                ctxAfter.contains("किमी") || ctxAfter.contains("किलोमीटर") || ctxAfter.contains("km") -> distKm = tn.value
+                ctxAfter.contains("किमी") || ctxAfter.contains("किलोमीटर") || containsWord(ctxAfter, "km") -> distKm = tn.value
                 ctxAfter.contains("मीटर") || Regex("""\bm\b""").containsMatchIn(ctxAfter) -> {
                     distM = (distM ?: 0.0) + tn.value
                     meterLengths.add(tn.value)
                 }
-                ctxAfter.contains("सेकंड") || ctxAfter.contains("सेकण्ड") || ctxAfter.contains("sec") -> timeSec = tn.value
-                ctxAfter.contains("मिनट") || ctxAfter.contains("min") -> timeMin = tn.value
-                ctxAfter.contains("घंटे") || ctxAfter.contains("घंटा") || ctxAfter.contains("घण्टे") || ctxAfter.contains("hr") || ctxAfter.contains("hour") -> timeHr = tn.value
+                ctxAfter.contains("सेकंड") || ctxAfter.contains("सेकण्ड") || containsAnyWord(ctxAfter, "sec", "secs", "second", "seconds") -> timeSec = tn.value
+                ctxAfter.contains("मिनट") || containsAnyWord(ctxAfter, "min", "mins", "minute", "minutes") -> timeMin = tn.value
+                ctxAfter.contains("घंटे") || ctxAfter.contains("घंटा") || ctxAfter.contains("घण्टे") || containsAnyWord(ctxAfter, "hr", "hrs", "hour", "hours") -> timeHr = tn.value
             }
         }
 
@@ -538,13 +547,38 @@ object WordProblemSolver {
         )
         if (!isPlDomain || nums.size < 2) return null
 
-        // Subcase 3a: Discount on Marked Price (MP + Discount %)
+        // Subcase 3a: Discount on Marked Price (MP + Discount % -> SP) OR Reverse Discount (SP + Discount % -> MP)
         if (containsAny(lower, "छूट", "बट्टा", "अंकित मूल्य", "discount", "marked price", "mrp")) {
             val pctNum = nums.firstOrNull { isImmediatePercentNumber(it) }
             val priceNum = nums.firstOrNull { it !== pctNum }
             if (pctNum != null && priceNum != null && priceNum.value > 0) {
-                val mp = priceNum.value
                 val d = pctNum.value
+                val hasExplicitSp = containsAny(lower, "विक्रय मूल्य", "बेचकर", "बेचा", "बेचने", "selling price", "sold") &&
+                        !containsAny(lower, "विक्रय मूल्य ज्ञात", "विक्रय मूल्य क्या", "find selling price", "find the selling price")
+                val asksMp = containsAny(lower, "अंकित मूल्य ज्ञात", "अंकित मूल्य क्या", "अंकित मूल्य बता", "find marked price", "find the marked price", "find mrp", "what is the marked price", "what was the marked price") ||
+                        (hasExplicitSp && containsAny(lower, "अंकित मूल्य", "marked price", "mrp"))
+                if (asksMp && d < 100.0) {
+                    val sp = priceNum.value
+                    val mp = (sp * 100.0) / (100.0 - d)
+                    val ansStr = "MP = ₹${fmt(mp)}"
+                    val steps = listOf(
+                        SolutionStep(
+                            1,
+                            if (isHi) "विक्रय मूल्य व छूट% पहचानें" else "Identify SP & Discount%",
+                            "SP = ₹${fmt(sp)}, Discount = ${fmt(d)}%",
+                            "MP = SP × 100 / (100 - ${fmt(d)})"
+                        ),
+                        SolutionStep(
+                            2,
+                            if (isHi) "अंकित मूल्य (MP) की गणना करें" else "Calculate Marked Price (MP)",
+                            "MP = (${fmt(sp)} × 100) / ${fmt(100.0 - d)} = ₹${fmt(mp)}",
+                            ansStr
+                        )
+                    )
+                    return buildSolution(raw, isHi, ansStr, if (isHi) "अंकित मूल्य प्रतिलोम बट्टा सूत्र" else "Reverse Discount Formula (Marked Price)", steps, "MP = (SP × 100) / (100 - D)", if (isHi) "₹${fmt(mp)} पर ${fmt(d)}% छूट = ₹${fmt(sp)} सत्यापित।" else "Verified: ${fmt(d)}% off ₹${fmt(mp)} = ₹${fmt(sp)}.")
+                }
+
+                val mp = priceNum.value
                 val discAmt = mp * d / 100.0
                 val sp = mp - discAmt
                 val ansStr = "SP = ₹${fmt(sp)} (${if (isHi) "छूट" else "Discount"}: ₹${fmt(discAmt)})"
@@ -730,30 +764,78 @@ object WordProblemSolver {
         nums: List<TaggedNumber>,
         isHi: Boolean
     ): MathSolution? {
-        if (!containsAny(lower, "आयु", "उम्र", "age", "ages")) return null
+        if (!containsAnyWord(lower, "आयु", "उम्र", "age", "ages")) return null
 
-        // Subcase 5a: Ratio a:b and Sum or Difference
+        // Subcase 5a: Ratio a:b and Sum or Difference (including future/past time shifts like "5 वर्ष बाद" / "5 years ago")
         val ratioMatch = Regex("""(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)""").find(lower)
         if (ratioMatch != null && nums.size >= 3) {
             val r1 = ratioMatch.groupValues[1].toDouble()
             val r2 = ratioMatch.groupValues[2].toDouble()
-            val totalOrDiff = nums.lastOrNull { it.index !in ratioMatch.range }?.value ?: return null
-            val isDiff = containsAny(lower, "अंतर", "कम", "अधिक", "difference", "older", "younger")
+            val futureShiftMatch = Regex("""(\d+(?:\.\d+)?)\s*(?:वर्ष|वर्षों|साल|years?|yrs?)\s*(?:बाद|पश्चात|पश्चात्|hence|later)""").find(lower)
+                ?: Regex("""\bafter\s+(\d+(?:\.\d+)?)\s*(?:years?|yrs?)""").find(lower)
+            val pastShiftMatch = Regex("""(\d+(?:\.\d+)?)\s*(?:वर्ष|वर्षों|साल|years?|yrs?)\s*(?:पहले|पूर्व|ago|before)""").find(lower)
+                ?: Regex("""\bbefore\s+(\d+(?:\.\d+)?)\s*(?:years?|yrs?)""").find(lower)
+            val shiftMatch = futureShiftMatch ?: pastShiftMatch
+            val shiftYears = shiftMatch?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+            val isFutureShift = futureShiftMatch != null
+
+            val totalOrDiffTag = nums.lastOrNull { tn ->
+                tn.index !in ratioMatch.range && (shiftMatch == null || tn.index !in shiftMatch.range)
+            } ?: return null
+            val rawTotalOrDiff = totalOrDiffTag.value
+            val isDiff = containsAnyWord(lower, "अंतर", "कम", "अधिक", "difference", "older", "younger")
+
+            val effectiveVal = if (!isDiff && shiftYears > 0.0) {
+                if (isFutureShift) rawTotalOrDiff - 2.0 * shiftYears else rawTotalOrDiff + 2.0 * shiftYears
+            } else {
+                rawTotalOrDiff
+            }
+            if (effectiveVal <= 0.0) return null
+
             val unitVal = if (isDiff) {
                 val dRatio = abs(r1 - r2)
                 if (dRatio == 0.0) return null
-                totalOrDiff / dRatio
+                effectiveVal / dRatio
             } else {
                 val sumRatio = r1 + r2
                 if (sumRatio == 0.0) return null
-                totalOrDiff / sumRatio
+                effectiveVal / sumRatio
             }
             val a1 = r1 * unitVal
             val a2 = r2 * unitVal
             val ansStr = "${fmt(a1)} & ${fmt(a2)} ${if (isHi) "वर्ष" else "years"}"
-            val steps = listOf(
-                SolutionStep(1, if (isHi) "आनुपातिक इकाई x मानें" else "Let Ages be ${fmt(r1)}x and ${fmt(r2)}x", "x = ${fmt(totalOrDiff)} / ${fmt(if (isDiff) abs(r1 - r2) else (r1 + r2))} = ${fmt(unitVal)}", "x = ${fmt(unitVal)}"),
-                SolutionStep(2, if (isHi) "दोनों की वर्तमान आयु ज्ञात करें" else "Compute Both Ages", "${fmt(r1)}×${fmt(unitVal)} = ${fmt(a1)}, ${fmt(r2)}×${fmt(unitVal)} = ${fmt(a2)}", ansStr)
+            val steps = mutableListOf<SolutionStep>()
+            if (!isDiff && shiftYears > 0.0) {
+                steps.add(
+                    SolutionStep(
+                        1,
+                        if (isHi) "वर्तमान आयु का योग निकालें" else "Adjust Sum to Present Ages",
+                        if (isFutureShift) {
+                            if (isHi) "${fmt(shiftYears)} वर्ष बाद योग = ${fmt(rawTotalOrDiff)} ⇒ वर्तमान योग = ${fmt(rawTotalOrDiff)} - 2×${fmt(shiftYears)} = ${fmt(effectiveVal)}"
+                            else "Sum after ${fmt(shiftYears)} years = ${fmt(rawTotalOrDiff)} ⇒ Present sum = ${fmt(rawTotalOrDiff)} - 2×${fmt(shiftYears)} = ${fmt(effectiveVal)}"
+                        } else {
+                            if (isHi) "${fmt(shiftYears)} वर्ष पहले योग = ${fmt(rawTotalOrDiff)} ⇒ वर्तमान योग = ${fmt(rawTotalOrDiff)} + 2×${fmt(shiftYears)} = ${fmt(effectiveVal)}"
+                            else "Sum ${fmt(shiftYears)} years ago = ${fmt(rawTotalOrDiff)} ⇒ Present sum = ${fmt(rawTotalOrDiff)} + 2×${fmt(shiftYears)} = ${fmt(effectiveVal)}"
+                        },
+                        "Present Sum = ${fmt(effectiveVal)}"
+                    )
+                )
+            }
+            steps.add(
+                SolutionStep(
+                    steps.size + 1,
+                    if (isHi) "आनुपातिक इकाई x मानें" else "Let Ages be ${fmt(r1)}x and ${fmt(r2)}x",
+                    "x = ${fmt(effectiveVal)} / ${fmt(if (isDiff) abs(r1 - r2) else (r1 + r2))} = ${fmt(unitVal)}",
+                    "x = ${fmt(unitVal)}"
+                )
+            )
+            steps.add(
+                SolutionStep(
+                    steps.size + 1,
+                    if (isHi) "दोनों की वर्तमान आयु ज्ञात करें" else "Compute Both Present Ages",
+                    "${fmt(r1)}×${fmt(unitVal)} = ${fmt(a1)}, ${fmt(r2)}×${fmt(unitVal)} = ${fmt(a2)}",
+                    ansStr
+                )
             )
             return buildSolution(raw, isHi, ansStr, if (isHi) "आयु अनुपात विधि" else "Age Ratio Method", steps, "Age₁ : Age₂ = a : b", if (isHi) "सत्यापित" else "Verified")
         }
@@ -805,7 +887,7 @@ object WordProblemSolver {
         isHi: Boolean
     ): MathSolution? {
         val ratioMatch = Regex("""(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)(?:\s*:\s*(\d+(?:\.\d+)?))?""").find(lower) ?: return null
-        if (containsAny(lower, "आयु", "उम्र", "age")) return null
+        if (containsAnyWord(lower, "आयु", "उम्र", "age", "ages")) return null
         val rParts = listOfNotNull(
             ratioMatch.groupValues[1].toDoubleOrNull(),
             ratioMatch.groupValues[2].toDoubleOrNull(),
@@ -845,7 +927,7 @@ object WordProblemSolver {
         nums: List<TaggedNumber>,
         isHi: Boolean
     ): MathSolution? {
-        if (!containsAny(lower, "औसत", "average", "mean") || containsAny(lower, "चाल", "speed")) return null
+        if (!containsAnyWord(lower, "औसत", "average", "mean") || containsAnyWord(lower, "चाल", "speed")) return null
         if (nums.size < 2) return null
 
         val vals = nums.map { it.value }
@@ -870,18 +952,36 @@ object WordProblemSolver {
     ): MathSolution? {
         if (!containsAny(lower, "प्रतिशत", "%", "percent") || nums.size < 2) return null
 
-        val isIncrease = containsAny(lower, "वृद्धि", "बढ़ा", "बढ़ोतरी", "increase", "increased", "more")
-        val isDecrease = containsAny(lower, "कमी", "घटा", "कम", "decrease", "decreased", "less", "discount")
+        val isIncrease = containsAny(lower, "वृद्धि", "बढ़ा", "बढ़ोतरी", "increase", "increased") || containsAnyWord(lower, "more")
+        val isDecrease = containsAny(lower, "कमी", "घटा", "decrease", "decreased", "discount") ||
+                (containsAnyWord(lower, "कम", "less") && !containsAny(lower, "कम से कम", "कमरा", "कमरे", "कमाई"))
         val isWhatPercent = containsAny(lower, "कितना प्रतिशत", "कितने प्रतिशत", "what percent", "what %")
 
         if (isWhatPercent) {
-            val a = nums[0].value
-            val b = nums[1].value
-            if (b != 0.0) {
-                val pct = (a / b) * 100.0
+            // Semantic base binding: "80 का कितना प्रतिशत 20 है?" or "What percent of 80 is 20?" -> whole = 80, part = 20
+            val wholeTag = nums.firstOrNull {
+                Regex("""^\s*(?:का|के|की)(?=\s|$|[.,?।])""").containsMatchIn(it.afterContext) ||
+                        Regex("""\bof\s*$""").containsMatchIn(it.beforeContext)
+            }
+            val part: Double
+            val whole: Double
+            if (wholeTag != null) {
+                whole = wholeTag.value
+                part = nums.firstOrNull { it !== wholeTag }?.value ?: return null
+            } else {
+                part = nums[0].value
+                whole = nums[1].value
+            }
+            if (whole != 0.0) {
+                val pct = (part / whole) * 100.0
                 val ansStr = "${fmt(pct)}%"
                 val steps = listOf(
-                    SolutionStep(1, if (isHi) "प्रतिशत अनुपात सूत्र" else "Apply Percentage Ratio Formula", "(${fmt(a)} / ${fmt(b)}) × 100 = $ansStr", "($a / $b) × 100 = $ansStr")
+                    SolutionStep(
+                        1,
+                        if (isHi) "प्रतिशत अनुपात सूत्र" else "Apply Percentage Ratio Formula",
+                        "(${fmt(part)} / ${fmt(whole)}) × 100 = $ansStr",
+                        "(${fmt(part)} / ${fmt(whole)}) × 100 = $ansStr"
+                    )
                 )
                 return buildSolution(raw, isHi, ansStr, if (isHi) "प्रतिशत तुलना विधि" else "Percentage Comparison", steps, "Percent = (Part / Whole) × 100", if (isHi) "सत्यापित" else "Verified")
             }
@@ -924,6 +1024,27 @@ object WordProblemSolver {
 
     private fun containsAny(text: String, vararg terms: String): Boolean =
         terms.any { text.contains(it) }
+
+    private fun containsWord(text: String, term: String): Boolean {
+        if (term.isEmpty()) return false
+        val escaped = Regex.escape(term)
+        val first = term.first()
+        val last = term.last()
+        val prefix = when {
+            first in '\u0900'..'\u097F' -> "(?<![\\u0900-\\u097F])"
+            first.isLetterOrDigit() -> "(?<![a-zA-Z0-9])"
+            else -> ""
+        }
+        val suffix = when {
+            last in '\u0900'..'\u097F' -> "(?![\\u0900-\\u097F])"
+            last.isLetterOrDigit() -> "(?![a-zA-Z0-9])"
+            else -> ""
+        }
+        return Regex("$prefix$escaped$suffix").containsMatchIn(text)
+    }
+
+    private fun containsAnyWord(text: String, vararg terms: String): Boolean =
+        terms.any { containsWord(text, it) }
 
     private fun fmt(d: Double): String {
         val roundedInt = d.roundToLong()

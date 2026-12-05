@@ -18,13 +18,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * LensGestureController: Explicit Finite State Machine (FSM) handling touch events,
- * hover-lens morphing, gesture-safe edge snapping / free-float placement, and subtle idle dimming.
- *
- * Anti-Edge-Back Design:
- * - Never pushes the bubble half-off-screen into Android's edge Back-Swipe strip.
- * - Idle state dims opacity + subtly scales down while remaining 100% inside gesture-safe bounds.
- * - Supports both Safe Edge Snap and Free-Float mode (stays wherever the user drops it).
+ * LensGestureController: Unified Finite State Machine (FSM) driving:
+ * 1. Normal Floating Bubble Single Tap (Popup Hub) & Long Press (Quick Capture).
+ * 2. Hi Translate-Style Finger-Above Smart Magnifier Mode during Drag.
+ * 3. Pill-Coordinated Bubble Auto-Hide ([BubbleVisualState.HIDDEN_FOR_PILL]) and instant Restore on Pill Close.
+ * 4. Smart Edge Docking ([BubbleVisualState.DOCKED_EDGE_ARROW]):
+ *    - Snaps to nearest screen edge in active visible state, then docks into a compact
+ *      Edge Arrow Handle after 3 seconds of inactivity.
+ *    - Single Tap on Edge Arrow Handle smoothly restores the active `"Σ"` bubble.
+ *    - Direct Drag from Edge Arrow Handle seamlessly launches Smart Magnifier Mode.
+ *    - Keeps Android Back-Swipe gestures unblocked via compact bounded gesture exclusion.
  */
 class LensGestureController(
     private val context: Context,
@@ -33,9 +36,16 @@ class LensGestureController(
     private val callbacks: Callbacks
 ) {
 
+    companion object {
+        const val AUTO_DOCK_IDLE_DELAY_MS = 3000L
+        const val LONG_PRESS_TIMEOUT_MS = 480L
+    }
+
     enum class BubbleVisualState {
         IDLE_VISIBLE,
         IDLE_DIMMED,
+        DOCKED_EDGE_ARROW,
+        HIDDEN_FOR_PILL,
         TOUCH_ARMED,
         DRAGGING_HOVER_LENS,
         LONG_PRESS_TRIGGERED,
@@ -49,21 +59,37 @@ class LensGestureController(
         fun onBubbleDragMoved(rawX: Float, rawY: Float)
         fun onBubbleDropped(dropX: Int, dropY: Int, bubbleX: Int, bubbleY: Int)
         fun onTransformToHoverLens(isHover: Boolean, newSizePx: Int)
+        fun onEdgeDockVisualChanged(
+            isDocked: Boolean,
+            edge: EdgeDockHandleView.DockEdge,
+            newWidthPx: Int,
+            newHeightPx: Int
+        ) {}
+        fun onBubbleRestoredFromDock() {}
     }
 
     var currentState: BubbleVisualState = BubbleVisualState.IDLE_VISIBLE
+        private set
+
+    var dockedEdge: EdgeDockHandleView.DockEdge = EdgeDockHandleView.DockEdge.LEFT
         private set
 
     val isDragging: Boolean
         get() = currentState == BubbleVisualState.DRAGGING_HOVER_LENS
 
     val isDockedToEdge: Boolean
-        get() = currentState == BubbleVisualState.IDLE_DIMMED
+        get() = currentState == BubbleVisualState.DOCKED_EDGE_ARROW ||
+            currentState == BubbleVisualState.IDLE_DIMMED
+
+    val isHiddenForPill: Boolean
+        get() = currentState == BubbleVisualState.HIDDEN_FOR_PILL
 
     private var initialX = 0
     private var initialY = 0
     private var initialTouchX = 0f
     private var initialTouchY = 0f
+    private var touchStartedFromDock = false
+    private var lastMagnifierPos: OverlayWindowManager.MagnifierPosition? = null
 
     private var idleJob: Job? = null
     private var longPressJob: Job? = null
@@ -72,6 +98,10 @@ class LensGestureController(
     private var normalSizePx = windowManager.dpToPx(56f)
     private val lensSizePx = windowManager.dpToPx(72f)
     private val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.coerceAtLeast(windowManager.dpToPx(6f))
+
+    fun getLensSizePx(): Int = lensSizePx
+
+    fun getNormalSizePx(): Int = normalSizePx
 
     fun updateNormalSize(sizePx: Int) {
         normalSizePx = sizePx.coerceAtLeast(windowManager.dpToPx(36f))
@@ -85,11 +115,15 @@ class LensGestureController(
 
     fun startIdleTimer(bubbleView: View?, params: WindowManager.LayoutParams?, isOverlayOpen: Boolean) {
         cancelIdleTimer()
-        if (isOverlayOpen) return
+        if (isOverlayOpen || currentState == BubbleVisualState.HIDDEN_FOR_PILL) return
         idleJob = serviceScope.launch {
-            delay(3500L)
+            delay(AUTO_DOCK_IDLE_DELAY_MS)
             if (!isOverlayOpen && currentState == BubbleVisualState.IDLE_VISIBLE) {
-                dimIdleBubbleSafely(bubbleView, params)
+                if (windowManager.isEdgeSnapEnabled()) {
+                    dockBubbleToEdgeArrow(bubbleView, params)
+                } else {
+                    dimIdleBubbleSafely(bubbleView, params)
+                }
             }
         }
     }
@@ -104,8 +138,13 @@ class LensGestureController(
         longPressJob?.cancel()
         longPressJob = null
         cancelActiveAnimations(bubbleView)
+        touchStartedFromDock = false
+        lastMagnifierPos = null
         if (currentState == BubbleVisualState.DRAGGING_HOVER_LENS) {
             callbacks.onTransformToHoverLens(false, normalSizePx)
+        }
+        if (currentState == BubbleVisualState.DOCKED_EDGE_ARROW) {
+            callbacks.onEdgeDockVisualChanged(false, dockedEdge, normalSizePx, normalSizePx)
         }
         currentState = BubbleVisualState.IDLE_VISIBLE
     }
@@ -114,26 +153,150 @@ class LensGestureController(
         cancelPendingGestures(bubbleView)
     }
 
+    /**
+     * Immediately hides the floating bubble when an Answer Pill or Copy/Solve Text Card opens
+     * so the screen remains clean and unobstructed.
+     */
+    fun hideBubbleForPill(bubbleView: View?) {
+        cancelIdleTimer()
+        longPressJob?.cancel()
+        longPressJob = null
+        cancelActiveAnimations(bubbleView)
+        touchStartedFromDock = false
+        if (currentState == BubbleVisualState.DRAGGING_HOVER_LENS) {
+            callbacks.onTransformToHoverLens(false, normalSizePx)
+        }
+        if (currentState == BubbleVisualState.DOCKED_EDGE_ARROW) {
+            callbacks.onEdgeDockVisualChanged(false, dockedEdge, normalSizePx, normalSizePx)
+        }
+        currentState = BubbleVisualState.HIDDEN_FOR_PILL
+        bubbleView?.visibility = View.GONE
+    }
+
+    /**
+     * Restores the floating bubble into its active visible state at the nearest safe edge
+     * immediately after the Answer/Text Pill closes, then schedules the 3-second auto-dock timer.
+     */
+    fun restoreBubbleAfterPill(
+        bubbleView: View?,
+        params: WindowManager.LayoutParams?,
+        isHubOpen: Boolean = false
+    ) {
+        val v = bubbleView ?: return
+        val p = params ?: return
+        if (currentState != BubbleVisualState.HIDDEN_FOR_PILL && v.visibility == View.VISIBLE) {
+            return
+        }
+
+        cancelActiveAnimations(v)
+        p.width = normalSizePx
+        p.height = normalSizePx
+        v.layoutParams?.width = normalSizePx
+        v.layoutParams?.height = normalSizePx
+        callbacks.onEdgeDockVisualChanged(false, dockedEdge, normalSizePx, normalSizePx)
+
+        val isLeft = (p.x + normalSizePx / 2) < windowManager.screenWidth / 2
+        dockedEdge = if (isLeft) EdgeDockHandleView.DockEdge.LEFT else EdgeDockHandleView.DockEdge.RIGHT
+        if (windowManager.isEdgeSnapEnabled()) {
+            p.x = if (isLeft) windowManager.safeRestingLeftX() else windowManager.safeRestingRightX(normalSizePx)
+        }
+        windowManager.clampInsideScreen(p, normalSizePx, normalSizePx)
+        windowManager.updateViewLayoutSafe(v, p)
+
+        v.visibility = View.VISIBLE
+        v.alpha = 0.25f
+        v.scaleX = 0.85f
+        v.scaleY = 0.85f
+        v.animate()
+            .alpha(1.0f)
+            .scaleX(1.0f)
+            .scaleY(1.0f)
+            .setDuration(180L)
+            .setInterpolator(OvershootInterpolator(1.08f))
+            .start()
+
+        currentState = BubbleVisualState.IDLE_VISIBLE
+        if (!isHubOpen) {
+            startIdleTimer(v, p, isOverlayOpen = false)
+        }
+    }
+
+    /**
+     * Tucks the bubble neatly into the nearest screen edge as a compact Edge Arrow Handle.
+     */
+    fun dockBubbleToEdgeArrow(bubbleView: View?, params: WindowManager.LayoutParams?) {
+        val v = bubbleView ?: return
+        val p = params ?: return
+        if (currentState != BubbleVisualState.IDLE_VISIBLE &&
+            currentState != BubbleVisualState.SNAPPING_TO_EDGE
+        ) {
+            return
+        }
+
+        cancelActiveAnimations(v)
+        val isLeft = (p.x + normalSizePx / 2) < windowManager.screenWidth / 2
+        dockedEdge = if (isLeft) EdgeDockHandleView.DockEdge.LEFT else EdgeDockHandleView.DockEdge.RIGHT
+
+        val dockW = windowManager.dockHandleTouchWidthPx()
+        val dockH = windowManager.dockHandleHeightPx()
+        val targetX = if (isLeft) windowManager.dockHandleLeftX() else windowManager.dockHandleRightX()
+        val minY = (windowManager.cutoutInsetTop + windowManager.dpToPx(8f)).coerceAtLeast(0)
+        val maxY = (windowManager.screenHeight - windowManager.cutoutInsetBottom - dockH - windowManager.dpToPx(16f))
+            .coerceAtLeast(minY)
+
+        currentState = BubbleVisualState.DOCKED_EDGE_ARROW
+        p.width = dockW
+        p.height = dockH
+        p.x = targetX
+        p.y = p.y.coerceIn(minY, maxY)
+        v.layoutParams?.width = dockW
+        v.layoutParams?.height = dockH
+        callbacks.onEdgeDockVisualChanged(true, dockedEdge, dockW, dockH)
+        windowManager.updateViewLayoutSafe(v, p)
+
+        v.alpha = 0.88f
+        v.scaleX = 1.0f
+        v.scaleY = 1.0f
+    }
+
+    /**
+     * Restores the active `"Σ"` floating bubble from its docked Edge Arrow Handle (or dimmed state).
+     */
     fun restoreFullBubbleAppearance(bubbleView: View?, params: WindowManager.LayoutParams?) {
         val v = bubbleView ?: return
         val p = params ?: return
 
+        val wasDocked = currentState == BubbleVisualState.DOCKED_EDGE_ARROW
         cancelActiveAnimations(v)
+
+        if (wasDocked) {
+            p.width = normalSizePx
+            p.height = normalSizePx
+            v.layoutParams?.width = normalSizePx
+            v.layoutParams?.height = normalSizePx
+            p.x = if (dockedEdge == EdgeDockHandleView.DockEdge.LEFT) {
+                windowManager.safeRestingLeftX()
+            } else {
+                windowManager.safeRestingRightX(normalSizePx)
+            }
+            callbacks.onEdgeDockVisualChanged(false, dockedEdge, normalSizePx, normalSizePx)
+        }
 
         // Ensure bubble is always clamped inside gesture-safe screen margins
         val beforeX = p.x
         val beforeY = p.y
         windowManager.clampInsideScreen(p, normalSizePx, normalSizePx)
-        if (p.x != beforeX || p.y != beforeY) {
+        if (wasDocked || p.x != beforeX || p.y != beforeY) {
             windowManager.updateViewLayoutSafe(v, p)
         }
 
-        if (v.alpha < 0.99f || v.scaleX < 0.99f || v.scaleY < 0.99f) {
+        v.visibility = View.VISIBLE
+        if (v.alpha < 0.99f || v.scaleX < 0.99f || v.scaleY < 0.99f || wasDocked) {
             v.animate()
                 .alpha(1.0f)
                 .scaleX(1.0f)
                 .scaleY(1.0f)
-                .setDuration(140L)
+                .setDuration(150L)
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         } else {
@@ -142,14 +305,20 @@ class LensGestureController(
             v.scaleY = 1.0f
         }
 
-        if (currentState == BubbleVisualState.IDLE_DIMMED || currentState == BubbleVisualState.SNAPPING_TO_EDGE) {
+        if (currentState == BubbleVisualState.IDLE_DIMMED ||
+            currentState == BubbleVisualState.DOCKED_EDGE_ARROW ||
+            currentState == BubbleVisualState.SNAPPING_TO_EDGE ||
+            currentState == BubbleVisualState.HIDDEN_FOR_PILL
+        ) {
             currentState = BubbleVisualState.IDLE_VISIBLE
+            if (wasDocked) {
+                callbacks.onBubbleRestoredFromDock()
+            }
         }
     }
 
     /**
-     * Gentle idle dimming that stays 100% inside gesture-safe bounds (never slides off-screen
-     * into Android's Back-Swipe trigger strip).
+     * Gentle idle dimming used only when the user explicitly selects Free-Float mode (Edge Snap off).
      */
     private fun dimIdleBubbleSafely(bubbleView: View?, params: WindowManager.LayoutParams?) {
         val v = bubbleView ?: return
@@ -176,12 +345,19 @@ class LensGestureController(
         params: WindowManager.LayoutParams?,
         currentX: Int,
         currentY: Int,
+        startAutoDockTimer: Boolean = true,
         onSnapEnd: (() -> Unit)? = null
     ) {
         val p = params ?: return
         val v = bubbleView ?: return
 
         cancelActiveAnimations(v)
+        p.width = normalSizePx
+        p.height = normalSizePx
+        v.layoutParams?.width = normalSizePx
+        v.layoutParams?.height = normalSizePx
+        callbacks.onEdgeDockVisualChanged(false, dockedEdge, normalSizePx, normalSizePx)
+
         v.alpha = 1.0f
         v.scaleX = 1.0f
         v.scaleY = 1.0f
@@ -200,18 +376,21 @@ class LensGestureController(
             windowManager.updateViewLayoutSafe(v, p)
             windowManager.saveBubblePosition(p.x, p.y)
             onSnapEnd?.invoke()
-            startIdleTimer(v, p, isOverlayOpen = false)
+            if (startAutoDockTimer && currentState == BubbleVisualState.IDLE_VISIBLE) {
+                startIdleTimer(v, p, isOverlayOpen = false)
+            }
             return
         }
 
-        // Safe Edge-Snap Mode: snap smoothly to gesture-safe left or right resting margin
+        // Safe Edge-Snap Mode: snap smoothly to nearest gesture-safe edge, then auto-dock after 3s
         currentState = BubbleVisualState.SNAPPING_TO_EDGE
         val isLeft = (currentX + normalSizePx / 2) < windowManager.screenWidth / 2
+        dockedEdge = if (isLeft) EdgeDockHandleView.DockEdge.LEFT else EdgeDockHandleView.DockEdge.RIGHT
         val targetX = if (isLeft) minX else maxX
 
         var wasCancelled = false
         activePositionAnimator = ValueAnimator.ofInt(currentX, targetX).apply {
-            duration = 250L
+            duration = 240L
             interpolator = OvershootInterpolator(1.05f)
             addUpdateListener { va ->
                 if (currentState != BubbleVisualState.SNAPPING_TO_EDGE) {
@@ -238,7 +417,9 @@ class LensGestureController(
                         currentState = BubbleVisualState.IDLE_VISIBLE
                         windowManager.saveBubblePosition(targetX, p.y)
                         onSnapEnd?.invoke()
-                        startIdleTimer(v, p, isOverlayOpen = false)
+                        if (startAutoDockTimer && currentState == BubbleVisualState.IDLE_VISIBLE) {
+                            startIdleTimer(v, p, isOverlayOpen = false)
+                        }
                     }
                 }
             })
@@ -252,20 +433,29 @@ class LensGestureController(
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     cancelIdleTimer()
-                    restoreFullBubbleAppearance(bubbleView, params)
+                    val wasDockedArrow = currentState == BubbleVisualState.DOCKED_EDGE_ARROW
+                    touchStartedFromDock = wasDockedArrow
+                    if (!wasDockedArrow) {
+                        restoreFullBubbleAppearance(bubbleView, params)
+                    } else {
+                        cancelActiveAnimations(bubbleView)
+                    }
                     currentState = BubbleVisualState.TOUCH_ARMED
 
                     initialX = params.x
                     initialY = params.y
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
+                    lastMagnifierPos = null
 
                     longPressJob?.cancel()
-                    longPressJob = serviceScope.launch {
-                        delay(480L)
-                        if (currentState == BubbleVisualState.TOUCH_ARMED) {
-                            currentState = BubbleVisualState.LONG_PRESS_TRIGGERED
-                            callbacks.onBubbleLongPressed()
+                    if (!wasDockedArrow) {
+                        longPressJob = serviceScope.launch {
+                            delay(LONG_PRESS_TIMEOUT_MS)
+                            if (currentState == BubbleVisualState.TOUCH_ARMED) {
+                                currentState = BubbleVisualState.LONG_PRESS_TRIGGERED
+                                callbacks.onBubbleLongPressed()
+                            }
                         }
                     }
                     true
@@ -275,6 +465,8 @@ class LensGestureController(
                     if (currentState == BubbleVisualState.LONG_PRESS_TRIGGERED ||
                         currentState == BubbleVisualState.IDLE_VISIBLE ||
                         currentState == BubbleVisualState.IDLE_DIMMED ||
+                        currentState == BubbleVisualState.DOCKED_EDGE_ARROW ||
+                        currentState == BubbleVisualState.HIDDEN_FOR_PILL ||
                         currentState == BubbleVisualState.SNAPPING_TO_EDGE
                     ) {
                         return@setOnTouchListener true
@@ -289,22 +481,30 @@ class LensGestureController(
                         }
                         longPressJob?.cancel()
                         longPressJob = null
+                        if (touchStartedFromDock) {
+                            // Seamless Direct-Drag from Edge Arrow Handle -> straight into Smart Magnifier!
+                            callbacks.onEdgeDockVisualChanged(false, dockedEdge, lensSizePx, lensSizePx)
+                            touchStartedFromDock = false
+                        }
                         currentState = BubbleVisualState.DRAGGING_HOVER_LENS
                         callbacks.onBubbleDragStarted()
                         callbacks.onTransformToHoverLens(true, lensSizePx)
                     }
 
                     if (currentState == BubbleVisualState.DRAGGING_HOVER_LENS) {
-                        val minDragX = 0
-                        val maxDragX = (windowManager.screenWidth - lensSizePx).coerceAtLeast(0)
-                        val minDragY = windowManager.cutoutInsetTop
-                        val maxDragY = (windowManager.screenHeight - windowManager.cutoutInsetBottom - lensSizePx / 2)
-                            .coerceAtLeast(minDragY)
-
-                        params.x = (initialX + dx).coerceIn(minDragX, maxDragX)
-                        params.y = (initialY + dy).coerceIn(minDragY, maxDragY)
+                        val magPos = windowManager.computeMagnifierPosition(
+                            fingerRawX = event.rawX,
+                            fingerRawY = event.rawY,
+                            lensSizePx = lensSizePx
+                        )
+                        lastMagnifierPos = magPos
+                        params.x = magPos.windowX
+                        params.y = magPos.windowY
                         windowManager.updateViewLayoutSafe(bubbleView, params)
-                        callbacks.onBubbleDragMoved(event.rawX, event.rawY)
+                        callbacks.onBubbleDragMoved(
+                            magPos.aimCenterX.toFloat(),
+                            magPos.aimCenterY.toFloat()
+                        )
                     }
                     true
                 }
@@ -316,20 +516,50 @@ class LensGestureController(
                     when (currentState) {
                         BubbleVisualState.DRAGGING_HOVER_LENS -> {
                             currentState = BubbleVisualState.IDLE_VISIBLE
+                            val finalMag = lastMagnifierPos ?: windowManager.computeMagnifierPosition(
+                                fingerRawX = event.rawX,
+                                fingerRawY = event.rawY,
+                                lensSizePx = lensSizePx
+                            )
+                            lastMagnifierPos = null
+                            // Place bubble smoothly near release coordinates before snap/dock
+                            val releaseBubbleX = (event.rawX.toInt() - normalSizePx / 2)
+                                .coerceIn(0, (windowManager.screenWidth - normalSizePx).coerceAtLeast(0))
+                            val releaseBubbleY = (event.rawY.toInt() - normalSizePx / 2)
+                                .coerceIn(
+                                    windowManager.cutoutInsetTop,
+                                    (windowManager.screenHeight - windowManager.cutoutInsetBottom - normalSizePx)
+                                        .coerceAtLeast(windowManager.cutoutInsetTop)
+                                )
+                            params.x = releaseBubbleX
+                            params.y = releaseBubbleY
                             callbacks.onTransformToHoverLens(false, normalSizePx)
-                            val dropX = event.rawX.toInt()
-                            val dropY = event.rawY.toInt()
-                            callbacks.onBubbleDropped(dropX, dropY, params.x, params.y)
+                            callbacks.onBubbleDropped(
+                                dropX = finalMag.aimCenterX,
+                                dropY = finalMag.aimCenterY,
+                                bubbleX = releaseBubbleX,
+                                bubbleY = releaseBubbleY
+                            )
                             windowManager.saveBubblePosition(params.x, params.y)
                         }
                         BubbleVisualState.TOUCH_ARMED -> {
-                            currentState = BubbleVisualState.IDLE_VISIBLE
-                            callbacks.onBubbleClicked()
+                            if (touchStartedFromDock) {
+                                // Single Tap on Docked Edge Arrow Handle -> restore full active bubble!
+                                touchStartedFromDock = false
+                                currentState = BubbleVisualState.DOCKED_EDGE_ARROW
+                                restoreFullBubbleAppearance(bubbleView, params)
+                                startIdleTimer(bubbleView, params, isOverlayOpen = false)
+                            } else {
+                                currentState = BubbleVisualState.IDLE_VISIBLE
+                                callbacks.onBubbleClicked()
+                            }
                         }
                         BubbleVisualState.LONG_PRESS_TRIGGERED -> {
                             currentState = BubbleVisualState.IDLE_VISIBLE
+                            startIdleTimer(bubbleView, params, isOverlayOpen = false)
                         }
                         else -> {
+                            touchStartedFromDock = false
                             currentState = BubbleVisualState.IDLE_VISIBLE
                         }
                     }
@@ -339,11 +569,18 @@ class LensGestureController(
                 MotionEvent.ACTION_CANCEL -> {
                     longPressJob?.cancel()
                     longPressJob = null
+                    lastMagnifierPos = null
                     if (currentState == BubbleVisualState.DRAGGING_HOVER_LENS) {
                         callbacks.onTransformToHoverLens(false, normalSizePx)
                     }
-                    currentState = BubbleVisualState.IDLE_VISIBLE
-                    startIdleTimer(bubbleView, params, isOverlayOpen = false)
+                    if (touchStartedFromDock) {
+                        touchStartedFromDock = false
+                        currentState = BubbleVisualState.IDLE_VISIBLE
+                        dockBubbleToEdgeArrow(bubbleView, params)
+                    } else {
+                        currentState = BubbleVisualState.IDLE_VISIBLE
+                        startIdleTimer(bubbleView, params, isOverlayOpen = false)
+                    }
                     true
                 }
 

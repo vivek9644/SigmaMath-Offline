@@ -319,15 +319,15 @@ object AdvancedWordProblemDomains {
                 }
             } else {
                 val (fav, descHi, descEn) = when {
-                    containsAny(lower, "सम", "even") -> Triple(3L, "सम संख्याएँ = {2, 4, 6} ⇒ 3 अनुकूल परिणाम", "Even numbers = {2, 4, 6} ⇒ 3 favorable outcomes")
-                    containsAny(lower, "विषम", "odd") -> Triple(3L, "विषम संख्याएँ = {1, 3, 5} ⇒ 3 अनुकूल परिणाम", "Odd numbers = {1, 3, 5} ⇒ 3 favorable outcomes")
-                    containsAny(lower, "अभाज्य", "prime") -> Triple(3L, "अभाज्य संख्याएँ = {2, 3, 5} ⇒ 3 अनुकूल परिणाम", "Prime numbers = {2, 3, 5} ⇒ 3 favorable outcomes")
-                    containsAny(lower, "अधिक", "बड़ी", "greater than", "more than") -> {
+                    containsAnyWord(lower, "सम", "even") -> Triple(3L, "सम संख्याएँ = {2, 4, 6} ⇒ 3 अनुकूल परिणाम", "Even numbers = {2, 4, 6} ⇒ 3 favorable outcomes")
+                    containsAnyWord(lower, "विषम", "odd") -> Triple(3L, "विषम संख्याएँ = {1, 3, 5} ⇒ 3 अनुकूल परिणाम", "Odd numbers = {1, 3, 5} ⇒ 3 favorable outcomes")
+                    containsAnyWord(lower, "अभाज्य", "prime") -> Triple(3L, "अभाज्य संख्याएँ = {2, 3, 5} ⇒ 3 अनुकूल परिणाम", "Prime numbers = {2, 3, 5} ⇒ 3 favorable outcomes")
+                    containsAnyWord(lower, "अधिक", "बड़ी", "बड़ा", "greater than", "more than") -> {
                         val k = nums.lastOrNull { it.value.roundToLong() in 1L..6L }?.value?.roundToLong() ?: 4L
                         val f = (6L - k).coerceIn(0L, 6L)
                         Triple(f, "$k से बड़े अंक ⇒ $f अनुकूल परिणाम (कुल 6 में से)", "Numbers > $k ⇒ $f favorable out of 6")
                     }
-                    containsAny(lower, "कम", "छोटी", "less than") -> {
+                    (containsAnyWord(lower, "कम", "छोटी", "छोटा", "less than") && !containsAny(lower, "कम से कम", "at least")) -> {
                         val k = nums.lastOrNull { it.value.roundToLong() in 1L..6L }?.value?.roundToLong() ?: 4L
                         val f = (k - 1L).coerceIn(0L, 6L)
                         Triple(f, "$k से छोटे अंक ⇒ $f अनुकूल परिणाम (कुल 6 में से)", "Numbers < $k ⇒ $f favorable out of 6")
@@ -444,7 +444,13 @@ object AdvancedWordProblemDomains {
 
             val milk = totalVol * r1a / (r1a + r1b)
             val water = totalVol * r1b / (r1a + r1b)
-            val unit = if (containsAny(lower, "लीटर", "liter", "litre", "l")) (if (isHi) "लीटर" else "L") else (if (isHi) "इकाई" else "units")
+            val unit = when {
+                containsAnyWord(lower, "किग्रा", "किलोग्राम", "किलो", "kg", "kilogram", "kilograms") -> if (isHi) "किग्रा" else "kg"
+                containsAnyWord(lower, "ग्राम", "gram", "grams", "gm", "g") -> if (isHi) "ग्राम" else "g"
+                containsAnyWord(lower, "मिली", "मिलीलीटर", "ml", "milliliter", "millilitre") -> if (isHi) "मिली" else "ml"
+                containsAnyWord(lower, "लीटर", "liter", "liters", "litre", "litres", "l") -> if (isHi) "लीटर" else "L"
+                else -> if (isHi) "इकाई" else "units"
+            }
 
             // If a second target ratio is specified -> find water (or milk) to add!
             if (ratios.size >= 2) {
@@ -505,7 +511,14 @@ object AdvancedWordProblemDomains {
         }
 
         // Subcase B: Rule of Alligation (3 values: Cheaper C, Dearer D, Mean M -> Ratio (D - M) : (M - C))
-        if (nums.size == 3 && containsAny(lower, "अनुपात", "मिश्रण", "पृथ्थीकरण", "ratio", "alligation", "mixture", "mix")) {
+        val hasAlligationCue = containsAny(
+            lower,
+            "पृथ्थीकरण", "alligation", "सस्ता", "महँगा", "महंगा", "cheaper", "dearer",
+            "मूल्य", "भाव", "दर", "रुपये", "rs", "price", "cost", "worth", "rate",
+            "प्रति", "per", "औसत", "mean", "average", "%", "सांद्रता", "concentration",
+            "in what ratio", "किस अनुपात", "mixed", "मिलाया", "मिलाएं", "मिलाएँ"
+        )
+        if (nums.size == 3 && hasAlligationCue && containsAny(lower, "अनुपात", "मिश्रण", "पृथ्थीकरण", "ratio", "alligation", "mixture", "mix")) {
             val sorted = nums.map { it.value }.sorted()
             val c = sorted[0]
             val m = sorted[1]
@@ -567,10 +580,57 @@ object AdvancedWordProblemDomains {
         val asksArea = containsAny(lower, "क्षेत्रफल", "area", "surface")
         val asksVol = containsAny(lower, "आयतन", "volume")
 
-        // 1. Circle (वृत्त)
+        // 1. Circle (वृत्त) — supports Forward (r/d -> Area/Circumference) & Reverse (Area/Circumference -> r/d)
         if (containsAny(lower, "वृत्त", "circle")) {
             val rawVal = nums[0].value
             if (rawVal <= 0) return null
+            val asksDiameter = containsAny(lower, "व्यास ज्ञात", "व्यास क्या", "व्यास बता", "find diameter", "find the diameter", "what is the diameter")
+            val asksRadius = containsAny(lower, "त्रिज्या ज्ञात", "त्रिज्या क्या", "त्रिज्या बता", "find radius", "find the radius", "what is the radius") ||
+                    (containsAny(lower, "त्रिज्या", "radius") && (containsAny(nums[0].beforeContext, "क्षेत्रफल", "area", "परिधि", "circumference") || containsAny(nums[0].afterContext, "वर्ग", "sq", "²", "^2")))
+            val areaGiven = containsAny(nums[0].beforeContext, "क्षेत्रफल", "area") || containsAny(nums[0].afterContext, "वर्ग", "sq", "²", "^2")
+            val circGiven = containsAny(nums[0].beforeContext, "परिधि", "circumference")
+
+            if ((asksRadius || asksDiameter) && (areaGiven || circGiven || (asksArea && !containsAny(nums[0].beforeContext, "त्रिज्या", "radius", "व्यास", "diameter")) || (asksPerim && !containsAny(nums[0].beforeContext, "त्रिज्या", "radius", "व्यास", "diameter")))) {
+                val useCirc = circGiven || (!areaGiven && asksPerim)
+                val r: Double
+                val piNote: String
+                if (useCirc) {
+                    val r22 = rawVal * 7.0 / 44.0
+                    val isClean22 = abs(r22 * 2.0 - (r22 * 2.0).roundToLong()) < 1e-6
+                    r = if (isClean22) r22 else rawVal / (2.0 * PI)
+                    piNote = if (isClean22) "π = 22/7" else "π ≈ 3.1416"
+                } else {
+                    val r22 = sqrt(rawVal * 7.0 / 22.0)
+                    val isClean22 = abs(r22 * 2.0 - (r22 * 2.0).roundToLong()) < 1e-6
+                    r = if (isClean22) r22 else sqrt(rawVal / PI)
+                    piNote = if (isClean22) "π = 22/7" else "π ≈ 3.1416"
+                }
+                val outVal = if (asksDiameter && !asksRadius) 2.0 * r else r
+                val ans = if (asksDiameter && !asksRadius) "d = ${fmt(outVal)}" else "r = ${fmt(outVal)}"
+                val steps = listOf(
+                    SolutionStep(
+                        1,
+                        if (isHi) (if (useCirc) "परिधि से त्रिज्या सूत्र" else "क्षेत्रफल से त्रिज्या सूत्र") else (if (useCirc) "Radius from Circumference" else "Radius from Area"),
+                        if (useCirc) "2πr = ${fmt(rawVal)} ($piNote) ⇒ r = ${fmt(rawVal)} / (2π) = ${fmt(r)}"
+                        else "πr² = ${fmt(rawVal)} ($piNote) ⇒ r = √(${fmt(rawVal)} / π) = ${fmt(r)}",
+                        "r = ${fmt(r)}"
+                    ),
+                    SolutionStep(
+                        2,
+                        if (isHi) "अंतिम उत्तर" else "Final Answer",
+                        if (asksDiameter && !asksRadius) "d = 2r = 2 × ${fmt(r)} = ${fmt(outVal)}" else "r = ${fmt(r)}",
+                        ans
+                    )
+                )
+                return buildSol(
+                    raw, isHi, ans,
+                    if (isHi) "क्षेत्रमिति (वृत्त प्रतिलोम)" else "Mensuration (Reverse Circle)",
+                    steps,
+                    if (useCirc) "r = C / (2π)" else "r = √(Area / π)",
+                    if (isHi) "सत्यापित" else "Verified"
+                )
+            }
+
             val isDiameter = containsAny(lower, "व्यास", "diameter") && !containsAny(lower, "त्रिज्या", "radius")
             val r = if (isDiameter) rawVal / 2.0 else rawVal
             val area = PI * r * r
@@ -670,10 +730,23 @@ object AdvancedWordProblemDomains {
             return buildSol(raw, isHi, ans, if (isHi) "क्षेत्रमिति (घनाभ)" else "Mensuration (Cuboid)", steps, "V = lbh, TSA = 2(lb+bh+hl)", if (isHi) "सत्यापित" else "Verified")
         }
 
-        // 6. Cube (घन)
-        if (containsAny(lower, "घन", "cube") && !containsAny(lower, "घनाभ", "cuboid")) {
-            val a = nums[0].value
-            if (a <= 0) return null
+        // 6. Cube (घन) — strip cubic unit / cube root phrases so 'घन सेमी'/'घनमूल' never mis-triggers
+        val lowerNoCubeUnits = lower.replace(Regex("""घन\s*(?:सेमी|सेंटीमीटर|मी|मीटर|इकाई|cm|m)|घनमूल|cubic\s*(?:cm|m|meter|unit|units)|cube\s*root"""), " ")
+        if (containsAnyWord(lowerNoCubeUnits, "घन", "cube") && !containsAny(lowerNoCubeUnits, "घनाभ", "cuboid")) {
+            val rawVal = nums[0].value
+            if (rawVal <= 0) return null
+            val asksSide = containsAny(lower, "भुजा ज्ञात", "भुजा क्या", "भुजा बता", "find side", "find the side", "find edge") ||
+                    (containsAny(lower, "भुजा", "side", "edge") && containsAny(nums[0].beforeContext, "आयतन", "volume"))
+            if (asksSide && containsAny(lower, "आयतन", "volume")) {
+                val side = Math.cbrt(rawVal)
+                val ans = "a = ${fmt(side)}"
+                val steps = listOf(
+                    SolutionStep(1, if (isHi) "घन के आयतन से भुजा सूत्र" else "Cube Side from Volume", "a³ = ${fmt(rawVal)} ⇒ a = ∛${fmt(rawVal)}", "a = ∛${fmt(rawVal)}"),
+                    SolutionStep(2, if (isHi) "भुजा की गणना" else "Compute Side", "a = ${fmt(side)}", ans)
+                )
+                return buildSol(raw, isHi, ans, if (isHi) "क्षेत्रमिति (घन प्रतिलोम)" else "Mensuration (Reverse Cube)", steps, "a = ∛V", if (isHi) "सत्यापित" else "Verified")
+            }
+            val a = rawVal
             val vol = a * a * a
             val tsa = 6.0 * a * a
             val ans = when {
@@ -706,10 +779,38 @@ object AdvancedWordProblemDomains {
             return buildSol(raw, isHi, ans, if (isHi) "क्षेत्रमिति (आयत)" else "Mensuration (Rectangle)", steps, "Area = l×b, P = 2(l+b)", if (isHi) "सत्यापित" else "Verified")
         }
 
-        // 8. Square (वर्ग)
-        if (containsAny(lower, "वर्ग", "square")) {
-            val a = nums[0].value
-            if (a <= 0) return null
+        // 8. Square (वर्ग) — strip 'वर्ग सेमी'/'वर्गमूल'/'sq cm'/'square root' before matching shape
+        val lowerNoSqUnits = lower.replace(Regex("""वर्ग\s*(?:सेमी|सेंटीमीटर|मी|मीटर|इकाई|किमी|cm|m)|वर्गमूल|sq\.?\s*(?:cm|m|km|ft|units?)|square\s*(?:cm|m|km|ft|meter|centimeter|unit|units|root)"""), " ")
+        if (containsAnyWord(lowerNoSqUnits, "वर्ग", "square")) {
+            val rawVal = nums[0].value
+            if (rawVal <= 0) return null
+            val perimGiven = containsAny(nums[0].beforeContext, "परिमाप", "perimeter")
+            val areaGiven = containsAny(nums[0].beforeContext, "क्षेत्रफल", "area") || containsAny(nums[0].afterContext, "वर्ग", "sq", "²", "^2")
+            val asksSide = containsAny(lower, "भुजा ज्ञात", "भुजा क्या", "भुजा बता", "find side", "find the side", "what is the side") ||
+                    (containsAny(lower, "भुजा", "side") && (perimGiven || areaGiven))
+
+            if (perimGiven && (asksSide || asksArea)) {
+                val side = rawVal / 4.0
+                val area = side * side
+                val ans = if (asksArea && !asksSide) fmt(area) else "a = ${fmt(side)}"
+                val steps = listOf(
+                    SolutionStep(1, if (isHi) "परिमाप से वर्ग की भुजा निकालें" else "Find Side from Perimeter", "4a = ${fmt(rawVal)} ⇒ a = ${fmt(rawVal)} / 4 = ${fmt(side)}", "a = ${fmt(side)}"),
+                    SolutionStep(2, if (isHi) "अंतिम परिणाम" else "Final Result", if (asksArea && !asksSide) "Area = a² = (${fmt(side)})² = ${fmt(area)}" else "a = ${fmt(side)}", ans)
+                )
+                return buildSol(raw, isHi, ans, if (isHi) "क्षेत्रमिति (वर्ग प्रतिलोम)" else "Mensuration (Reverse Square)", steps, "a = P / 4,  Area = a²", if (isHi) "सत्यापित" else "Verified")
+            }
+            if (areaGiven && (asksSide || asksPerim)) {
+                val side = sqrt(rawVal)
+                val perim = 4.0 * side
+                val ans = if (asksPerim && !asksSide) fmt(perim) else "a = ${fmt(side)}"
+                val steps = listOf(
+                    SolutionStep(1, if (isHi) "क्षेत्रफल से वर्ग की भुजा निकालें" else "Find Side from Area", "a² = ${fmt(rawVal)} ⇒ a = √${fmt(rawVal)} = ${fmt(side)}", "a = ${fmt(side)}"),
+                    SolutionStep(2, if (isHi) "अंतिम परिणाम" else "Final Result", if (asksPerim && !asksSide) "Perimeter = 4a = 4 × ${fmt(side)} = ${fmt(perim)}" else "a = ${fmt(side)}", ans)
+                )
+                return buildSol(raw, isHi, ans, if (isHi) "क्षेत्रमिति (वर्ग प्रतिलोम)" else "Mensuration (Reverse Square)", steps, "a = √Area,  P = 4a", if (isHi) "सत्यापित" else "Verified")
+            }
+
+            val a = rawVal
             val area = a * a
             val perim = 4.0 * a
             val diag = a * sqrt(2.0)
@@ -756,6 +857,27 @@ object AdvancedWordProblemDomains {
     }
 
     private fun containsAny(text: String, vararg terms: String): Boolean = terms.any { text.contains(it) }
+
+    private fun containsWord(text: String, term: String): Boolean {
+        if (term.isEmpty()) return false
+        val escaped = Regex.escape(term)
+        val first = term.first()
+        val last = term.last()
+        val prefix = when {
+            first in '\u0900'..'\u097F' -> "(?<![\\u0900-\\u097F])"
+            first.isLetterOrDigit() -> "(?<![a-zA-Z0-9])"
+            else -> ""
+        }
+        val suffix = when {
+            last in '\u0900'..'\u097F' -> "(?![\\u0900-\\u097F])"
+            last.isLetterOrDigit() -> "(?![a-zA-Z0-9])"
+            else -> ""
+        }
+        return Regex("$prefix$escaped$suffix").containsMatchIn(text)
+    }
+
+    private fun containsAnyWord(text: String, vararg terms: String): Boolean =
+        terms.any { containsWord(text, it) }
 
     private fun fmt(d: Double): String {
         val roundedInt = d.roundToLong()

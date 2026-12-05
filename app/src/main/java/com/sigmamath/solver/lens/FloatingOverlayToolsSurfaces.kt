@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Functions
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShowChart
@@ -45,6 +46,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -58,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -609,6 +612,7 @@ internal fun FloatingSettingsSurface(
     onLanguageToggle: () -> Unit,
     onBubbleOpacityChange: (Float) -> Unit,
     onBubbleSizeChange: (Float) -> Unit,
+    onResetBubblePosition: () -> Unit = {},
     onStopFloatingService: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit
@@ -690,6 +694,84 @@ internal fun FloatingSettingsSurface(
                             modifier = Modifier.height(28.dp)
                         ) {
                             Text(if (isHindi) "Switch to EN" else "हिन्दी चुनें", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1629)),
+                    border = BorderStroke(1.dp, Color(0xFF1E293B)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHindi) "लाइव बबल प्रीव्यू" else "Live Bubble Preview",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (isHindi) {
+                                    "आकार: ${selectedSize.toInt()}dp • पारदर्शिता: ${(opacity * 100).toInt()}%"
+                                } else {
+                                    "Size: ${selectedSize.toInt()}dp • Opacity: ${(opacity * 100).toInt()}%"
+                                },
+                                color = Color(0xFF94A3B8),
+                                fontSize = 9.5.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(74.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF050816))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(selectedSize.dp)
+                                    .alpha(opacity)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color(0xFF6366F1),
+                                                Color(0xFFA855F7),
+                                                Color(0xFFEC4899)
+                                            )
+                                        )
+                                    )
+                                    .border(2.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Σ",
+                                    color = Color.White,
+                                    fontSize = (selectedSize * 0.42f).sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(2.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF10B981))
+                                        .border(1.dp, Color.White, CircleShape)
+                                )
+                            }
                         }
                     }
                 }
@@ -790,6 +872,27 @@ internal fun FloatingSettingsSurface(
                             }
                         }
                     }
+                }
+            }
+
+            item {
+                OutlinedButton(
+                    onClick = onResetBubblePosition,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF38BDF8)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isHindi) "बबल पोज़िशन रीसेट करें" else "Reset Bubble Position",
+                        color = Color(0xFF38BDF8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 

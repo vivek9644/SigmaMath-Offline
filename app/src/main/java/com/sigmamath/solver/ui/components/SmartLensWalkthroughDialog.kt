@@ -218,8 +218,8 @@ fun SmartLensWalkthroughDialog(
                                 else "• Tap the Σ bubble → choose 'Area Snip' and frame any math question.",
                                 if (isHindi) "• तुरंत फ़्लोटिंग कार्ड में स्टेप-बाय-स्टेप उत्तर और ग्राफ़ देखें।"
                                 else "• View the step-by-step solution & graph directly in the floating card.",
-                                if (isHindi) "• बंद करने के लिए बबल को नीचे '✕' क्षेत्र में खींचें या सेटिंग्स से कस्टमाइज़ करें।"
-                                else "• Drag the bubble to '✕' to dismiss, or customize size & opacity in Settings."
+                                if (isHindi) "• बबल को रोकने या बंद करने के लिए नोटिफ़िकेशन पैनल, Quick Settings टाइल या बबल सेटिंग्स का उपयोग करें।"
+                                else "• Pause or stop the bubble anytime from the notification shade, Quick Settings tile, or Bubble Settings."
                             ).forEach { tip ->
                                 Text(
                                     text = tip,

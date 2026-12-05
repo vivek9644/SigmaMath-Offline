@@ -32,20 +32,33 @@ object EquationNormalizer {
     )
 
     private val WORD_PROBLEM_KEYWORDS = listOf(
-        // Hindi Word Problem Keywords (कार्य, समय, चाल, लाभ, हानि, प्रतिशत, आदि)
+        // Hindi Word Problem Keywords (कार्य, समय, चाल, लाभ, हानि, प्रतिशत, क्षेत्रमिति, प्रायिकता, मिश्रण, नाव-धारा)
         "काम", "दिन", "लोग", "आधा", "घंटे", "समय", "चाल", "दूरी", "किलोमीटर", "किमी", "मीटर", "गति", "ट्रेन", "रेलगाड़ी", "स्पीड", "प्लेटफार्म",
         "लाभ", "हानि", "प्रतिशत", "क्रय मूल्य", "विक्रय मूल्य", "अंकित मूल्य", "छूट", "बट्टा", "रुपये", "रुपए", "अनुपात", "समानुपात",
         "आयु", "उम्र", "वर्ष", "साल", "पिता", "पुत्र", "ब्याज", "मूलधन", "दर", "मिश्रधन", "साधारण", "चक्रवृद्धि",
         "कार्य", "क्षमता", "कार्यक्षमता", "टंकी", "नल", "पाइप", "मिलकर", "अकेला", "औसत", "संख्या", "गुणनफल", "योग", "अंतर", "शेषफल",
+        "क्षेत्रफल", "परिमाप", "परिधि", "आयतन", "पृष्ठीय", "वक्र पृष्ठ", "त्रिज्या", "व्यास",
+        "वृत्त", "आयत", "वर्ग", "त्रिभुज", "बेलन", "शंकु", "गोला", "गोले", "घन", "घनाभ",
+        "नाव", "धारा", "शांत जल", "अनुकूल", "प्रतिकूल", "अनुप्रवाह", "उर्ध्वप्रवाह",
+        "प्रायिकता", "संभावना", "पासा", "पासे", "सिक्का", "सिक्के", "गेंद", "गेंदें", "थैले", "ताश", "पत्ता", "पत्ते",
+        "मिश्रण", "दूध", "पानी", "मिलाया", "मिलाएँ", "पृथ्थीकरण",
         "कितने", "कितना", "कितनी", "ज्ञात", "हल", "मान",
         // English Word Problem Keywords
         "work", "days", "men", "workers", "people", "hours", "together", "alone",
         "speed", "distance", "train", "platform", "bridge", "km/h", "kmph", "m/s",
         "profit", "loss", "cost price", "selling price", "marked price", "discount", "percent", "percentage",
-        "ratio", "proportion", "age", "years", "interest", "principal", "rate", "simple interest", "compound interest",
+        "ratio", "proportion", "age", "ages", "years", "interest", "principal", "rate", "simple interest", "compound interest",
         "average", "mean", "sum", "difference", "product", "remainder", "tank", "pipe", "cistern",
+        "area", "perimeter", "circumference", "volume", "surface area", "radius", "diameter",
+        "circle", "rectangle", "square", "triangle", "cylinder", "cone", "sphere", "cube", "cuboid",
+        "boat", "stream", "current", "upstream", "downstream", "still water",
+        "probability", "chance", "dice", "die", "coin", "coins", "ball", "balls", "bag", "card", "cards", "deck",
+        "mixture", "alligation", "milk", "water", "concentration", "cheaper", "dearer",
         "how many", "how much", "find", "calculate", "solve", "total"
     )
+
+    private val PROBABILITY_CUE_KEYWORDS = listOf("प्रायिकता", "संभावना", "probability", "chance")
+    private val PROBABILITY_OBJECT_KEYWORDS = listOf("पासा", "पासे", "सिक्का", "सिक्के", "ताश", "पत्ता", "पत्ते", "dice", "die", "coin", "coins", "card", "cards", "deck")
 
     /**
      * Determines whether a given text snippet contains a recognizable mathematical expression,
@@ -66,21 +79,43 @@ object EquationNormalizer {
         if (IP_OR_URL_PATTERN.matcher(trimmed).find() && trimmed.length < 30) return false
         if (SIMPLE_BULLET.matcher(trimmed).matches()) return false
 
+        // Reject short UI card headings like "3×3 सारणिक", "3×3 Determinant", "3-गुणनखंड विस्तार", "3-चर रैखिक निकाय"
+        val pureHeadingRegex = Regex(
+            """^\d+\s*[×xX]\s*\d+\s+(सारणिक|व्युत्क्रम|आव्यूह|रैखिक\s*निकाय|determinant|inverse|matrix|linear\s+system|system)\s*$""" +
+                """|^\d+[-\s]+(गुणनखंड\s*विस्तार|चर\s*रैखिक\s*निकाय|factor\s+poly|var\s+system|step|चरण)[\w\s\u0900-\u097F]*$""",
+            RegexOption.IGNORE_CASE
+        )
+        if (pureHeadingRegex.matches(trimmed)) return false
+
         val hasDigits = trimmed.any { it.isDigit() || it in '\u0966'..'\u096F' }
 
-        // 1. Check for Word Problem Patterns (Hindi / English with numbers and topic keywords)
-        val hasWordProblemKeyword = WORD_PROBLEM_KEYWORDS.any { lower.contains(it) || trimmed.contains(it) }
+        // 1. Check for Word Problem Patterns (Hindi / English with numbers and boundary-safe topic keywords)
+        val hasWordProblemKeyword = WORD_PROBLEM_KEYWORDS.any { kw ->
+            containsBoundaryAware(lower, trimmed, kw)
+        }
         if (hasWordProblemKeyword && hasDigits) {
             return true
         }
 
+        // 1b. Digit-less classical probability problems (e.g., "एक पासा फेंकने पर सम संख्या आने की प्रायिकता", "Probability of getting an ace from a deck of cards")
+        val hasProbCue = PROBABILITY_CUE_KEYWORDS.any { containsBoundaryAware(lower, trimmed, it) }
+        val hasProbObj = PROBABILITY_OBJECT_KEYWORDS.any { containsBoundaryAware(lower, trimmed, it) }
+        if (hasProbCue && hasProbObj) {
+            return true
+        }
+
         // 2. Questions containing numbers and interrogatives ("कितने दिन", "what is", "?")
-        if (hasDigits && (trimmed.contains("?") || trimmed.contains("कितने") || trimmed.contains("how many") || trimmed.contains("find") || trimmed.contains("मान"))) {
+        if (hasDigits && (trimmed.contains("?") || trimmed.contains("कितने") || trimmed.contains("कितना") ||
+                    containsBoundaryAware(lower, trimmed, "how many") ||
+                    containsBoundaryAware(lower, trimmed, "how much") ||
+                    containsBoundaryAware(lower, trimmed, "find") ||
+                    containsBoundaryAware(lower, trimmed, "मान"))
+        ) {
             return true
         }
 
         val mathFunctionRegex = Regex(
-            """(?i)\b(d/dx|lim|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|log\d*|ln|sqrt|det|inv|trace|rref)\s*\(|\b(derivative|integral|matrix|अवकलन|समाकलन)\b"""
+            """(?i)\b(d/dx|lim|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|log\d*|ln|sqrt|det|inv|trace|rref|ncr|npr|integrate|sum|product)\s*\(|\b(derivative|integral|matrix|अवकलन|समाकलन)\b"""
         )
         val mathCommandRegex = Regex(
             """(?i)\b(solve|evaluate|simplify|calculate|find\s+the\s+value)\b|समीकरण|हल\s*करें|मान\s*ज्ञात|सरल\s*करें"""
@@ -122,6 +157,20 @@ object EquationNormalizer {
         }
 
         return false
+    }
+
+    private fun containsBoundaryAware(lower: String, original: String, keyword: String): Boolean {
+        if (keyword.isEmpty()) return false
+        val isAscii = keyword.all { it.code < 128 }
+        return if (isAscii) {
+            if (keyword.contains(" ") || keyword.contains("/")) {
+                lower.contains(keyword)
+            } else {
+                Regex("""(?<![a-zA-Z0-9])${Regex.escape(keyword)}(?![a-zA-Z0-9])""").containsMatchIn(lower)
+            }
+        } else {
+            Regex("""(?<![\u0900-\u097F])${Regex.escape(keyword)}(?![\u0900-\u097F])""").containsMatchIn(original)
+        }
     }
 
     /**
@@ -206,24 +255,185 @@ object EquationNormalizer {
             }
             sb.append(mapped)
         }
-        return sb.toString().replace(Regex("""(?<=\d),(?=\d)"""), "")
+        return stripThousandsCommasSafely(sb.toString())
     }
 
     /**
-     * Extracts mathematical candidate segments from a large block of text.
+     * Strips ONLY genuine thousands grouping commas (Western `1,000,000` or Indian `1,23,456`)
+     * while preserving structural commas inside matrices (`det([1,2,3; 0,4,5; 1,0,6])`)
+     * and multi-argument math functions (`nCr(5,2)`, `integrate(x^2,0,2)`, `sum(k,1,10)`).
+     */
+    private fun stripThousandsCommasSafely(input: String): String {
+        if (!input.contains(",")) return input
+        // Preserve commas inside matrix brackets [...] or multi-arg math functions
+        val protectedCallRegex = Regex(
+            """(?i)\b(?:det|inv|trace|transpose|rref|ncr|npr|c|p|integrate|sum|product|gcd|lcm)\s*\("""
+        )
+        val out = StringBuilder(input.length)
+        var i = 0
+        var bracketDepth = 0
+        val protectedParenDepths = ArrayDeque<Int>()
+        var parenDepth = 0
+
+        while (i < input.length) {
+            val ch = input[i]
+            if (ch == '[') {
+                bracketDepth++
+                out.append(ch)
+                i++
+                continue
+            }
+            if (ch == ']') {
+                if (bracketDepth > 0) bracketDepth--
+                out.append(ch)
+                i++
+                continue
+            }
+            if (ch == '(') {
+                parenDepth++
+                // Check if this '(' belongs to a protected multi-arg math function
+                val prefix = input.substring(0, i + 1)
+                if (protectedCallRegex.findAll(prefix).any { it.range.last == i }) {
+                    protectedParenDepths.addLast(parenDepth)
+                }
+                out.append(ch)
+                i++
+                continue
+            }
+            if (ch == ')') {
+                if (protectedParenDepths.lastOrNull() == parenDepth) {
+                    protectedParenDepths.removeLast()
+                }
+                if (parenDepth > 0) parenDepth--
+                out.append(ch)
+                i++
+                continue
+            }
+
+            if (ch == ',' && bracketDepth == 0 && protectedParenDepths.isEmpty() && i > 0 && input[i - 1].isDigit()) {
+                val rest = input.substring(i + 1)
+                // Match Western thousands: ,ddd(?!d) or Indian thousands: ,dd,ddd(?!d)
+                val isWesternGroup = Regex("""^\d{3}(?:,\d{3})*(?!\d)""").containsMatchIn(rest)
+                val isIndianGroup = Regex("""^\d{2}(?:,\d{2})*,\d{3}(?!\d)""").containsMatchIn(rest)
+                if (isWesternGroup || isIndianGroup) {
+                    i++
+                    continue
+                }
+            }
+            out.append(ch)
+            i++
+        }
+        return out.toString()
+    }
+
+    /**
+     * Extracts mathematical candidate segments from a large block of text without breaking
+     * matrix notation (`det([1,2,3; 0,4,5; 1,0,6])`), multi-arg functions (`nCr(5,2)`),
+     * thousands separators (`1,000 + 2,500`), or semicolon-joined equation systems (`x+y=5; x-y=1`).
      */
     fun extractAllMathExpressions(rawText: String): List<String> {
-        val lines = rawText.split("\n", ";", ",")
         val candidates = mutableListOf<String>()
 
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.isNotBlank() && isLikelyMathExpression(trimmed)) {
-                candidates.add(normalize(trimmed))
+        for (rawLine in rawText.lines()) {
+            val trimmedLine = rawLine.trim()
+            if (trimmedLine.isBlank()) continue
+
+            // Keep semicolon-separated linear systems (e.g., "x+y+z=6; 2x-y+z=3; x+2y-z=2") intact as one candidate
+            if (isSemicolonEquationSystem(trimmedLine)) {
+                if (isLikelyMathExpression(trimmedLine)) {
+                    candidates.add(normalize(trimmedLine))
+                }
+                continue
+            }
+
+            val segments = splitTopLevelMathSegments(trimmedLine)
+            for (seg in segments) {
+                val trimmed = seg.trim()
+                if (trimmed.isNotBlank() && isLikelyMathExpression(trimmed)) {
+                    candidates.add(normalize(trimmed))
+                }
             }
         }
 
         return candidates.filter { it.length >= 2 }.distinct()
+    }
+
+    private fun isSemicolonEquationSystem(line: String): Boolean {
+        if (!line.contains(';')) return false
+        val parts = splitTopLevel(line, ';')
+        return parts.size in 2..4 && parts.all { part ->
+            val p = part.trim()
+            p.contains('=') && p.any { it.isLetter() }
+        }
+    }
+
+    private fun splitTopLevel(text: String, delimiter: Char): List<String> {
+        val result = mutableListOf<String>()
+        val current = StringBuilder()
+        var parenDepth = 0
+        var bracketDepth = 0
+        var braceDepth = 0
+        for (i in text.indices) {
+            val ch = text[i]
+            when (ch) {
+                '(' -> parenDepth++
+                ')' -> if (parenDepth > 0) parenDepth--
+                '[' -> bracketDepth++
+                ']' -> if (bracketDepth > 0) bracketDepth--
+                '{' -> braceDepth++
+                '}' -> if (braceDepth > 0) braceDepth--
+            }
+            if (ch == delimiter && parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
+                result.add(current.toString())
+                current.clear()
+            } else {
+                current.append(ch)
+            }
+        }
+        if (current.isNotEmpty()) result.add(current.toString())
+        return result
+    }
+
+    private fun splitTopLevelMathSegments(line: String): List<String> {
+        val result = mutableListOf<String>()
+        val current = StringBuilder()
+        var parenDepth = 0
+        var bracketDepth = 0
+        var braceDepth = 0
+
+        for (i in line.indices) {
+            val ch = line[i]
+            when (ch) {
+                '(' -> parenDepth++
+                ')' -> if (parenDepth > 0) parenDepth--
+                '[' -> bracketDepth++
+                ']' -> if (bracketDepth > 0) bracketDepth--
+                '{' -> braceDepth++
+                '}' -> if (braceDepth > 0) braceDepth--
+            }
+
+            val atTopLevel = parenDepth == 0 && bracketDepth == 0 && braceDepth == 0
+            if (atTopLevel && (ch == ';' || ch == ',')) {
+                // Never split a thousands separator comma like 1,000 or 1,23,456
+                if (ch == ',' && i > 0 && line[i - 1].isDigit()) {
+                    val rest = line.substring(i + 1)
+                    val isThousands = Regex("""^\d{3}(?:,\d{3})*(?!\d)""").containsMatchIn(rest) ||
+                        Regex("""^\d{2}(?:,\d{2})*,\d{3}(?!\d)""").containsMatchIn(rest)
+                    if (isThousands) {
+                        current.append(ch)
+                        continue
+                    }
+                }
+                result.add(current.toString())
+                current.clear()
+            } else {
+                current.append(ch)
+            }
+        }
+        if (current.isNotEmpty()) {
+            result.add(current.toString())
+        }
+        return result
     }
 
     /**

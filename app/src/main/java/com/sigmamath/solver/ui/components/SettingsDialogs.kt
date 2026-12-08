@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -171,13 +172,13 @@ fun SettingsDialogsHost(
                     ) {
                         Text(
                             text = if (isHindi)
-                                "• ऑफ़लाइन समाधान व गोपनीयता: सभी गणितीय हल और कैमरा स्कैन आपके फ़ोन पर ही होते हैं। इंटरनेट अनुमति केवल पहली बार हैंडराइटिंग पैक या सिस्टम अपडेट के लिए है — आपका कोई डेटा बाहर नहीं भेजा जाता।\n\n" +
-                                "• केवल फ़ोन में स्टोरेज: आपके सभी हल और पसंदीदा सवाल केवल आपके डिवाइस में ही सुरक्षित रहते हैं।\n\n" +
+                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: SigmaMath में इंटरनेट की अनुमति ही नहीं है। सभी गणितीय हल, कैमरा OCR और हस्तलेखन पूरी तरह आपके फ़ोन पर ही चलते हैं।\n\n" +
+                                "• केवल फ़ोन में स्टोरेज: आपके सभी हल, बुकमार्क और रिविज़न प्रगति केवल आपके डिवाइस में ही सुरक्षित रहते हैं।\n\n" +
                                 "• कोई विज्ञापन या ट्रैकिंग नहीं: ऐप में कोई विज्ञापन, ट्रैकर या बाहरी डेटा साझाकरण नहीं है।\n\n" +
                                 "• सहायता संपर्क: vbhcustomer.support@gmail.com"
                             else
-                                "• Offline-First Privacy: All math solving and camera scans run locally on your phone. Internet access is only used for optional handwriting language packs—your data never leaves your device.\n\n" +
-                                "• Local-Only Storage: All solved history and saved formulas remain exclusively on your phone.\n\n" +
+                                "• 100% Offline • Zero Internet Permission: SigmaMath does not request internet permission at all. Every math calculation, camera OCR scan, and handwriting recognition runs locally on your phone.\n\n" +
+                                "• Local-Only Storage: All solved history, saved formulas, and revision progress remain exclusively on your phone.\n\n" +
                                 "• Zero Ads or Tracking: No ads, no analytics trackers, and no external data sharing.\n\n" +
                                 "• Support: vbhcustomer.support@gmail.com",
                             style = MaterialTheme.typography.bodyMedium,
@@ -185,17 +186,23 @@ fun SettingsDialogsHost(
                         )
                         OutlinedButton(
                             onClick = { runCatching { uriHandler.openUri(privacyPolicyUrl) } },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("dialog_online_privacy_link")
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dialog_online_privacy_link")
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = privacyPolicyUrl, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = if (isHindi) "ऑनलाइन संस्करण खोलें (वैकल्पिक)" else "Open Online Copy (Optional)",
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 },
                 confirmButton = {
-                    Button(onClick = onDismiss) {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(if (isHindi) "बंद करें" else "Close")
                     }
                 }
@@ -231,17 +238,23 @@ fun SettingsDialogsHost(
                         )
                         OutlinedButton(
                             onClick = { runCatching { uriHandler.openUri(termsOfServiceUrl) } },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("dialog_online_terms_link")
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dialog_online_terms_link")
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = termsOfServiceUrl, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = if (isHindi) "ऑनलाइन संस्करण खोलें (वैकल्पिक)" else "Open Online Copy (Optional)",
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 },
                 confirmButton = {
-                    Button(onClick = onDismiss) {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(if (isHindi) "बंद करें" else "Close")
                     }
                 }

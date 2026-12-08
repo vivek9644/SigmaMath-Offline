@@ -202,7 +202,7 @@ class OverlayStateCoordinator(
             if (saveToHistory) {
                 serviceScope.launch(Dispatchers.IO) {
                     try {
-                        app?.container?.mathRepository?.saveSolution(localFast, targetLang, "LOCAL_COMPLETED")
+                        app?.container?.mathRepository?.saveSolution(localFast, targetLang)
                     } catch (e: Exception) {
                         Logger.w("Could not save local overlay solution: ${e.message}", TAG)
                     }
@@ -250,7 +250,7 @@ class OverlayStateCoordinator(
     }
 
     fun copyToClipboard(text: String, label: String = "SigmaMath Answer") {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val clip = ClipData.newPlainText(label, text)
         clipboard.setPrimaryClip(clip)
     }

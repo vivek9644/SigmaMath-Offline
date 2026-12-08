@@ -6,16 +6,6 @@ import android.graphics.Paint as AndroidPaint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.vision.digitalink.DigitalInkRecognition
-import com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel
-import com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier
-import com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions
-import com.google.mlkit.vision.digitalink.Ink
-import com.google.mlkit.vision.digitalink.RecognitionContext
-import com.google.mlkit.vision.digitalink.WritingArea
 import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.core.util.MathOcrProcessor
 import kotlinx.coroutines.Dispatchers
@@ -48,17 +38,10 @@ enum class InkScriptMode {
     HINDI_DEVA
 }
 
-enum class InkModelStatus {
-    CHECKING,
-    READY,
-    DOWNLOADING,
-    OFFLINE_FALLBACK
-}
-
 data class InkRecognitionResult(
     val text: String,
-    val usedOfflineFallback: Boolean,
-    val fractionCount: Int
+    val usedOfflineFallback: Boolean = true,
+    val fractionCount: Int = 0
 )
 
 /**
@@ -84,13 +67,11 @@ sealed class InkLayoutElement {
 }
 
 /**
- * Genuine Handwriting Recognition Engine:
- * - Primary: Google ML Kit Digital Ink Recognition (stroke velocity + direction vector recognition)
+ * 100% On-Device Offline Handwriting Recognition Engine (Zero Internet Required):
  * - Multi-Fraction 2D Spatial Layout Engine: supports 1, 2, or N stacked fractions side-by-side
- *   (e.g., `1/2 + 3/4 = 5/4`, `(x+1)/2 + (x-1)/3 = 5`) while distinguishing `=` and `-` from fraction bars!
- * - Smart Offline Engine (zero internet required on first install): combines multi-fraction spatial
- *   decomposition + geometric math symbol stroke classification (`+`, `-`, `=`, `√`, `∫`) + 2× supersampled
- *   Bezier-smoothed bitmap rendering into dual-script `MathOcrProcessor`.
+ *   (e.g., `1/2 + 3/4 = 5/4`, `(x+1)/2 + (x-1)/3 = 5`) while distinguishing `=` and `-` from fraction bars.
+ * - Geometric Math Symbol Stroke Classifier (`+`, `-`, `=`, `√`, `∫`) + 2× supersampled Bezier-smoothed
+ *   bitmap rendering into bundled on-device dual-script `MathOcrProcessor`.
  */
 object MathDigitalInkHelper {
 
@@ -111,33 +92,6 @@ object MathDigitalInkHelper {
         return StrokeBounds(minX, minY, maxX, maxY)
     }
 
-    fun isModelDownloaded(scriptMode: InkScriptMode): Boolean {
-        val tag = if (scriptMode == InkScriptMode.HINDI_DEVA) "hi-Deva" else "en-US"
-        return try {
-            val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag(tag) ?: return false
-            val model = DigitalInkRecognitionModel.builder(id).build()
-            Tasks.await(RemoteModelManager.getInstance().isModelDownloaded(model))
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    suspend fun ensureModelDownloadedAsync(scriptMode: InkScriptMode): Boolean = withContext(Dispatchers.IO) {
-        val tag = if (scriptMode == InkScriptMode.HINDI_DEVA) "hi-Deva" else "en-US"
-        try {
-            val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag(tag) ?: return@withContext false
-            val model = DigitalInkRecognitionModel.builder(id).build()
-            val manager = RemoteModelManager.getInstance()
-            val already = Tasks.await(manager.isModelDownloaded(model))
-            if (already) return@withContext true
-            Tasks.await(manager.download(model, DownloadConditions.Builder().build()))
-            true
-        } catch (e: Exception) {
-            Logger.w("Digital ink model download deferred/failed ($tag): ${e.message}", TAG)
-            false
-        }
-    }
-
     /**
      * Backward-compatible convenience entry point returning recognized equation string.
      */
@@ -148,8 +102,8 @@ object MathDigitalInkHelper {
     ): String? = recognizeHandwritingDetailed(strokes, canvasSize, scriptMode)?.text
 
     /**
-     * Full handwriting recognition with metadata on whether offline smart fallback was used
-     * and how many 2D stacked fractions were decomposed.
+     * Full 100% offline handwriting recognition with metadata on how many 2D stacked fractions
+     * were decomposed. Runs instantaneously with zero network dependencies.
      */
     suspend fun recognizeHandwritingDetailed(
         strokes: List<InkStrokeData>,
@@ -165,63 +119,7 @@ object MathDigitalInkHelper {
         }
         val fractionCount = layoutElements.count { it is InkLayoutElement.Fraction }
 
-        val languageTag = if (scriptMode == InkScriptMode.HINDI_DEVA) "hi-Deva" else "en-US"
-        val identifier = try {
-            DigitalInkRecognitionModelIdentifier.fromLanguageTag(languageTag)
-                ?: DigitalInkRecognitionModelIdentifier.fromLanguageTag("en-US")
-        } catch (_: Exception) {
-            null
-        }
-
-        if (identifier != null) {
-            val model = DigitalInkRecognitionModel.builder(identifier).build()
-            val manager = RemoteModelManager.getInstance()
-            var isDownloaded = try {
-                Tasks.await(manager.isModelDownloaded(model))
-            } catch (_: Exception) {
-                false
-            }
-
-            if (!isDownloaded) {
-                isDownloaded = ensureModelDownloadedAsync(scriptMode)
-            }
-
-            if (isDownloaded) {
-                val recognizer = DigitalInkRecognition.getClient(
-                    DigitalInkRecognizerOptions.builder(model).build()
-                )
-                try {
-                    if (fractionCount > 0) {
-                        val assembled = recognizeMultiFractionElements(layoutElements) { cluster ->
-                            recognizeInkCluster(cluster, canvasSize, recognizer, isMathMode = scriptMode == InkScriptMode.MATH_EN)
-                                ?: classifyOfflineMathCluster(cluster)
-                        }
-                        if (!assembled.isNullOrBlank()) {
-                            return@withContext InkRecognitionResult(
-                                text = postProcessMathInkText(assembled, isMathMode = scriptMode == InkScriptMode.MATH_EN),
-                                usedOfflineFallback = false,
-                                fractionCount = fractionCount
-                            )
-                        }
-                    }
-
-                    val inkResult = recognizeInkCluster(strokes, canvasSize, recognizer, isMathMode = scriptMode == InkScriptMode.MATH_EN)
-                    if (!inkResult.isNullOrBlank()) {
-                        return@withContext InkRecognitionResult(
-                            text = postProcessMathInkText(inkResult, isMathMode = scriptMode == InkScriptMode.MATH_EN),
-                            usedOfflineFallback = false,
-                            fractionCount = 0
-                        )
-                    }
-                } catch (e: Exception) {
-                    Logger.w("Digital Ink recognition failed, switching to Offline Smart Engine: ${e.message}", TAG)
-                } finally {
-                    try { recognizer.close() } catch (_: Exception) {}
-                }
-            }
-        }
-
-        // Smart Offline Fallback: Multi-Fraction Layout + Geometric Math Symbol Classifier + 2x Supersampled Bitmap OCR
+        // Pure 100% Offline Engine: Multi-Fraction Layout + Geometric Classifier + 2x Supersampled Bitmap OCR
         val offlineText = recognizeViaSmartOfflineEngine(
             strokes = strokes,
             layoutElements = layoutElements,
@@ -553,38 +451,8 @@ object MathDigitalInkHelper {
         return parts.joinToString(" ").trim().takeIf { it.isNotBlank() }
     }
 
-    private fun recognizeInkCluster(
-        cluster: List<InkStrokeData>,
-        canvasSize: IntSize,
-        recognizer: com.google.mlkit.vision.digitalink.DigitalInkRecognizer,
-        isMathMode: Boolean = true
-    ): String? {
-        if (cluster.isEmpty()) return null
-        val inkBuilder = Ink.builder()
-        for (stroke in cluster) {
-            if (stroke.points.isEmpty()) continue
-            val strokeBuilder = Ink.Stroke.builder()
-            for (i in stroke.points.indices) {
-                val pt = stroke.points[i]
-                val ts = stroke.timestamps.getOrElse(i) { System.currentTimeMillis() + i * 12L }
-                strokeBuilder.addPoint(Ink.Point.create(pt.x, pt.y, ts))
-            }
-            inkBuilder.addStroke(strokeBuilder.build())
-        }
-
-        val context = RecognitionContext.builder()
-            .setWritingArea(WritingArea(canvasSize.width.toFloat(), canvasSize.height.toFloat()))
-            .setPreContext("")
-            .build()
-
-        val result = Tasks.await(recognizer.recognize(inkBuilder.build(), context))
-        val candidates = result.candidates.mapNotNull { it.text.trim().takeIf { t -> t.isNotBlank() } }
-        if (candidates.isEmpty()) return null
-        return if (isMathMode) selectBestMathCandidate(candidates) else candidates.first()
-    }
-
     /**
-     * Scores ML Kit Digital Ink candidates to favor valid mathematical syntax (digits, operators,
+     * Scores candidate strings to favor valid mathematical syntax (digits, operators,
      * variables x/y/z, balanced parentheses) over English prose words like "Zx + S = IS".
      */
     fun selectBestMathCandidate(candidates: List<String>): String {

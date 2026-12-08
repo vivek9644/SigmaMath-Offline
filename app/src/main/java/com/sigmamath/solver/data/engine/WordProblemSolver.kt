@@ -1094,8 +1094,7 @@ object WordProblemSolver {
             approach = approach,
             steps = steps,
             formulaUsed = formula,
-            verification = verification,
-            isAiGenerated = false
+            verification = verification
         )
     }
 }

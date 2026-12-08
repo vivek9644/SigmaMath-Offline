@@ -1,0 +1,225 @@
+package com.sigmamath.solver.lens
+
+import android.content.Context
+import android.view.View
+import android.widget.Toast
+import com.sigmamath.solver.data.engine.SmartMathEngine
+import com.sigmamath.solver.domain.usecase.SolveMathUseCase
+
+/**
+ * Coordinates the Floating Mini-Answer & Text Preview Pill:
+ * - Instant local on-device solve (< 5ms) with async fallback
+ * - Safe 1-Tap Clipboard Copy (strictly zero ACTION_SET_TEXT)
+ * - Automatic hiding & restoration of the Floating Bubble
+ */
+internal class FloatingMiniPillPresenter(
+    private val context: Context,
+    private val overlayWindowManager: OverlayWindowManager,
+    private val lensGestureController: LensGestureController,
+    private val stateCoordinator: OverlayStateCoordinator,
+    private val audioBridge: OverlayAudioBridge,
+    private val isActiveAllowed: () -> Boolean,
+    private val isHubOpenProvider: () -> Boolean,
+    private val bubbleViewProvider: () -> View?,
+    private val onCloseHub: () -> Unit,
+    private val onOpenHubMode: (FloatingOverlayMode) -> Unit
+) {
+    private var miniAnswerPillView: FloatingMiniAnswerPillView? = null
+    private var miniPillRequestEpoch: Long = 0L
+
+    fun presentMathAnswer(detectedMath: String) {
+        if (!isActiveAllowed()) return
+        val isHi = stateCoordinator.getLanguage() == "hi"
+        val normalized = EquationNormalizer.normalize(detectedMath)
+        val cleanEq = if (normalized.isNotBlank()) normalized else detectedMath.trim()
+        if (cleanEq.isBlank()) return
+
+        val myPillEpoch = ++miniPillRequestEpoch
+        stateCoordinator.syncMathEngineNow()
+
+        val localSolution = try {
+            val candidate = SmartMathEngine.solveOrNull(cleanEq, if (isHi) "hi" else "en")
+            if (candidate != null &&
+                !SmartMathEngine.isOfflineLimited(candidate) &&
+                SolveMathUseCase.isMathematicallyValid(candidate, cleanEq)
+            ) candidate else null
+        } catch (_: Exception) {
+            null
+        }
+
+        if (localSolution != null && localSolution.finalAnswer.isNotBlank()) {
+            showMiniAnswerPill(cleanEq, localSolution.finalAnswer, isCalculating = false, isError = false)
+            stateCoordinator.executeSolve(cleanEq) { sol ->
+                if (miniPillRequestEpoch == myPillEpoch && isActiveAllowed() && sol != null &&
+                    !SmartMathEngine.isOfflineLimited(sol) &&
+                    SolveMathUseCase.isMathematicallyValid(sol, cleanEq) &&
+                    sol.finalAnswer.isNotBlank() && sol.finalAnswer != localSolution.finalAnswer
+                ) {
+                    miniAnswerPillView?.setSolution(cleanEq, sol.finalAnswer, isCalculating = false, isError = false)
+                }
+            }
+        } else {
+            showMiniAnswerPill(cleanEq, null, isCalculating = true, isError = false)
+            stateCoordinator.executeSolve(cleanEq) { sol ->
+                if (miniPillRequestEpoch != myPillEpoch || !isActiveAllowed()) return@executeSolve
+                val pill = miniAnswerPillView ?: return@executeSolve
+                if (sol != null &&
+                    !SmartMathEngine.isOfflineLimited(sol) &&
+                    SolveMathUseCase.isMathematicallyValid(sol, cleanEq) &&
+                    sol.finalAnswer.isNotBlank()
+                ) {
+                    pill.setSolution(cleanEq, sol.finalAnswer, isCalculating = false, isError = false)
+                } else {
+                    pill.setSolution(
+                        cleanEq,
+                        if (isHi) "ऑफ़लाइन हल नहीं मिला • संपादित करें" else "Couldn't solve • Tap Edit",
+                        isCalculating = false,
+                        isError = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun presentTextPreview(detectedText: String, scope: TextRecognitionScope) {
+        if (!isActiveAllowed()) return
+        val cleanText = detectedText.trim()
+        if (cleanText.isBlank()) return
+        miniPillRequestEpoch++
+        ensureMiniPillMounted()
+        miniAnswerPillView?.setTextPreview(cleanText, scope)
+    }
+
+    private fun showMiniAnswerPill(
+        problem: String,
+        answer: String?,
+        isCalculating: Boolean = false,
+        isError: Boolean = false
+    ) {
+        if (!isActiveAllowed()) return
+        ensureMiniPillMounted()
+        miniAnswerPillView?.setSolution(problem, answer, isCalculating, isError)
+    }
+
+    private fun ensureMiniPillMounted() {
+        if (!isActiveAllowed()) return
+        onCloseHub()
+        lensGestureController.hideBubbleForPill(bubbleViewProvider())
+
+        val p = overlayWindowManager.bubbleParams ?: return
+        val isLeftEdge = p.x < overlayWindowManager.screenWidth / 2
+        val isHi = stateCoordinator.getLanguage() == "hi"
+
+        if (miniAnswerPillView == null) {
+            val pillParams = overlayWindowManager.createPillLayoutParams(p.x, p.y, isLeftEdge)
+            val newPill = FloatingMiniAnswerPillView(
+                context = context,
+                isHindi = isHi,
+                onOpenSteps = { activeProblem ->
+                    val wasError = miniAnswerPillView?.isErrorState() == true
+                    val wasTextMode = miniAnswerPillView?.isTextPreviewMode() == true
+                    hide(restoreBubble = false)
+                    if (wasError || (wasTextMode && !EquationNormalizer.isLikelyMathExpression(activeProblem))) {
+                        stateCoordinator.equation.value = activeProblem
+                        stateCoordinator.solution.value = null
+                        onOpenHubMode(FloatingOverlayMode.QUICK_MENU)
+                    } else {
+                        onOpenHubMode(FloatingOverlayMode.SOLUTION_DIALOG)
+                        stateCoordinator.executeSolve(activeProblem)
+                    }
+                },
+                onAutoFill = { ans ->
+                    stateCoordinator.copyToClipboard(ans, "SigmaMath Answer")
+                    Toast.makeText(
+                        context,
+                        if (isHi) "✓ उत्तर कॉपी किया गया: $ans" else "✓ Answer copied: $ans",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onExplain = { prob ->
+                    hide(restoreBubble = false)
+                    onOpenHubMode(FloatingOverlayMode.SOLUTION_DIALOG)
+                    Toast.makeText(
+                        context,
+                        if (isHi) "🔊 स्टेप-बाय-स्टेप समझा रहे हैं..." else "🔊 Explaining step-by-step...",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    stateCoordinator.executeSolve(prob) { sol ->
+                        if (sol != null && !SmartMathEngine.isOfflineLimited(sol)) {
+                            audioBridge.getEngine().speakSolution(sol)
+                        }
+                    }
+                },
+                onCopyText = { text ->
+                    stateCoordinator.copyToClipboard(text, "SigmaMath")
+                    Toast.makeText(
+                        context,
+                        if (isHi) "✓ कॉपी किया गया" else "✓ Copied to clipboard",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDismiss = {
+                    hide(restoreBubble = true)
+                }
+            )
+            newPill.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                val measuredH = bottom - top
+                val oldH = oldBottom - oldTop
+                if (measuredH > 0 && measuredH != oldH) {
+                    val bp = overlayWindowManager.bubbleParams ?: return@addOnLayoutChangeListener
+                    val currentLeft = bp.x < overlayWindowManager.screenWidth / 2
+                    val pp = overlayWindowManager.pillParams ?: return@addOnLayoutChangeListener
+                    val maxAllowedY = (overlayWindowManager.screenHeight - overlayWindowManager.cutoutInsetBottom - measuredH - overlayWindowManager.dpToPx(12f))
+                        .coerceAtLeast(overlayWindowManager.cutoutInsetTop + overlayWindowManager.dpToPx(8f))
+                    if (pp.y > maxAllowedY) {
+                        overlayWindowManager.updatePillPosition(v, bp.x, bp.y, currentLeft)
+                    }
+                }
+            }
+            miniAnswerPillView = newPill
+            overlayWindowManager.addViewSafe(newPill, pillParams)
+        } else {
+            overlayWindowManager.updatePillPosition(miniAnswerPillView, p.x, p.y, isLeftEdge)
+        }
+    }
+
+    fun hide(restoreBubble: Boolean = true) {
+        miniPillRequestEpoch++
+        val existing = miniAnswerPillView
+        if (existing != null) {
+            miniAnswerPillView = null
+            existing.animateExit {
+                overlayWindowManager.removeViewSafe(existing)
+                if (restoreBubble && isActiveAllowed() && !isHubOpenProvider()) {
+                    lensGestureController.restoreBubbleAfterPill(
+                        bubbleView = bubbleViewProvider(),
+                        params = overlayWindowManager.bubbleParams,
+                        isHubOpen = isHubOpenProvider()
+                    )
+                }
+            }
+        } else if (restoreBubble && lensGestureController.isHiddenForPill && isActiveAllowed() && !isHubOpenProvider()) {
+            lensGestureController.restoreBubbleAfterPill(
+                bubbleView = bubbleViewProvider(),
+                params = overlayWindowManager.bubbleParams,
+                isHubOpen = isHubOpenProvider()
+            )
+        }
+    }
+
+    fun forceRemove() {
+        miniPillRequestEpoch++
+        miniAnswerPillView?.let { v ->
+            miniAnswerPillView = null
+            v.cancelImmediate()
+            overlayWindowManager.removeViewSafe(v)
+        }
+        if (lensGestureController.isHiddenForPill && isActiveAllowed() && !isHubOpenProvider()) {
+            lensGestureController.restoreBubbleAfterPill(
+                bubbleView = bubbleViewProvider(),
+                params = overlayWindowManager.bubbleParams,
+                isHubOpen = isHubOpenProvider()
+            )
+        }
+    }
+}

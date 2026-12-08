@@ -40,7 +40,6 @@ data class MathSolution(
     val proTip: String? = null,
     val alternativeMethods: List<AlternativeMethod> = emptyList(),
     val graphData: MathGraphData? = null,
-    val isAiGenerated: Boolean = false,
     val language: String = "auto"
 ) {
     /**
@@ -77,18 +76,6 @@ enum class ErrorType {
     DATABASE,
     TIMEOUT,
     UNKNOWN
-}
-
-sealed class MathUiState {
-    object Idle : MathUiState()
-    object Loading : MathUiState()
-    data class Success(val solution: MathSolution) : MathUiState()
-    data class Error(
-        val message: String,
-        val errorType: ErrorType,
-        val retryable: Boolean = false,
-        val errorCode: String? = null
-    ) : MathUiState()
 }
 
 sealed class SolverUiState {

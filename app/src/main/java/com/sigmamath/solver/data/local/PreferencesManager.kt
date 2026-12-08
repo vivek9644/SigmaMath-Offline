@@ -50,7 +50,6 @@ class PreferencesManager(
         return UserPreferences(
             appLanguage = appLang,
             solutionLanguage = prefs.getString("solution_language", "auto") ?: "auto",
-            isOfflineMode = true,
             themeMode = prefs.getString("theme_mode", "system") ?: "system",
             useDynamicColor = prefs.getBoolean("use_dynamic_color", false),
             hasAcceptedTermsAndPrivacy = prefs.getBoolean("terms_privacy_accepted", false),
@@ -58,7 +57,10 @@ class PreferencesManager(
             decimalPrecision = precision,
             answerFormat = answerFormat,
             autoDeleteHistoryEnabled = prefs.getBoolean("auto_delete_history_enabled", false),
-            autoDeleteHistoryDays = autoDeleteDays
+            autoDeleteHistoryDays = autoDeleteDays,
+            isAdvancedMathMode = prefs.getBoolean("is_advanced_math_mode", false),
+            floatingHubTheme = prefs.getString("floating_hub_theme", "follow_app")
+                ?.let { if (it == "always_dark") "always_dark" else "follow_app" } ?: "follow_app"
         )
     }
 
@@ -69,23 +71,23 @@ class PreferencesManager(
 
     @Synchronized
     fun updatePreferences(preferences: UserPreferences) {
-        val offlinePrefs = preferences.copy(isOfflineMode = true)
         prefs.edit().apply {
-            putString("app_language", offlinePrefs.appLanguage)
-            putString("solution_language", offlinePrefs.solutionLanguage)
-            putBoolean("is_offline_mode", true)
-            putString("theme_mode", offlinePrefs.themeMode)
-            putBoolean("use_dynamic_color", offlinePrefs.useDynamicColor)
-            putBoolean("terms_privacy_accepted", offlinePrefs.hasAcceptedTermsAndPrivacy)
-            putString("math_angle_unit", offlinePrefs.angleUnit)
-            putInt("math_decimal_precision", offlinePrefs.decimalPrecision)
-            putString("math_answer_format", offlinePrefs.answerFormat)
-            putBoolean("auto_delete_history_enabled", offlinePrefs.autoDeleteHistoryEnabled)
-            putInt("auto_delete_history_days", offlinePrefs.autoDeleteHistoryDays)
+            putString("app_language", preferences.appLanguage)
+            putString("solution_language", preferences.solutionLanguage)
+            putString("theme_mode", preferences.themeMode)
+            putBoolean("use_dynamic_color", preferences.useDynamicColor)
+            putBoolean("terms_privacy_accepted", preferences.hasAcceptedTermsAndPrivacy)
+            putString("math_angle_unit", preferences.angleUnit)
+            putInt("math_decimal_precision", preferences.decimalPrecision)
+            putString("math_answer_format", preferences.answerFormat)
+            putBoolean("auto_delete_history_enabled", preferences.autoDeleteHistoryEnabled)
+            putInt("auto_delete_history_days", preferences.autoDeleteHistoryDays)
+            putBoolean("is_advanced_math_mode", preferences.isAdvancedMathMode)
+            putString("floating_hub_theme", preferences.floatingHubTheme)
         }.apply()
-        _userPreferences.value = offlinePrefs
-        _language.value = offlinePrefs.appLanguage
-        syncMathEngineConfig(offlinePrefs)
+        _userPreferences.value = preferences
+        _language.value = preferences.appLanguage
+        syncMathEngineConfig(preferences)
     }
 
     @Synchronized
@@ -165,6 +167,19 @@ class PreferencesManager(
         _userPreferences.value = _userPreferences.value.copy(
             solutionLanguage = lang
         )
+    }
+
+    @Synchronized
+    fun setAdvancedMathMode(enabled: Boolean) {
+        prefs.edit().putBoolean("is_advanced_math_mode", enabled).apply()
+        _userPreferences.value = _userPreferences.value.copy(isAdvancedMathMode = enabled)
+    }
+
+    @Synchronized
+    fun setFloatingHubTheme(theme: String) {
+        val valid = if (theme == "always_dark") "always_dark" else "follow_app"
+        prefs.edit().putString("floating_hub_theme", valid).apply()
+        _userPreferences.value = _userPreferences.value.copy(floatingHubTheme = valid)
     }
 
     companion object {

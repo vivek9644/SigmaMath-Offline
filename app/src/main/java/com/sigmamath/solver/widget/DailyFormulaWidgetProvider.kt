@@ -67,6 +67,11 @@ class DailyFormulaWidgetProvider : AppWidgetProvider() {
             return next
         }
 
+        fun resetOffset(context: Context) {
+            context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            refreshAllWidgets(context)
+        }
+
         fun refreshAllWidgets(context: Context) {
             try {
                 val appContext = context.applicationContext

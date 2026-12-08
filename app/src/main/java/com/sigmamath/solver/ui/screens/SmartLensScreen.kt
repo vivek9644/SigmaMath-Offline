@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -196,15 +197,15 @@ fun SmartLensScreen(
                             )
                             Text(
                                 text = if (isHindi)
-                                    "• SigmaMath एक्सेसिबिलिटी सर्विस (AccessibilityService API) का उपयोग केवल फ्लोटिंग लेंस के नीचे स्क्रीन पर गणितीय समीकरणों को पढ़ने और 1-टैप में उत्तर स्वतः भरने (AutoFill) के लिए करता है।\n\n" +
-                                    "• ऑन-डिमांड स्क्रीनशॉट (canTakeScreenshot) केवल तभी लिया जाता है जब आप स्क्रीन स्निप/OCR सक्रिय करते हैं। यह स्क्रीनशॉट ऑन-डिवाइस ML Kit द्वारा क्षणिक रूप से प्रोसेस होकर तुरंत नष्ट कर दिया जाता है।\n\n" +
-                                    "• यह सेवा कोई भी व्यक्तिगत डेटा, पासवर्ड, चैट या बैंकिंग जानकारी कभी एकत्र, सहेज या प्रसारित नहीं करती।\n\n" +
-                                    "• GPay, PhonePe, Paytm, नेटबैंकिंग आदि वित्तीय ऐप्स में यह सेवा स्वतः निष्क्रिय रहती है।"
+                                    "• SigmaMath एक्सेसिबिलिटी सर्विस (AccessibilityService API) का उपयोग केवल रीड-ओनली (Read-Only) स्क्रीन व ऑडियो गणित रीडर के रूप में करता है, ताकि आप किसी भी स्क्रीन पर लिखे समीकरणों को पढ़कर चरण-दर-चरण हल व ऑडियो ट्यूटर सुन सकें और 1-टैप में उत्तर कॉपी कर सकें।\n\n" +
+                                    "• यह सेवा किसी भी अन्य ऐप में टेक्स्ट नहीं लिखती और न ही कोई ऑटो-फ़िल या क्लिक करती है।\n\n" +
+                                    "• ऑन-डिमांड स्क्रीनशॉट (canTakeScreenshot) केवल तभी लिया जाता है जब आप एरिया स्निप या मैग्नीफ़ायर स्कैन करते हैं। इमेज RAM में ऑन-डिवाइस OCR होकर तुरंत नष्ट हो जाती है।\n\n" +
+                                    "• इस ऐप में इंटरनेट अनुमति ही नहीं है — कोई व्यक्तिगत डेटा, पासवर्ड या बैंकिंग जानकारी कभी एकत्र या साझा नहीं होती। GPay, PhonePe, Paytm व बैंकिंग ऐप्स में यह सेवा स्वतः निष्क्रिय रहती है।"
                                 else
-                                    "• SigmaMath uses AccessibilityService API strictly to detect math questions and formula text on your screen when you aim the Smart Lens and to 1-tap AutoFill answers.\n\n" +
-                                    "• On-demand screen capture (canTakeScreenshot) is used only when you explicitly trigger Screen Snip/OCR to recognize equations. Screen captures are ephemeral, processed in RAM using on-device ML Kit, and discarded immediately.\n\n" +
-                                    "• It NEVER collects, stores, or transmits your personal data, passwords, banking info, or private messages.\n\n" +
-                                    "• Financial & payment apps (GPay, PhonePe, etc.) are automatically shielded and ignored.",
+                                    "• SigmaMath uses the AccessibilityService API strictly as a read-only Screen & Audio Math Reader to detect visible math expressions when you aim the Smart Lens, provide step-by-step spoken/visual explanations, and let you safely 1-tap Copy answers.\n\n" +
+                                    "• It NEVER injects text, auto-fills fields, or performs automated clicks in other apps.\n\n" +
+                                    "• On-demand screen capture (canTakeScreenshot) runs only when you trigger Area Snip or Magnifier scan. Captures are processed ephemerally in RAM via on-device OCR and discarded immediately.\n\n" +
+                                    "• SigmaMath has ZERO internet permission—no personal data, passwords, or messages ever leave your device. Banking & payment apps (GPay, PhonePe, Paytm) are automatically shielded.",
                                 style = MaterialTheme.typography.bodySmall,
                                 lineHeight = 18.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -215,14 +216,16 @@ fun SmartLensScreen(
                     OutlinedButton(
                         onClick = { modalState = SmartLensModalState.PRIVACY_POLICY_FROM_DISCLOSURE },
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(vertical = 6.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp)
                     ) {
                         Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isHindi) "प्राइवेसी पॉलिसी पढ़ें (Privacy Policy)" else "Read Privacy Policy",
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
@@ -234,6 +237,7 @@ fun SmartLensScreen(
                         SmartLensManager.openAccessibilitySettings(context)
                     },
                     shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary
                     )
@@ -246,7 +250,8 @@ fun SmartLensScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { modalState = SmartLensModalState.NONE }
+                    onClick = { modalState = SmartLensModalState.NONE },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(if (isHindi) "रद्द करें" else "Cancel")
                 }
@@ -264,9 +269,9 @@ fun SmartLensScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = if (isHindi)
-                                "• SigmaMath के सभी गणितीय समाधान और स्मार्ट लेंस स्कैन पूरी तरह आपके फ़ोन पर ऑफ़लाइन चलते हैं।\n• नेटवर्क अनुमति केवल आवश्यक भाषा पैक या सिस्टम अपडेट के लिए है — कोई भी स्क्रीनशॉट, समीकरण या व्यक्तिगत डेटा बाहर नहीं भेजा जाता।\n• बैंकिंग व पेमेंट ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
+                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: SigmaMath के सभी गणितीय समाधान और स्मार्ट लेंस स्कैन पूरी तरह आपके फ़ोन पर ऑफ़लाइन चलते हैं।\n• कोई डेटा बाहर नहीं जाता: इस ऐप में इंटरनेट अनुमति ही नहीं है — कोई भी स्क्रीनशॉट, समीकरण या व्यक्तिगत डेटा कभी साझा नहीं होता।\n• बैंकिंग व पेमेंट ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
                             else
-                                "• SigmaMath processes all math solving and Smart Lens scans privately and offline on your phone.\n• Network permission is only used for optional language packs or system updates—no screenshots, equations, or personal data ever leave your device.\n• Smart Lens automatically hides over banking and payment apps.",
+                                "• 100% Offline • Zero Internet Permission: All math solving and Smart Lens scans run strictly offline on your phone.\n• Zero Data Transmission: SigmaMath requests no internet permission at all—no screenshots, equations, or personal data ever leave your device.\n• Smart Lens automatically hides over banking and payment apps.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp
                         )
@@ -274,20 +279,26 @@ fun SmartLensScreen(
                             onClick = {
                                 runCatching { uriHandler.openUri(privacyPolicyUrl) }
                             },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("smartlens_online_privacy_link")
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("smartlens_online_privacy_link")
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isHindi) "ऑनलाइन प्राइवेसी पॉलिसी खोलें" else "Open Online Privacy Policy",
+                                text = if (isHindi) "ऑनलाइन प्राइवेसी पॉलिसी खोलें (वैकल्पिक)" else "Open Online Privacy Policy (Optional)",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE }) {
+                    Button(
+                        onClick = { modalState = SmartLensModalState.ACCESSIBILITY_DISCLOSURE },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(if (isHindi) "समझ गया" else "Close")
                     }
                 }
@@ -362,33 +373,37 @@ fun SmartLensScreen(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                        .clickable {
-                            viewModel.setLanguage(if (isHindi) "en" else "hi")
-                        }
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { viewModel.setLanguage(if (isHindi) "en" else "hi") }
                         .testTag("language_toggle")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Icon(
-                            Icons.Default.Translate,
-                            contentDescription = "Language",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isHindi) "हिंदी" else "English",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Translate,
+                                contentDescription = "Language",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (isHindi) "हिंदी" else "English",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

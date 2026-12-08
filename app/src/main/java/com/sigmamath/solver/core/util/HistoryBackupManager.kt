@@ -71,7 +71,6 @@ object HistoryBackupManager {
                         put("isFavorite", p.isFavorite)
                         put("language", p.language)
                         put("difficulty", p.difficulty)
-                        put("syncStatus", p.syncStatus)
                     }
                 )
             }
@@ -193,9 +192,7 @@ object HistoryBackupManager {
                     timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                     isFavorite = obj.optBoolean("isFavorite", false),
                     language = obj.optString("language", "hi").take(16),
-                    isAiGenerated = false,
-                    difficulty = obj.optString("difficulty", "MEDIUM").take(32),
-                    syncStatus = obj.optString("syncStatus", "LOCAL_COMPLETED").take(32)
+                    difficulty = obj.optString("difficulty", "MEDIUM").take(32)
                 )
             )
         }

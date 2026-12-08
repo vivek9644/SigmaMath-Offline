@@ -112,6 +112,14 @@ object RevisionProgressTracker {
         _summary.value = readFromPrefs(sp, todayEpochDay)
     }
 
+    /**
+     * Erases all stored revision streaks, mastered flashcard IDs, and quiz mastery stats.
+     */
+    fun clearAll(context: Context) {
+        prefs(context).edit().clear().apply()
+        _summary.value = RevisionProgressSummary()
+    }
+
     private fun computeNextStreak(sp: SharedPreferences, todayEpochDay: Long): Int {
         val lastDay = sp.getLong(KEY_LAST_DAY, -1L)
         val currentStreak = sp.getInt(KEY_STREAK, 0)

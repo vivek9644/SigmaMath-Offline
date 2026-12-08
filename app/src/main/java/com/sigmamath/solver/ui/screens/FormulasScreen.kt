@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -167,56 +168,20 @@ fun FormulasScreen(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FilledTonalIconButton(
+                    onClick = { showAddDialog = true },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("add_custom_formula_btn"),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 ) {
-                    FilledTonalIconButton(
-                        onClick = { showAddDialog = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("add_custom_formula_btn"),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = if (isHindi) "कस्टम सूत्र जोड़ें" else "Add Custom Formula"
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                            .clickable {
-                                viewModel.setLanguage(if (isHindi) "en" else "hi")
-                            }
-                            .testTag("language_toggle_formulas")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Translate,
-                                contentDescription = if (isHindi) "भाषा बदलें" else "Switch Language",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isHindi) "हिंदी" else "EN",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = if (isHindi) "कस्टम सूत्र जोड़ें" else "Add Custom Formula"
+                    )
                 }
             }
 
@@ -522,7 +487,7 @@ fun FormulasScreen(
                         Icon(
                             imageVector = when (selectedCategory) {
                                 "Bookmarked" -> Icons.Default.BookmarkBorder
-                                "Custom" -> Icons.Default.NoteAdd
+                                "Custom" -> Icons.AutoMirrored.Filled.NoteAdd
                                 else -> Icons.Default.SearchOff
                             },
                             contentDescription = null,
@@ -790,8 +755,8 @@ fun FormulaCard(
 
                     IconButton(
                         onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(
                                 ClipData.newPlainText(
                                     "Formula",
                                     "${if (isHindi) formula.titleHi else formula.title}: ${formula.formula}"

@@ -205,7 +205,6 @@ object FractionAndPercentageSolver {
                         steps = steps,
                         formulaUsed = "a/b + c/d = (a·d + b·c) / (b·d)",
                         verification = if (isHi) "दशमलव मान: ${SmartMathEngine.formatNumber(result.toDecimal())}" else "Decimal: ${SmartMathEngine.formatNumber(result.toDecimal())}",
-                        isAiGenerated = false
                     )
                 }
                 "-" -> {
@@ -249,7 +248,6 @@ object FractionAndPercentageSolver {
                         steps = steps,
                         formulaUsed = "a/b - c/d = (a·d - b·c) / (b·d)",
                         verification = if (isHi) "दशमलव मान: ${SmartMathEngine.formatNumber(result.toDecimal())}" else "Decimal: ${SmartMathEngine.formatNumber(result.toDecimal())}",
-                        isAiGenerated = false
                     )
                 }
                 "*" -> {
@@ -288,7 +286,6 @@ object FractionAndPercentageSolver {
                         steps = steps,
                         formulaUsed = "(a/b) × (c/d) = (a·c) / (b·d)",
                         verification = if (isHi) "दशमलव मान: ${SmartMathEngine.formatNumber(result.toDecimal())}" else "Decimal: ${SmartMathEngine.formatNumber(result.toDecimal())}",
-                        isAiGenerated = false
                     )
                 }
                 "/" -> {
@@ -325,7 +322,6 @@ object FractionAndPercentageSolver {
                         steps = steps,
                         formulaUsed = "(a/b) ÷ (c/d) = (a/b) × (d/c)",
                         verification = if (isHi) "दशमलव मान: ${SmartMathEngine.formatNumber(result.toDecimal())}" else "Decimal: ${SmartMathEngine.formatNumber(result.toDecimal())}",
-                        isAiGenerated = false
                     )
                 }
             }
@@ -349,7 +345,6 @@ object FractionAndPercentageSolver {
             steps = steps,
             formulaUsed = "BODMAS Fraction Rules",
             verification = if (isHi) "गणना सत्यापित" else "Calculation verified",
-            isAiGenerated = false
         )
     }
 
@@ -393,7 +388,6 @@ object FractionAndPercentageSolver {
                 steps = steps,
                 formulaUsed = "a% ± b% = (a ± b)%",
                 verification = "$fmtPct% = $fmtDec",
-                isAiGenerated = false
             )
         }
 
@@ -432,7 +426,6 @@ object FractionAndPercentageSolver {
                 steps = steps,
                 formulaUsed = "Result = Base × (1 $op P/100)",
                 verification = "$fmtBase $op $fmtDelta = $fmtRes",
-                isAiGenerated = false
             )
         }
 
@@ -458,7 +451,6 @@ object FractionAndPercentageSolver {
                 steps = steps,
                 formulaUsed = "P% = P / 100",
                 verification = "$fmtRes × 100 = ${SmartMathEngine.formatNumber(p)}%",
-                isAiGenerated = false
             )
         }
 
@@ -500,7 +492,6 @@ object FractionAndPercentageSolver {
             steps = steps,
             formulaUsed = "Value = (P / 100) × Total",
             verification = if (isHi) "$fmtRes / $fmtTotal = $fmtRatio = $fmtP%" else "$fmtRes / $fmtTotal = $fmtRatio = $fmtP% verified",
-            isAiGenerated = false
         )
     }
 }

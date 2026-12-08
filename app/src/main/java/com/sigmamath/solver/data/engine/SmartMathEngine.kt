@@ -497,7 +497,6 @@ object SmartMathEngine {
             proTip = proTip,
             alternativeMethods = altMethods,
             graphData = graphData,
-            isAiGenerated = false
         )
     }
 
@@ -893,7 +892,6 @@ object SmartMathEngine {
             formulaUsed = "a(b$v + c) = ab·$v + ac",
             verification = if (isHi) "सत्यापित" else "Verified",
             graphData = if (v == "x") SymbolicMathHelper.buildGraphDataIfSingleVar(finalAns) else null,
-            isAiGenerated = false
         )
     }
 
@@ -984,7 +982,6 @@ object SmartMathEngine {
             formulaUsed = "y = f(x)",
             verification = if (isHi) "ग्राफ और अवकलज सत्यापित।" else "Graph & derivative verified.",
             graphData = graph,
-            isAiGenerated = false
         )
     }
 
@@ -1062,7 +1059,6 @@ object SmartMathEngine {
                         steps = steps,
                         formulaUsed = "L < ax + b < R ⇒ (L - b)/a < x < (R - b)/a",
                         verification = if (isHi) "सीमाएँ सत्यापित।" else "Interval bounds verified.",
-                        isAiGenerated = false
                     )
                 }
             }
@@ -1120,7 +1116,6 @@ object SmartMathEngine {
             steps = steps,
             formulaUsed = if (netA < 0) "a < 0 ⇒ ax < b ⇔ x > b/a" else "a > 0 ⇒ ax < b ⇔ x < b/a",
             verification = if (isHi) "असमिका सीमा सत्यापित।" else "Boundary value verified.",
-            isAiGenerated = false
         )
     }
 
@@ -1232,7 +1227,6 @@ object SmartMathEngine {
             steps = steps,
             formulaUsed = "a(x - r₁)(x - r₂) $op 0",
             verification = if (isHi) "चिह्न अंतराल परीक्षण द्वारा सत्यापित।" else "Verified via sign-interval test.",
-            isAiGenerated = false
         )
     }
 
@@ -1304,7 +1298,6 @@ object SmartMathEngine {
                 steps = steps,
                 formulaUsed = "a$v + b = c$v + d",
                 verification = status,
-                isAiGenerated = false
             )
         }
 
@@ -1340,7 +1333,6 @@ object SmartMathEngine {
             formulaUsed = "a$v + b = c$v + d ⇒ $v = (d - b) / (a - c)",
             verification = if (isHi) "$v = ${formatNumber(xVal)} रखने पर दोनों पक्ष बराबर होते हैं।" else "LHS = RHS verified upon substitution.",
             graphData = graphObj,
-            isAiGenerated = false
         )
     }
 
@@ -1410,7 +1402,6 @@ object SmartMathEngine {
             steps = steps,
             formulaUsed = "BODMAS Order of Operations",
             verification = if (isHi) "अंकगणितीय गणना सत्यापित।" else "Arithmetic verified.",
-            isAiGenerated = false
         )
     }
 
@@ -1441,7 +1432,6 @@ object SmartMathEngine {
             ),
             formulaUsed = null,
             verification = if (isHi) "ऑफ़लाइन-फर्स्ट इंजन • मानक इनपुट अपेक्षित" else "Offline-First Engine • Standard Input Expected",
-            isAiGenerated = false
         )
     }
 

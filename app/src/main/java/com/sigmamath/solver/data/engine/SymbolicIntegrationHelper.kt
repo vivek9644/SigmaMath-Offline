@@ -72,8 +72,7 @@ object SymbolicIntegrationHelper {
                 steps = steps,
                 formulaUsed = wholePiece.formula,
                 verification = if (isHi) "परिणाम का अवकलन d/dx करने पर मूल फलन ($inside) प्राप्त होता है।" else "Differentiating the result yields the original integrand ($inside).",
-                graphData = SymbolicMathHelper.buildGraphDataIfSingleVar(inside),
-                isAiGenerated = false
+                graphData = SymbolicMathHelper.buildGraphDataIfSingleVar(inside)
             )
         }
 
@@ -116,8 +115,7 @@ object SymbolicIntegrationHelper {
             steps = steps,
             formulaUsed = "∫ [f(x) ± g(x)] dx = ∫ f(x) dx ± ∫ g(x) dx",
             verification = if (isHi) "परिणाम का अवकलन करने पर मूल फलन प्राप्त होता है।" else "Differentiating the antiderivative recovers the original integrand.",
-            graphData = SymbolicMathHelper.buildGraphDataIfSingleVar(inside),
-            isAiGenerated = false
+            graphData = SymbolicMathHelper.buildGraphDataIfSingleVar(inside)
         )
     }
 

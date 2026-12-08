@@ -232,7 +232,6 @@ object PolynomialAndEquationHelper {
                 steps = steps,
                 formulaUsed = "a$varName + b = c$varName + d",
                 verification = status,
-                isAiGenerated = false
             )
         }
 
@@ -280,7 +279,6 @@ object PolynomialAndEquationHelper {
             else
                 "Substituting $varName = ${fmt(solVal)} gives LHS = ${fmt(lhsCheck)} = RHS (${fmt(rhsCheck)}) ✓ Verified.",
             graphData = graphObj,
-            isAiGenerated = false
         )
     }
 
@@ -414,7 +412,6 @@ object PolynomialAndEquationHelper {
                     formulaUsed = identityFormula,
                     verification = if (isHi) "सभी ${n + 1} पद बीजगणितीय रूप से सत्यापित।" else "All ${n + 1} binomial terms verified.",
                     graphData = if (varName == "x") SymbolicMathHelper.buildGraphDataIfSingleVar(finalAnswer) else null,
-                    isAiGenerated = false
                 )
             }
         }
@@ -463,7 +460,6 @@ object PolynomialAndEquationHelper {
                 verification = if (isHi) "प्रसारित बहुपद की घात = ${fullPoly.degree()} (मूल गुणनखंड '$firstText...' से सत्यापित)।"
                 else "Expanded polynomial of degree ${fullPoly.degree()} verified.",
                 graphData = if (varName == "x") SymbolicMathHelper.buildGraphDataIfSingleVar(finalAnswer) else null,
-                isAiGenerated = false
             )
         }
 
@@ -486,7 +482,6 @@ object PolynomialAndEquationHelper {
             formulaUsed = "Distributive & Binomial Rules",
             verification = if (isHi) "सत्यापित" else "Verified",
             graphData = if (varName == "x") SymbolicMathHelper.buildGraphDataIfSingleVar(finalAnswer) else null,
-            isAiGenerated = false
         )
     }
 
@@ -564,7 +559,6 @@ object PolynomialAndEquationHelper {
                         steps = steps,
                         formulaUsed = "log_b(u) = log_b(v) ⇒ u = v (u, v > 0)",
                         verification = if (isHi) "प्रांत जाँच: u = ${fmt(argCheck)} > 0 ✓ सत्यापित।" else "Domain check: u = ${fmt(argCheck)} > 0 ✓ Verified.",
-                        isAiGenerated = false
                     )
                 }
             }
@@ -668,7 +662,6 @@ object PolynomialAndEquationHelper {
                     "प्रांत जाँच: $argStr = ${fmt(domainVal)} > 0 तथा $fnName(${fmt(domainVal)}) = ${fmt(isolatedVal)} ✓ सत्यापित।"
                 else
                     "Domain & value check: $argStr = ${fmt(domainVal)} > 0, $fnName(${fmt(domainVal)}) = ${fmt(isolatedVal)} ✓ Verified.",
-                isAiGenerated = false
             )
         }
 
@@ -720,7 +713,6 @@ object PolynomialAndEquationHelper {
                         steps = steps,
                         formulaUsed = ruleDesc,
                         verification = if (isHi) "प्रांत जाँच: u=${fmt(uAt)}>0, v=${fmt(vAt)}>0 ✓ सत्यापित।" else "Domain check: u=${fmt(uAt)}>0, v=${fmt(vAt)}>0 ✓ Verified.",
-                        isAiGenerated = false
                     )
                 }
             }
@@ -753,7 +745,6 @@ object PolynomialAndEquationHelper {
             ),
             formulaUsed = "log_b(u) requires u > 0",
             verification = msg,
-            isAiGenerated = false
         )
     }
 
@@ -854,7 +845,6 @@ object PolynomialAndEquationHelper {
                     steps = steps,
                     formulaUsed = "a/b ± c/d ± e/f = Σ(nᵢ · LCD/dᵢ) / LCD",
                     verification = if (isHi) "दशमलव मान: ${fmt(reduced.toDecimal())} सत्यापित।" else "Decimal value: ${fmt(reduced.toDecimal())} verified.",
-                    isAiGenerated = false
                 )
             }
         }
@@ -893,7 +883,6 @@ object PolynomialAndEquationHelper {
             steps = steps,
             formulaUsed = "Exact Rational Arithmetic (GCD/LCM)",
             verification = if (isHi) "दशमलव मान: ${fmt(result.toDecimal())} सत्यापित।" else "Decimal value: ${fmt(result.toDecimal())} verified.",
-            isAiGenerated = false
         )
     }
 

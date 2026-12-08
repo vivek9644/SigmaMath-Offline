@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
@@ -73,14 +72,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.core.util.Logger
-import com.sigmamath.solver.lens.InkModelStatus
 import com.sigmamath.solver.lens.InkScriptMode
 import com.sigmamath.solver.lens.InkStrokeData
 import com.sigmamath.solver.lens.MathDigitalInkHelper
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 
 enum class ScratchpadBoardState {
@@ -119,7 +115,6 @@ fun MathScratchpadBoard(
 
     // Always default to Math/En so `2x + 5 = 15` & `1/2 + 3/4` work accurately regardless of app UI language
     var scriptMode by remember { mutableStateOf(InkScriptMode.MATH_EN) }
-    var modelStatus by remember { mutableStateOf(InkModelStatus.CHECKING) }
     var activeTool by remember { mutableStateOf(ScratchpadTool.PEN) }
     var eraserPointer by remember { mutableStateOf<Offset?>(null) }
 
@@ -180,31 +175,6 @@ fun MathScratchpadBoard(
         strokesModifiedSinceRead = true
         boardState = if (strokes.isEmpty()) ScratchpadBoardState.EMPTY else ScratchpadBoardState.DRAWING
         return true
-    }
-
-    fun refreshOrDownloadModel(forceDownload: Boolean) {
-        scope.launch {
-            modelStatus = InkModelStatus.CHECKING
-            val already = withContext(Dispatchers.IO) { MathDigitalInkHelper.isModelDownloaded(scriptMode) }
-            if (already) {
-                modelStatus = InkModelStatus.READY
-                return@launch
-            }
-            modelStatus = InkModelStatus.DOWNLOADING
-            val ok = MathDigitalInkHelper.ensureModelDownloadedAsync(scriptMode)
-            modelStatus = if (ok) InkModelStatus.READY else InkModelStatus.OFFLINE_FALLBACK
-            if (forceDownload && !ok) {
-                statusMessage = if (isHindi) {
-                    "हैंडराइटिंग पैक डाउनलोड हेतु एक बार इंटरनेट चालू करें — अभी ऑफ़लाइन मोड सक्रिय है"
-                } else {
-                    "Connect once to download the handwriting pack — Offline mode active"
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(scriptMode) {
-        refreshOrDownloadModel(forceDownload = false)
     }
 
     val containerBg = if (darkSurfaceStyle) Color(0xFF0B0F19) else MaterialTheme.colorScheme.surface
@@ -613,21 +583,13 @@ fun MathScratchpadBoard(
                 }
             }
 
-            // Floating top-end Model Status Pill (clickable to retry Google ML Kit Digital Ink download)
+            // Pure 100% Offline Ready Status Pill (zero network downloads required)
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = when (modelStatus) {
-                    InkModelStatus.READY -> Color(0xFF10B981).copy(alpha = 0.16f)
-                    InkModelStatus.OFFLINE_FALLBACK -> Color(0xFFF59E0B).copy(alpha = 0.16f)
-                    else -> buttonBg.copy(alpha = 0.85f)
-                },
+                color = Color(0xFF10B981).copy(alpha = 0.16f),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = modelStatus == InkModelStatus.OFFLINE_FALLBACK) {
-                        refreshOrDownloadModel(forceDownload = true)
-                    }
                     .testTag("scratchpad_model_status_pill")
             ) {
                 Row(
@@ -635,35 +597,13 @@ fun MathScratchpadBoard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    when (modelStatus) {
-                        InkModelStatus.READY -> {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(12.dp))
-                            Text(
-                                text = if (isHindi) "हैंडराइटिंग तैयार" else "Handwriting Ready",
-                                color = Color(0xFF10B981),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        InkModelStatus.DOWNLOADING, InkModelStatus.CHECKING -> {
-                            CircularProgressIndicator(strokeWidth = 1.5.dp, modifier = Modifier.size(11.dp), color = Color(0xFF38BDF8))
-                            Text(
-                                text = if (isHindi) "इंक पैक लोड हो रहा..." else "Loading Ink Pack...",
-                                color = Color(0xFF38BDF8),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        InkModelStatus.OFFLINE_FALLBACK -> {
-                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(12.dp))
-                            Text(
-                                text = if (isHindi) "ऑफ़लाइन मोड • इंक पैक लें" else "Offline Mode • Get Ink",
-                                color = Color(0xFFF59E0B),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(12.dp))
+                    Text(
+                        text = if (isHindi) "100% ऑफ़लाइन तैयार" else "100% Offline Ready",
+                        color = Color(0xFF10B981),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
@@ -781,15 +721,10 @@ fun MathScratchpadBoard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            val defaultHint = when {
-                activeTool == ScratchpadTool.ERASER ->
-                    if (isHindi) "इरेज़र सक्रिय — किसी भी स्ट्रोक पर उँगली फेरें" else "Eraser active — drag over strokes to erase"
-                modelStatus == InkModelStatus.READY ->
-                    if (isHindi) "लिखें → पहचानें → जाँचकर हल करें ✓" else "Write → Read → Verify & Solve ✓"
-                modelStatus == InkModelStatus.OFFLINE_FALLBACK ->
-                    if (isHindi) "ऑफ़लाइन स्मार्ट मोड सक्रिय (स्पष्ट व बड़ा लिखें)" else "Offline Smart Mode active (write clearly)"
-                else ->
-                    if (isHindi) "इंक इंजन तैयार हो रहा है..." else "Preparing ink engine..."
+            val defaultHint = if (activeTool == ScratchpadTool.ERASER) {
+                if (isHindi) "इरेज़र सक्रिय — किसी भी स्ट्रोक पर उँगली फेरें" else "Eraser active — drag over strokes to erase"
+            } else {
+                if (isHindi) "लिखें → पहचानें → जाँचकर हल करें ✓" else "Write → Read → Verify & Solve ✓"
             }
             Text(
                 text = statusMessage ?: defaultHint,

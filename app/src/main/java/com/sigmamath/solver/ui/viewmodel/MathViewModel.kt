@@ -19,7 +19,6 @@ import com.sigmamath.solver.data.local.UserPreferences
 import com.sigmamath.solver.data.model.ErrorType
 import com.sigmamath.solver.data.model.MathFormula
 import com.sigmamath.solver.data.model.MathSolution
-import com.sigmamath.solver.data.model.MathUiState
 import com.sigmamath.solver.data.model.SolverUiState
 import com.sigmamath.solver.data.repository.FormulaRepository
 import com.sigmamath.solver.data.repository.MathRepository
@@ -49,29 +48,12 @@ open class MathViewModel(
     private val _uiState = MutableStateFlow<SolverUiState>(SolverUiState.Idle)
     val uiState: StateFlow<SolverUiState> = _uiState.asStateFlow()
 
-    val mathUiState: StateFlow<MathUiState> = _uiState
-        .map { state ->
-            when (state) {
-                is SolverUiState.Idle -> MathUiState.Idle
-                is SolverUiState.Solving -> MathUiState.Loading
-                is SolverUiState.Solved -> MathUiState.Success(state.solution)
-                is SolverUiState.Error -> MathUiState.Error(
-                    message = state.message,
-                    errorType = state.errorType,
-                    retryable = state.isRetryable,
-                    errorCode = state.errorCode
-                )
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, MathUiState.Idle)
-
     private var activeSolveJob: Job? = null
 
-    private val _userPreferences = MutableStateFlow(preferencesManager.getPreferences())
-    val userPreferences: StateFlow<UserPreferences> = _userPreferences.asStateFlow()
+    val userPreferences: StateFlow<UserPreferences> = preferencesManager.userPreferences
 
     init {
-        val initialPrefs = _userPreferences.value
+        val initialPrefs = userPreferences.value
         syncMathEngineConfig(initialPrefs)
         if (initialPrefs.autoDeleteHistoryEnabled) {
             viewModelScope.launch {
@@ -217,7 +199,7 @@ open class MathViewModel(
     }
 
     private fun resolveEffectiveSolutionLanguage(equation: String): String {
-        val prefLang = _userPreferences.value.solutionLanguage
+        val prefLang = userPreferences.value.solutionLanguage
         val hasDevanagari = equation.any { it in '\u0900'..'\u097F' }
         val appUiLang = if (language.value.equals("hi", ignoreCase = true)) "hi" else "en"
         return when {
@@ -324,55 +306,6 @@ open class MathViewModel(
         }
     }
 
-    /**
-     * Evaluates directly with the deterministic on-device SmartMathEngine.
-     */
-    fun solveWithOfflineEngine(equation: String) {
-        val eq = equation.trim()
-        if (eq.isBlank()) {
-            activeSolveJob?.cancel()
-            activeSolveJob = null
-            emitEmptyEquationError()
-            return
-        }
-
-        activeSolveJob?.cancel()
-        _practiceProblem.value = null
-        _inputEquation.value = eq
-        _uiState.value = SolverUiState.Solving(
-            statusMessage = "Solving with on-device engine...",
-            statusMessageHi = "डिवाइस इंजन से हल किया जा रहा है..."
-        )
-
-        activeSolveJob = viewModelScope.launch {
-            try {
-                syncMathEngineConfig()
-                val targetLang = resolveEffectiveSolutionLanguage(eq)
-                val localSolution = withContext(Dispatchers.Default) {
-                    SmartMathEngine.solve(eq, targetLang)
-                }
-                if (!SmartMathEngine.isOfflineLimited(localSolution)) {
-                    withContext(Dispatchers.IO) {
-                        repository.saveSolution(localSolution, targetLang, "LOCAL_COMPLETED")
-                    }
-                }
-                _uiState.value = SolverUiState.Solved(localSolution)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val solverEx = ErrorHandler.handle(e)
-                _uiState.value = SolverUiState.Error(
-                    message = ErrorHandler.getLocalizedMessage(solverEx, isHindi = false),
-                    messageHi = ErrorHandler.getLocalizedMessage(solverEx, isHindi = true),
-                    errorCode = solverEx.code,
-                    isRetryable = false,
-                    errorType = ErrorType.UNKNOWN,
-                    failedEquation = eq
-                )
-            }
-        }
-    }
-
     fun retry() {
         solve()
     }
@@ -450,32 +383,19 @@ open class MathViewModel(
         repository.importHistoryFromJson(rawJson)
 
     fun updateLanguage(lang: String) {
-        viewModelScope.launch {
-            val currentPrefs = _userPreferences.value
-            val updatedPrefs = currentPrefs.copy(
-                appLanguage = lang
-            )
-            _userPreferences.value = updatedPrefs
-            withContext(Dispatchers.IO) {
-                preferencesManager.updatePreferences(updatedPrefs)
-            }
+        preferencesManager.setLanguage(lang)
+        viewModelScope.launch(Dispatchers.IO) {
             com.sigmamath.solver.widget.DailyFormulaWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 
     fun setSolutionLanguage(lang: String) {
         preferencesManager.setSolutionLanguage(lang)
-        val updated = _userPreferences.value.copy(solutionLanguage = lang)
-        _userPreferences.value = updated
     }
 
     fun updatePreferences(preferences: UserPreferences) {
-        viewModelScope.launch {
-            val offlinePrefs = preferences.copy(isOfflineMode = true)
-            _userPreferences.value = offlinePrefs
-            withContext(Dispatchers.IO) {
-                preferencesManager.updatePreferences(offlinePrefs)
-            }
+        viewModelScope.launch(Dispatchers.IO) {
+            preferencesManager.updatePreferences(preferences)
         }
     }
 
@@ -533,25 +453,26 @@ open class MathViewModel(
 
     fun acceptTermsAndPrivacy() {
         preferencesManager.setTermsAndPrivacyAccepted(true)
-        _userPreferences.value = _userPreferences.value.copy(hasAcceptedTermsAndPrivacy = true)
     }
 
     fun setThemeMode(mode: String) {
         preferencesManager.setThemeMode(mode)
-        val updated = _userPreferences.value.copy(themeMode = mode)
-        _userPreferences.value = updated
     }
 
     fun setDynamicColor(enabled: Boolean) {
         preferencesManager.setDynamicColor(enabled)
-        _userPreferences.value = _userPreferences.value.copy(useDynamicColor = enabled)
+    }
+
+    fun setAdvancedMathMode(enabled: Boolean) {
+        preferencesManager.setAdvancedMathMode(enabled)
+    }
+
+    fun setFloatingHubTheme(theme: String) {
+        preferencesManager.setFloatingHubTheme(theme)
     }
 
     fun setAngleUnit(unit: String) {
         preferencesManager.setAngleUnit(unit)
-        val updated = preferencesManager.getPreferences()
-        _userPreferences.value = updated
-        syncMathEngineConfig(updated)
         // Live re-evaluate active solved equation when angle unit changes
         if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
             solveMath(_inputEquation.value, forceRefresh = true)
@@ -559,15 +480,12 @@ open class MathViewModel(
     }
 
     fun toggleAngleUnit() {
-        val next = if (_userPreferences.value.angleUnit == "RAD") "DEG" else "RAD"
+        val next = if (userPreferences.value.angleUnit == "RAD") "DEG" else "RAD"
         setAngleUnit(next)
     }
 
     fun setDecimalPrecision(digits: Int) {
         preferencesManager.setDecimalPrecision(digits)
-        val updated = preferencesManager.getPreferences()
-        _userPreferences.value = updated
-        syncMathEngineConfig(updated)
         if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
             solveMath(_inputEquation.value, forceRefresh = true)
         }
@@ -575,18 +493,14 @@ open class MathViewModel(
 
     fun setAnswerFormat(format: String) {
         preferencesManager.setAnswerFormat(format)
-        val updated = preferencesManager.getPreferences()
-        _userPreferences.value = updated
-        syncMathEngineConfig(updated)
         if (_uiState.value is SolverUiState.Solved && _inputEquation.value.isNotBlank()) {
             solveMath(_inputEquation.value, forceRefresh = true)
         }
     }
 
-    fun setAutoDeleteHistory(enabled: Boolean, days: Int = _userPreferences.value.autoDeleteHistoryDays) {
+    fun setAutoDeleteHistory(enabled: Boolean, days: Int = userPreferences.value.autoDeleteHistoryDays) {
         preferencesManager.setAutoDeleteHistory(enabled, days)
         val updated = preferencesManager.getPreferences()
-        _userPreferences.value = updated
         if (updated.autoDeleteHistoryEnabled) {
             viewModelScope.launch {
                 repository.pruneHistoryByAge(updated.autoDeleteHistoryDays)

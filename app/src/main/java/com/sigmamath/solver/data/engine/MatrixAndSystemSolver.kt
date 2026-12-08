@@ -170,7 +170,6 @@ object MatrixAndSystemSolver {
             steps = steps,
             formulaUsed = "tr(A) = Σ aᵢᵢ",
             verification = if (isHi) "${n}×${n} वर्ग आव्यूह का अनुरेख सत्यापित।" else "Trace of ${n}×${n} square matrix verified.",
-            isAiGenerated = false
         )
     }
 
@@ -214,7 +213,6 @@ object MatrixAndSystemSolver {
             steps = steps,
             formulaUsed = "|A| = ad - bc",
             verification = if (isHi) "बीजगणितीय नियम द्वारा सत्यापित।" else "Verified by algebraic determinant rules.",
-            isAiGenerated = false
         )
     }
 
@@ -266,7 +264,6 @@ object MatrixAndSystemSolver {
             steps = steps,
             formulaUsed = "|A| = a₁₁M₁₁ - a₁₂M₁₂ + a₁₃M₁₃",
             verification = if (isHi) "3×3 सारणिक प्रसार सत्यापित।" else "3×3 determinant cofactor expansion verified.",
-            isAiGenerated = false
         )
     }
 
@@ -293,7 +290,6 @@ object MatrixAndSystemSolver {
                 steps = steps,
                 formulaUsed = "A⁻¹ = (1 / |A|) × adj(A)",
                 verification = if (isHi) "सत्यापित" else "Verified",
-                isAiGenerated = false
             )
         }
 
@@ -329,7 +325,6 @@ object MatrixAndSystemSolver {
             steps = steps,
             formulaUsed = "A⁻¹ = (1 / |A|) × [ d, -b ; -c, a ]",
             verification = if (isHi) "A × A⁻¹ = I (इकाई आव्यूह) सत्यापित।" else "A × A⁻¹ = I verified.",
-            isAiGenerated = false
         )
     }
 
@@ -353,7 +348,6 @@ object MatrixAndSystemSolver {
                 steps = steps,
                 formulaUsed = "A⁻¹ = (1 / |A|) · adj(A)",
                 verification = if (isHi) "|A| = 0 अतः व्युत्क्रम अस्तित्व में नहीं है।" else "det = 0 confirms singular matrix.",
-                isAiGenerated = false
             )
         }
 
@@ -404,7 +398,6 @@ object MatrixAndSystemSolver {
             steps = steps,
             formulaUsed = "A⁻¹ = (1 / |A|) · adj(A)",
             verification = if (isHi) "A × A⁻¹ = I₃ (3×3 इकाई आव्यूह) सत्यापित।" else "A × A⁻¹ = I₃ verified.",
-            isAiGenerated = false
         )
     }
 
@@ -605,7 +598,6 @@ object MatrixAndSystemSolver {
                 steps = steps,
                 formulaUsed = "Δ = a₁b₂ - a₂b₁",
                 verification = if (isHi) "सत्यापित" else "Verified",
-                isAiGenerated = false
             )
         }
 
@@ -644,7 +636,6 @@ object MatrixAndSystemSolver {
             formulaUsed = "x = Δx / Δ,  y = Δy / Δ",
             verification = if (isHi) "x = ${fmt(xVal)}, y = ${fmt(yVal)} दोनों समीकरणों को पूर्णतः संतुष्ट करते हैं।"
             else "Substituting (x, y) = (${fmt(xVal)}, ${fmt(yVal)}) satisfies both equations.",
-            isAiGenerated = false
         )
     }
 
@@ -698,7 +689,6 @@ object MatrixAndSystemSolver {
                 steps = steps,
                 formulaUsed = "Δ = det(A)",
                 verification = if (isHi) "सत्यापित" else "Verified",
-                isAiGenerated = false
             )
         }
 
@@ -738,7 +728,6 @@ object MatrixAndSystemSolver {
             formulaUsed = "x = Δx/Δ,  y = Δy/Δ,  z = Δz/Δ",
             verification = if (isHi) "तीनों समीकरणों में (x, y, z) = (${fmt(xVal)}, ${fmt(yVal)}, ${fmt(zVal)}) रखने पर LHS = RHS सत्यापित।"
             else "Substituting (${fmt(xVal)}, ${fmt(yVal)}, ${fmt(zVal)}) satisfies all 3 equations.",
-            isAiGenerated = false
         )
     }
 

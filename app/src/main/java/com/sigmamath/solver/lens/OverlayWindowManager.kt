@@ -27,6 +27,9 @@ class OverlayWindowManager(private val context: Context) {
         private const val KEY_BUBBLE_SIZE_DP = "bubble_size_dp"
         private const val KEY_EDGE_SNAP_ENABLED = "bubble_edge_snap_enabled"
 
+        /** Minimum visible opacity for the floating bubble across all settings sliders. */
+        const val MIN_BUBBLE_OPACITY = 0.45f
+
         /** Android 12+ untrusted-touch filter blocks touches beneath overlays above 0.8f opacity. */
         const val SAFE_MAX_OVERLAY_ALPHA = 0.8f
     }
@@ -98,14 +101,14 @@ class OverlayWindowManager(private val context: Context) {
     fun saveBubbleOpacity(alpha: Float) {
         try {
             val maxAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SAFE_MAX_OVERLAY_ALPHA else 1.0f
-            overlayPrefs.edit().putFloat(KEY_BUBBLE_OPACITY, alpha.coerceIn(0.3f, maxAlpha)).apply()
+            overlayPrefs.edit().putFloat(KEY_BUBBLE_OPACITY, alpha.coerceIn(MIN_BUBBLE_OPACITY, maxAlpha)).apply()
         } catch (_: Exception) {}
     }
 
     fun getSavedBubbleOpacity(): Float {
         val maxAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SAFE_MAX_OVERLAY_ALPHA else 1.0f
         return try {
-            overlayPrefs.getFloat(KEY_BUBBLE_OPACITY, maxAlpha).coerceIn(0.3f, maxAlpha)
+            overlayPrefs.getFloat(KEY_BUBBLE_OPACITY, maxAlpha).coerceIn(MIN_BUBBLE_OPACITY, maxAlpha)
         } catch (_: Exception) {
             maxAlpha
         }
@@ -473,47 +476,22 @@ class OverlayWindowManager(private val context: Context) {
         return when (mode) {
             FloatingOverlayMode.RADIAL_QUICK_MENU -> {
                 val w = dpToPx(340f).coerceAtMost((screenWidth * 0.94f).toInt())
-                val h = dpToPx(430f)
+                val h = dpToPx(370f)
                 Pair(w, h)
             }
             FloatingOverlayMode.QUICK_MENU -> {
                 val w = (screenWidth * 0.90f).toInt().coerceAtMost(dpToPx(380f))
-                val h = dpToPx(360f)
-                Pair(w, h)
-            }
-            FloatingOverlayMode.HANDWRITING_CANVAS -> {
-                val w = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(420f))
-                val h = (screenHeight * 0.65f).toInt().coerceIn(dpToPx(380f), dpToPx(560f))
-                Pair(w, h)
-            }
-            FloatingOverlayMode.FORMULAS_SHEET -> {
-                val w = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(420f))
-                val h = (screenHeight * 0.65f).toInt().coerceIn(dpToPx(380f), dpToPx(560f))
-                Pair(w, h)
-            }
-            FloatingOverlayMode.HISTORY_SHEET -> {
-                val w = (screenWidth * 0.94f).toInt().coerceAtMost(dpToPx(420f))
-                val h = (screenHeight * 0.65f).toInt().coerceIn(dpToPx(380f), dpToPx(560f))
-                Pair(w, h)
-            }
-            FloatingOverlayMode.FLOATING_SETTINGS -> {
-                val w = dpToPx(330f).coerceAtMost((screenWidth * 0.92f).toInt())
-                val h = dpToPx(480f).coerceAtMost((screenHeight * 0.72f).toInt())
-                Pair(w, h)
-            }
-            FloatingOverlayMode.MORE_TOOLS -> {
-                val w = dpToPx(340f).coerceAtMost((screenWidth * 0.94f).toInt())
-                val h = dpToPx(410f)
+                val h = dpToPx(370f)
                 Pair(w, h)
             }
             FloatingOverlayMode.SOLUTION_DIALOG -> {
                 val w = (screenWidth * 0.92f).toInt().coerceAtMost(dpToPx(420f))
-                val h = (screenHeight * 0.65f).toInt().coerceIn(dpToPx(360f), dpToPx(560f))
+                val h = (screenHeight * 0.65f).toInt().coerceIn(dpToPx(380f), dpToPx(580f))
                 Pair(w, h)
             }
             FloatingOverlayMode.GRAPH_DIALOG -> {
                 val w = (screenWidth * 0.92f).toInt().coerceAtMost(dpToPx(420f))
-                val h = (screenHeight * 0.60f).toInt().coerceIn(dpToPx(340f), dpToPx(520f))
+                val h = (screenHeight * 0.56f).toInt().coerceIn(dpToPx(340f), dpToPx(480f))
                 Pair(w, h)
             }
         }

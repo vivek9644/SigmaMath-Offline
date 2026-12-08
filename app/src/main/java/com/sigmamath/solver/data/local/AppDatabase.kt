@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CustomFormulaEntity::class,
         FormulaBookmarkEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,30 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("""
-                    CREATE TABLE IF NOT EXISTS `ai_conversations` (
-                        `id` TEXT NOT NULL,
-                        `title` TEXT NOT NULL,
-                        `initialProblem` TEXT NOT NULL,
-                        `createdAt` INTEGER NOT NULL,
-                        `updatedAt` INTEGER NOT NULL,
-                        `isPinned` INTEGER NOT NULL DEFAULT 0,
-                        PRIMARY KEY(`id`)
-                    )
-                """.trimIndent())
-                db.execSQL("""
-                    CREATE TABLE IF NOT EXISTS `ai_messages` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `conversationId` TEXT NOT NULL,
-                        `role` TEXT NOT NULL,
-                        `content` TEXT NOT NULL,
-                        `latexFormula` TEXT,
-                        `solutionJson` TEXT,
-                        `timestamp` INTEGER NOT NULL,
-                        FOREIGN KEY(`conversationId`) REFERENCES `ai_conversations`(`id`) ON DELETE CASCADE
-                    )
-                """.trimIndent())
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_messages_conversationId` ON `ai_messages` (`conversationId`)")
+                // Legacy AI chat tables removed; kept as a safe no-op step for historical schema continuity.
             }
         }
 
@@ -111,13 +88,58 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration dropping legacy cloud/AI columns (`isAiGenerated`, `syncStatus`)
+         * from `math_problems` while preserving 100% of existing solved history and favorites.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `math_problems_v8` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `equation` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `finalAnswer` TEXT NOT NULL,
+                        `approach` TEXT NOT NULL,
+                        `stepsRaw` TEXT NOT NULL,
+                        `formulaUsed` TEXT,
+                        `coreConcept` TEXT,
+                        `verification` TEXT,
+                        `commonMistakes` TEXT,
+                        `proTip` TEXT,
+                        `alternativeMethodsRaw` TEXT,
+                        `graphDataRaw` TEXT,
+                        `timestamp` INTEGER NOT NULL,
+                        `isFavorite` INTEGER NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `difficulty` TEXT NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO `math_problems_v8` (
+                        `id`, `equation`, `category`, `finalAnswer`, `approach`, `stepsRaw`,
+                        `formulaUsed`, `coreConcept`, `verification`, `commonMistakes`, `proTip`,
+                        `alternativeMethodsRaw`, `graphDataRaw`, `timestamp`, `isFavorite`, `language`, `difficulty`
+                    )
+                    SELECT
+                        `id`, `equation`, `category`, `finalAnswer`, `approach`, `stepsRaw`,
+                        `formulaUsed`, `coreConcept`, `verification`, `commonMistakes`, `proTip`,
+                        `alternativeMethodsRaw`, `graphDataRaw`, `timestamp`, `isFavorite`, `language`, `difficulty`
+                    FROM `math_problems`
+                """.trimIndent())
+                db.execSQL("DROP TABLE `math_problems`")
+                db.execSQL("ALTER TABLE `math_problems_v8` RENAME TO `math_problems`")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8
         )
 
         @Volatile

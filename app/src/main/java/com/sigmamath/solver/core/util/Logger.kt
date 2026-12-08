@@ -10,15 +10,10 @@ object Logger {
     @Volatile
     private var isDebuggableBuild = false
 
-    private val API_KEY_REGEX = Regex("AIza[0-9A-Za-z\\-_]{35}")
     private val EMAIL_REGEX = Regex("[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}")
-    private val BEARER_REGEX = Regex("Bearer\\s+[A-Za-z0-9\\-._~+/]+=*")
 
     fun sanitize(message: String): String {
-        return message
-            .replace(API_KEY_REGEX, "AIzaSy...[REDACTED]")
-            .replace(BEARER_REGEX, "Bearer [REDACTED_JWT]")
-            .replace(EMAIL_REGEX, "[EMAIL_REDACTED]")
+        return message.replace(EMAIL_REGEX, "[EMAIL_REDACTED]")
     }
 
     fun init(context: Context) {

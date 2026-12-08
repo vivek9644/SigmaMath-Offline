@@ -1,13 +1,13 @@
 package com.sigmamath.solver.lens
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,7 +32,6 @@ enum class SigmaActionId {
     AREA_SNIP,
     VOICE_INPUT,
     COPY_TEXT,
-    AUTO_FILL,
     OPEN_FULL_APP
 }
 
@@ -99,7 +98,7 @@ object ContextAnalyzer {
                         titleEn = "2D Graph",
                         subtitleHi = "कर्व और रूट्स",
                         subtitleEn = "Interactive curve",
-                        icon = Icons.Default.ShowChart,
+                        icon = Icons.AutoMirrored.Filled.ShowChart,
                         accentColor = Color(0xFF38BDF8),
                         isPrimary = false
                     ),
@@ -114,12 +113,12 @@ object ContextAnalyzer {
                         isPrimary = false
                     ),
                     SigmaActionItem(
-                        id = SigmaActionId.AUTO_FILL,
-                        titleHi = "ऑटो-भरें / कॉपी",
-                        titleEn = "Auto-Fill & Copy",
-                        subtitleHi = "सीधे इनपुट में डालें",
-                        subtitleEn = "Insert into input",
-                        icon = Icons.Default.ElectricBolt,
+                        id = SigmaActionId.COPY_TEXT,
+                        titleHi = "1-टैप कॉपी",
+                        titleEn = "1-Tap Copy",
+                        subtitleHi = "उत्तर क्लिपबोर्ड में कॉपी करें",
+                        subtitleEn = "Copy answer to clipboard",
+                        icon = Icons.Default.ContentCopy,
                         accentColor = Color(0xFF10B981),
                         isPrimary = false
                     )

@@ -48,7 +48,6 @@ internal object TrigLogCombinatoricsSolver {
                 steps = steps,
                 formulaUsed = "log(xy) = log(x) + log(y)",
                 verification = if (isHi) "गणना सत्यापित।" else "Evaluated accurately.",
-                isAiGenerated = false
             )
         }
 
@@ -82,7 +81,6 @@ internal object TrigLogCombinatoricsSolver {
                 ),
                 formulaUsed = "log(xy) = log(x) + log(y)",
                 verification = if (isHi) "सत्यापित।" else "Verified.",
-                isAiGenerated = false
             )
         }
 
@@ -145,7 +143,6 @@ internal object TrigLogCombinatoricsSolver {
             steps = steps,
             formulaUsed = "log_b(x) = y ⇔ b^y = x",
             verification = if (isHi) "$fmtBase^$fmtRes = $fmtArg सत्यापित।" else "$fmtBase^$fmtRes = $fmtArg verified.",
-            isAiGenerated = false
         )
     }
 
@@ -187,7 +184,6 @@ internal object TrigLogCombinatoricsSolver {
                 steps = steps,
                 formulaUsed = "n! = n × (n-1) × ... × 1",
                 verification = if (isHi) "सत्यापित" else "Verified",
-                isAiGenerated = false
             )
         }
 
@@ -235,7 +231,6 @@ internal object TrigLogCombinatoricsSolver {
             steps = steps,
             formulaUsed = formula,
             verification = if (isHi) "गणना सत्यापित" else "Calculation verified",
-            isAiGenerated = false
         )
     }
 
@@ -291,7 +286,6 @@ internal object TrigLogCombinatoricsSolver {
                 formulaUsed = "sin²(θ) + cos²(θ) = 1",
                 verification = if (isHi) "x = 30°, 45°, 60° सभी पर LHS = 1 सत्यापित।" else "Verified for all θ (e.g. sin²30° + cos²30° = 0.25 + 0.75 = 1).",
                 graphData = SymbolicMathHelper.buildGraphDataIfSingleVar("sin(x)^2 + cos(x)^2"),
-                isAiGenerated = false
             )
         }
 
@@ -339,7 +333,6 @@ internal object TrigLogCombinatoricsSolver {
                     steps = steps,
                     formulaUsed = "$func(x) = θ",
                     verification = if (isHi) "सत्यापित" else "Verified",
-                    isAiGenerated = false
                 )
             }
 
@@ -361,7 +354,6 @@ internal object TrigLogCombinatoricsSolver {
                     ),
                     formulaUsed = "sinh(x) = (eˣ - e⁻ˣ)/2",
                     verification = if (isHi) "सत्यापित" else "Verified",
-                    isAiGenerated = false
                 )
             }
 
@@ -454,7 +446,6 @@ internal object TrigLogCombinatoricsSolver {
                 formulaUsed = "$func(θ) = Ratio",
                 verification = if (isHi) "इकाई वृत्त (Unit Circle) द्वारा सत्यापित।" else "Verified via standard unit circle values.",
                 graphData = SymbolicMathHelper.buildGraphDataIfSingleVar("$func(x)"),
-                isAiGenerated = false
             )
         }
 
@@ -508,7 +499,6 @@ internal object TrigLogCombinatoricsSolver {
             steps = steps,
             formulaUsed = "Trig Identities & Exact Evaluation",
             verification = if (isHi) "संख्यात्मक मूल्यांकन सत्यापित।" else "Compound trigonometric evaluation verified.",
-            isAiGenerated = false
         )
     }
 }

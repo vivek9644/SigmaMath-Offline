@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -181,26 +183,32 @@ fun SettingsScreen(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { viewModel.setLanguage(if (isHindi) "en" else "hi") }
                         .testTag("language_toggle")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Icon(Icons.Default.Translate, contentDescription = "Language", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isHindi) "हिंदी" else "English",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Icon(Icons.Default.Translate, contentDescription = "Language", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (isHindi) "हिंदी" else "English",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -338,6 +346,34 @@ fun SettingsScreen(
                                 )
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Floating Hub Theme Sync (Follow App vs Always Dark)
+                        Text(
+                            text = if (isHindi) "फ़्लोटिंग हब थीम (Floating Hub Theme)" else "Floating Hub Theme",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsChoicePill(
+                                label = if (isHindi) "ऐप के अनुसार" else "Follow App",
+                                sublabel = if (isHindi) "लाइट/डार्क/AMOLED सिंक" else "Syncs Light/Dark/AMOLED",
+                                selected = userPrefs.floatingHubTheme != "always_dark",
+                                onClick = { viewModel.setFloatingHubTheme("follow_app") },
+                                modifier = Modifier.weight(1f).testTag("settings_hub_theme_follow")
+                            )
+                            SettingsChoicePill(
+                                label = if (isHindi) "हमेशा डार्क" else "Always Dark",
+                                sublabel = if (isHindi) "रात में पढ़ने हेतु" else "High-contrast dark overlay",
+                                selected = userPrefs.floatingHubTheme == "always_dark",
+                                onClick = { viewModel.setFloatingHubTheme("always_dark") },
+                                modifier = Modifier.weight(1f).testTag("settings_hub_theme_dark")
+                            )
+                        }
                     }
                 }
 
@@ -444,6 +480,40 @@ fun SettingsScreen(
                                 selected = userPrefs.answerFormat == "DECIMAL",
                                 onClick = { viewModel.setAnswerFormat("DECIMAL") },
                                 modifier = Modifier.weight(1f).testTag("settings_format_decimal")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Student (Simple) vs Pro (College) Mode
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isHindi) "प्रो (कॉलेज) गणित मोड" else "Pro (College) Math Mode",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (isHindi) {
+                                        "बंद: सरल छात्र मोड (बीजगणित/भिन्न) • चालू: कलन, आव्यूह व लघुगणक प्रीसेट"
+                                    } else {
+                                        "Off: Simple Student mode • On: Highlights calculus, matrices & log presets"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = userPrefs.isAdvancedMathMode,
+                                onCheckedChange = { viewModel.setAdvancedMathMode(it) },
+                                modifier = Modifier.testTag("settings_advanced_math_mode_switch")
                             )
                         }
 
@@ -618,14 +688,14 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Slider(
-                                    value = bubbleOpacity.coerceIn(0.45f, maxSafeOpacity),
+                                    value = bubbleOpacity.coerceIn(OverlayWindowManager.MIN_BUBBLE_OPACITY, maxSafeOpacity),
                                     onValueChange = { newVal ->
-                                        val clamped = newVal.coerceIn(0.45f, maxSafeOpacity)
+                                        val clamped = newVal.coerceIn(OverlayWindowManager.MIN_BUBBLE_OPACITY, maxSafeOpacity)
                                         bubbleOpacity = clamped
                                         overlayWindowManager.saveBubbleOpacity(clamped)
                                         FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
                                     },
-                                    valueRange = 0.45f..maxSafeOpacity,
+                                    valueRange = OverlayWindowManager.MIN_BUBBLE_OPACITY..maxSafeOpacity,
                                     modifier = Modifier.testTag("settings_bubble_opacity_slider")
                                 )
                             }
@@ -842,7 +912,7 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .testTag("settings_battery_how_to_btn")
                         ) {
-                            Icon(Icons.Default.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isHindi) "कैसे सेट करें? (फ़ोन ब्रांड के अनुसार स्टेप गाइड)" else "How to set Unrestricted? (Step-by-Step Guide)",
@@ -984,10 +1054,10 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Legal & Privacy
+                        // Legal & Privacy (ALWAYS opens in-app offline viewer first; optional online link inside)
                         OutlinedButton(
                             onClick = { activeDialog = SettingsDialogState.DATA_ROUTING },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -997,34 +1067,24 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = {
-                                    runCatching { uriHandler.openUri(privacyPolicyUrl) }
-                                        .onFailure { activeDialog = SettingsDialogState.PRIVACY_POLICY }
-                                },
-                                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("settings_online_privacy_link"),
+                                onClick = { activeDialog = SettingsDialogState.PRIVACY_POLICY },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_online_privacy_link"),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isHindi) "प्राइवेसी" else "Privacy", fontSize = 12.sp, maxLines = 1)
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(if (isHindi) "गोपनीयता नीति" else "Privacy Policy", fontSize = 12.sp, maxLines = 1)
                             }
                             OutlinedButton(
-                                onClick = {
-                                    runCatching { uriHandler.openUri(termsOfServiceUrl) }
-                                        .onFailure { activeDialog = SettingsDialogState.TERMS_OF_USE }
-                                },
-                                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("settings_online_terms_link"),
+                                onClick = { activeDialog = SettingsDialogState.TERMS_OF_USE },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_online_terms_link"),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isHindi) "शर्तें (Terms)" else "Terms", fontSize = 12.sp, maxLines = 1)
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(if (isHindi) "उपयोग की शर्तें" else "Terms of Use", fontSize = 12.sp, maxLines = 1)
                             }
                         }
                     }

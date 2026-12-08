@@ -41,11 +41,14 @@ class SmartLensTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (FloatingSmartLensService.isRunning && !FloatingSmartLensService.isPausedByUser) {
+        val currentlyActive = FloatingSmartLensService.isRunning && !FloatingSmartLensService.isPausedByUser
+        if (currentlyActive) {
             FloatingSmartLensService.stopService(applicationContext)
+            refreshTileState(expectedActive = false, expectedPaused = false)
         } else {
             if (Settings.canDrawOverlays(applicationContext)) {
                 FloatingSmartLensService.startService(applicationContext)
+                refreshTileState(expectedActive = true, expectedPaused = false)
             } else {
                 // Open SigmaMath so the user can grant overlay permission safely
                 val intent = Intent(applicationContext, MainActivity::class.java).apply {
@@ -63,20 +66,23 @@ class SmartLensTileService : TileService() {
                     @Suppress("DEPRECATION")
                     startActivityAndCollapse(intent)
                 }
+                refreshTileState(expectedActive = false, expectedPaused = false)
             }
         }
-        refreshTileState()
     }
 
-    private fun refreshTileState() {
+    private fun refreshTileState(
+        expectedActive: Boolean? = null,
+        expectedPaused: Boolean? = null
+    ) {
         val tile = qsTile ?: return
-        val isActive = FloatingSmartLensService.isRunning && !FloatingSmartLensService.isPausedByUser
+        val isPaused = expectedPaused ?: (FloatingSmartLensService.isRunning && FloatingSmartLensService.isPausedByUser)
+        val isActive = expectedActive ?: (FloatingSmartLensService.isRunning && !FloatingSmartLensService.isPausedByUser)
         tile.state = if (isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = getString(R.string.qs_tile_smart_lens_label)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
-                FloatingSmartLensService.isRunning && FloatingSmartLensService.isPausedByUser ->
-                    getString(R.string.qs_tile_smart_lens_paused)
+                isPaused -> getString(R.string.qs_tile_smart_lens_paused)
                 isActive -> getString(R.string.qs_tile_smart_lens_on)
                 else -> getString(R.string.qs_tile_smart_lens_off)
             }

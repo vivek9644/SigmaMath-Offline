@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sigmamath.solver.ui.components.OnboardingFlow
 import com.sigmamath.solver.ui.screens.FormulasScreen
 import com.sigmamath.solver.ui.screens.HistoryScreen
 import com.sigmamath.solver.ui.screens.SettingsScreen
@@ -80,17 +82,27 @@ private enum class MainLegalDialog {
 
 private enum class SolverLaunchTarget {
     NONE,
-    CAMERA_SCAN
+    CAMERA_SCAN,
+    GRAPH_EXPLORER
 }
 
 data class PendingLaunchAction(
     val seq: Long = 0L,
     val openScanner: Boolean = false,
+    val openGraph: Boolean = false,
+    val openTab: String? = null,
+    val equation: String? = null,
     val requestAudioPermission: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_OPEN_TAB = "EXTRA_OPEN_TAB"
+        const val EXTRA_OPEN_EQUATION = "EXTRA_OPEN_EQUATION"
+        const val EXTRA_OPEN_GRAPH = "EXTRA_OPEN_GRAPH"
+    }
+
     private var pendingLaunchAction by mutableStateOf(PendingLaunchAction())
     private var actionSeq = 0L
 
@@ -154,17 +166,26 @@ class MainActivity : ComponentActivity() {
     private fun consumeIntent(targetIntent: Intent?) {
         if (targetIntent == null) return
         val openScanner = targetIntent.getBooleanExtra("OPEN_SCANNER", false)
+        val openGraph = targetIntent.getBooleanExtra(EXTRA_OPEN_GRAPH, false)
+        val openTab = targetIntent.getStringExtra(EXTRA_OPEN_TAB)
+        val equation = targetIntent.getStringExtra(EXTRA_OPEN_EQUATION)
         val requestAudio = targetIntent.getBooleanExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION", false)
         val showAccDisclosure = targetIntent.getBooleanExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE", false)
 
         if (openScanner) targetIntent.removeExtra("OPEN_SCANNER")
+        if (openGraph) targetIntent.removeExtra(EXTRA_OPEN_GRAPH)
+        if (openTab != null) targetIntent.removeExtra(EXTRA_OPEN_TAB)
+        if (equation != null) targetIntent.removeExtra(EXTRA_OPEN_EQUATION)
         if (requestAudio) targetIntent.removeExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION")
         if (showAccDisclosure) targetIntent.removeExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE")
 
-        if (openScanner || requestAudio || showAccDisclosure) {
+        if (openScanner || openGraph || openTab != null || !equation.isNullOrBlank() || requestAudio || showAccDisclosure) {
             pendingLaunchAction = PendingLaunchAction(
                 seq = ++actionSeq,
                 openScanner = openScanner,
+                openGraph = openGraph,
+                openTab = openTab,
+                equation = equation,
                 requestAudioPermission = requestAudio,
                 showAccessibilityDisclosure = showAccDisclosure
             )
@@ -200,10 +221,30 @@ fun SigmaMathApp(
     // Consume deep-link / overlay actions reliably across cold launch and onNewIntent
     LaunchedEffect(pendingLaunchAction.seq) {
         val hasAction = pendingLaunchAction.openScanner ||
+            pendingLaunchAction.openGraph ||
+            pendingLaunchAction.openTab != null ||
+            !pendingLaunchAction.equation.isNullOrBlank() ||
             pendingLaunchAction.requestAudioPermission ||
             pendingLaunchAction.showAccessibilityDisclosure
         if (!hasAction) return@LaunchedEffect
 
+        pendingLaunchAction.openTab?.uppercase()?.let { tabName ->
+            runCatching { ScreenTab.valueOf(tabName) }.getOrNull()?.let { target ->
+                currentTab = target
+            }
+        }
+        val eq = pendingLaunchAction.equation
+        if (!eq.isNullOrBlank()) {
+            viewModel.setEquation(eq)
+            if (!pendingLaunchAction.openGraph) {
+                viewModel.solveMath(eq)
+            }
+            currentTab = ScreenTab.SOLVER
+        }
+        if (pendingLaunchAction.openGraph) {
+            solverLaunchTarget = SolverLaunchTarget.GRAPH_EXPLORER
+            currentTab = ScreenTab.SOLVER
+        }
         if (pendingLaunchAction.openScanner) {
             solverLaunchTarget = SolverLaunchTarget.CAMERA_SCAN
             currentTab = ScreenTab.SOLVER
@@ -247,7 +288,7 @@ fun SigmaMathApp(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("main_terms_link_btn")
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isHindi) "ऑनलाइन शर्तें (Terms) खोलें" else "Open Online Terms of Service",
@@ -267,35 +308,36 @@ fun SigmaMathApp(
         MainLegalDialog.PRIVACY -> {
             AlertDialog(
                 onDismissRequest = { activeLegalDialog = MainLegalDialog.NONE },
-                title = { Text(if (isHindi) "प्राइवेसी पॉलिसी" else "Privacy Policy") },
+                title = { Text(if (isHindi) "गोपनीयता नीति (Privacy Policy)" else "Privacy Policy") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = if (isHindi)
-                                "• ऑन-डिवाइस समाधान: सभी गणितीय गणनाएँ और कैमरा स्कैन आपके फ़ोन पर ही होते हैं; कोई व्यक्तिगत डेटा सर्वर पर नहीं भेजा जाता।\n• नेटवर्क व अपडेट अनुमति: इंटरनेट अनुमति केवल आवश्यक भाषा पैक या सिस्टम अपडेट के लिए है — कभी भी विज्ञापन या ट्रैकिंग के लिए नहीं।\n• स्थानीय इतिहास व सुरक्षा: आपके हल केवल आपके फ़ोन में सहेजे जाते हैं और बैंकिंग ऐप्स में स्मार्ट लेंस स्वतः छिप जाता है।"
+                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: इस ऐप में इंटरनेट की अनुमति ही नहीं है। सभी गणित हल, कैमरा OCR और हस्तलेखन पूरी तरह आपके फ़ोन पर चलते हैं।\n• कोई डेटा संग्रहण नहीं: आपका कोई भी प्रश्न, फ़ोटो, इतिहास या व्यक्तिगत जानकारी कभी किसी सर्वर पर नहीं भेजी जाती।\n• सुरक्षित रीड-ओनली लेंस: स्मार्ट लेंस केवल स्क्रीन के गणित टेक्स्ट को पढ़ने के लिए है और बैंकिंग व UPI ऐप्स पर स्वतः छिप जाता है।"
                             else
-                                "• On-Device Solving: All math calculations and camera scans run locally on your phone with zero personal data collection.\n• Network & Update Access: Internet permission is only used for optional handwriting language packs or system updates—never for ads or tracking.\n• Local History & Safety: Your solved history stays privately on your phone, and Smart Lens automatically hides over banking & payment apps.",
+                                "• 100% Offline • Zero Internet Permission: SigmaMath requests no internet permission at all. Every calculation, camera scan, and handwriting recognition runs strictly on your device.\n• Zero Data Collection: Your equations, photos, and history never leave your phone.\n• Read-Only Privacy Shield: Smart Lens is a read-only math reader that automatically hides over banking and UPI apps.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp
                         )
                         OutlinedButton(
-                            onClick = {
-                                runCatching { uriHandler.openUri(privacyPolicyUrl) }
-                            },
+                            onClick = { runCatching { uriHandler.openUri(privacyPolicyUrl) } },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("main_privacy_link_btn")
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isHindi) "ऑनलाइन प्राइवेसी पॉलिसी खोलें" else "Open Online Privacy Policy",
+                                text = if (isHindi) "ऑनलाइन प्राइवेसी पॉलिसी खोलें (वैकल्पिक)" else "Open Online Privacy Policy (Optional)",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { activeLegalDialog = MainLegalDialog.NONE }) {
+                    Button(
+                        onClick = { activeLegalDialog = MainLegalDialog.NONE },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(if (isHindi) "बंद करें" else "Close")
                     }
                 }
@@ -303,222 +345,25 @@ fun SigmaMathApp(
         }
     }
 
-    val showConsentDialog = !userPrefs.hasAcceptedTermsAndPrivacy
+    val showOnboarding = !userPrefs.hasAcceptedTermsAndPrivacy
 
-    // Google Play Policy: First-Time Terms & Conditions / Privacy Policy Consent Dialog
-    if (showConsentDialog) {
-        AlertDialog(
-            onDismissRequest = { /* Non-dismissible without agreement */ },
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-            tonalElevation = 10.dp,
-            icon = {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_app_logo),
-                    contentDescription = "SigmaMath",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                )
-            },
-            title = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (isHindi) "सिग्मा मैथ्स में आपका स्वागत है" else "Welcome to SigmaMath",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    // Prominent Instant Bilingual Switcher on First Launch
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.testTag("welcome_language_switcher")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf("en" to "English", "hi" to "हिंदी").forEach { (code, label) ->
-                                val selected = language == code
-                                Surface(
-                                    onClick = { viewModel.setLanguage(code) },
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    modifier = Modifier.testTag("welcome_lang_$code")
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = if (isHindi)
-                            "सिग्मा मैथ्स का उपयोग शुरू करने से पहले, कृपया उपयोग की शर्तें और गोपनीयता नीति स्वीकार करें।"
-                        else
-                            "Before using SigmaMath, please review and accept our Terms of Service and Privacy Policy.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = if (isHindi) "🔒 ऑफ़लाइन-फर्स्ट गोपनीयता सिद्धांत:" else "🔒 Offline-First Privacy Principles:",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = if (isHindi)
-                                    "• ऑन-डिवाइस गोपनीयता: कोई भी समीकरण, फ़ोटो या व्यक्तिगत डेटा हमारे सर्वर पर नहीं भेजा जाता (नेटवर्क अनुमति केवल सर्विस अपडेट हेतु)।\n" +
-                                    "• स्थानीय भंडारण: समाधान का इतिहास केवल आपके फ़ोन में रहता है।\n" +
-                                    "• सुरक्षित लेंस: बैंकिंग व वित्तीय ऐप्स में कैमरा/लेंस स्वतः छिप जाता है।"
-                                else
-                                    "• On-Device Privacy: Equations, photos, or personal data are never uploaded (network access is permitted solely for module/service updates).\n" +
-                                    "• Local-First: Solution history stays strictly on your local device.\n" +
-                                    "• Safe Lens: Financial & banking apps are automatically shielded.",
-                                style = MaterialTheme.typography.bodySmall,
-                                lineHeight = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = if (isHindi) "पूरा दस्तावेज़ ऑनलाइन पढ़ें:" else "Read full documents online:",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = {
-                                runCatching { uriHandler.openUri(termsUrl) }
-                                    .onFailure { activeLegalDialog = MainLegalDialog.TERMS }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("consent_terms_link_btn"),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Gavel,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (isHindi) "शर्तें (Terms)" else "Terms",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-
-                        FilledTonalButton(
-                            onClick = {
-                                runCatching { uriHandler.openUri(privacyPolicyUrl) }
-                                    .onFailure { activeLegalDialog = MainLegalDialog.PRIVACY }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("consent_privacy_link_btn"),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Policy,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (isHindi) "प्राइवेसी" else "Privacy",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.acceptTermsAndPrivacy()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text(
-                        text = if (isHindi) "मैं सहमत हूँ और आगे बढ़ें ✓" else "I Agree & Continue ✓",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+    // Value-First Non-Blocking 3-Card Visual Onboarding on First Launch
+    if (showOnboarding) {
+        OnboardingFlow(
+            language = language,
+            onSelectLanguage = { viewModel.setLanguage(it) },
+            onOpenTerms = { activeLegalDialog = MainLegalDialog.TERMS },
+            onOpenPrivacy = { activeLegalDialog = MainLegalDialog.PRIVACY },
+            onComplete = { viewModel.acceptTermsAndPrivacy() }
         )
+        return
     }
 
     BackHandler(enabled = currentTab != ScreenTab.SOLVER) {
         currentTab = ScreenTab.SOLVER
     }
 
-    val backdropModifier = if (showConsentDialog && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Modifier.fillMaxSize().blur(10.dp)
-    } else {
-        Modifier.fillMaxSize()
-    }
+    val backdropModifier = Modifier.fillMaxSize()
 
     val bottomNavTabs = remember {
         listOf(
@@ -660,6 +505,12 @@ fun SigmaMathApp(
                                     if (solverLaunchTarget == SolverLaunchTarget.CAMERA_SCAN) {
                                         solverLaunchTarget = SolverLaunchTarget.NONE
                                     }
+                                },
+                                initialOpenGraph = solverLaunchTarget == SolverLaunchTarget.GRAPH_EXPLORER,
+                                onGraphOpened = {
+                                    if (solverLaunchTarget == SolverLaunchTarget.GRAPH_EXPLORER) {
+                                        solverLaunchTarget = SolverLaunchTarget.NONE
+                                    }
                                 }
                             )
                             ScreenTab.SMART_LENS -> SmartLensScreen(
@@ -670,7 +521,8 @@ fun SigmaMathApp(
                             ScreenTab.HISTORY -> HistoryScreen(
                                 viewModel = viewModel,
                                 onSelectProblem = { currentTab = ScreenTab.SOLVER },
-                                onBack = null
+                                onBack = null,
+                                onOpenBackupSettings = { currentTab = ScreenTab.SETTINGS }
                             )
                             ScreenTab.FORMULAS -> FormulasScreen(
                                 viewModel = viewModel,

@@ -18,7 +18,6 @@ class CleanArchitectureUseCaseTest {
         assertNotNull(solution)
         assertTrue(solution.finalAnswer.contains("3") && solution.finalAnswer.contains("2"))
         assertTrue(solution.steps.isNotEmpty())
-        assertFalse(solution.isAiGenerated)
     }
 
     @Test

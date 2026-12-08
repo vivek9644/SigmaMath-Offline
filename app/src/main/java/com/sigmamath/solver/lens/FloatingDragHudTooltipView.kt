@@ -46,10 +46,10 @@ class FloatingDragHudTooltipView(context: Context) : FrameLayout(context) {
     private var animationGeneration: Long = 0L
 
     private fun searchingLabel(): String =
-        if (isHindi) "टेक्स्ट या सवाल पर रोकें • लाइव OCR" else "Aim at text or math • Live OCR"
+        if (isHindi) "सवाल पर आधा सेकंड रोकें या छोड़ें — तुरंत हल दिखेगा" else "Hold 0.5s or drop on a question to scan"
 
     private fun scanningOcrLabel(): String =
-        if (isHindi) "लाइव OCR स्कैन हो रहा है..." else "Scanning Live OCR..."
+        if (isHindi) "स्कैन हो रहा है..." else "Scanning question..."
 
     private fun scopeLabel(scope: TextRecognitionScope): String = when (scope) {
         TextRecognitionScope.WORD -> if (isHindi) "शब्द" else "Word"

@@ -22,9 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.data.local.ProblemEntity
-import com.sigmamath.solver.ui.components.BackupExportDialog
 import com.sigmamath.solver.ui.components.PrettyMathText
-import com.sigmamath.solver.ui.components.rememberBackupExportActions
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -35,7 +33,8 @@ fun HistoryScreen(
     viewModel: MathViewModel,
     modifier: Modifier = Modifier,
     onSelectProblem: () -> Unit,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    onOpenBackupSettings: (() -> Unit)? = null
 ) {
     val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
@@ -45,8 +44,6 @@ fun HistoryScreen(
     val displayList by viewModel.filteredHistory.collectAsStateWithLifecycle()
 
     var showClearDialog by remember { mutableStateOf(false) }
-    var showBackupDialog by remember { mutableStateOf(false) }
-    val backupActions = rememberBackupExportActions(viewModel = viewModel, isHindi = isHindi)
 
     val categories = if (isHindi) {
         listOf(
@@ -136,19 +133,20 @@ fun HistoryScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { showBackupDialog = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("history_backup_btn")
-                    ) {
-                        Icon(
-                            Icons.Default.ImportExport,
-                            contentDescription = if (isHindi) "बैकअप और एक्सपोर्ट" else "Backup & Export",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    if (onOpenBackupSettings != null) {
+                        IconButton(
+                            onClick = onOpenBackupSettings,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("history_backup_settings_btn")
+                        ) {
+                            Icon(
+                                Icons.Default.CloudDone,
+                                contentDescription = if (isHindi) "बैकअप व एक्सपोर्ट सेटिंग्स" else "Backup & Export in Settings",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
-
                     if (displayList.isNotEmpty()) {
                         IconButton(
                             onClick = { showClearDialog = true },
@@ -242,18 +240,19 @@ fun HistoryScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    OutlinedButton(
-                        onClick = backupActions.importJson,
-                        enabled = !backupActions.isBusy,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("history_empty_restore_btn")
-                    ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isHindi) "JSON बैकअप से रिस्टोर करें" else "Restore from JSON Backup")
+                    if (onOpenBackupSettings != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedButton(
+                            onClick = onOpenBackupSettings,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("history_empty_restore_btn")
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isHindi) "सेटिंग्स से बैकअप रिस्टोर करें" else "Restore Backup in Settings")
+                        }
                     }
                 }
             }
@@ -335,17 +334,6 @@ fun HistoryScreen(
             }
         )
     }
-
-    if (showBackupDialog) {
-        BackupExportDialog(
-            isHindi = isHindi,
-            isBusy = backupActions.isBusy,
-            onExportJson = backupActions.exportJson,
-            onExportCsv = backupActions.exportCsv,
-            onImportJson = backupActions.importJson,
-            onDismiss = { showBackupDialog = false }
-        )
-    }
 }
 }
 
@@ -415,22 +403,26 @@ fun HistoryItemCard(
                     )
                     IconButton(
                         onClick = onToggleFavorite,
-                        modifier = Modifier.size(32.dp).testTag("fav_btn_${item.id}")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("fav_btn_${item.id}")
                     ) {
                         Icon(
                             imageVector = if (item.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = "Favorite",
+                            contentDescription = if (isHindi) "पसंदीदा" else "Favorite",
                             tint = if (item.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.size(32.dp).testTag("delete_btn_${item.id}")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("delete_btn_${item.id}")
                     ) {
                         Icon(
                             Icons.Default.DeleteOutline,
-                            contentDescription = "Delete",
+                            contentDescription = if (isHindi) "हटाएँ" else "Delete",
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
                         )

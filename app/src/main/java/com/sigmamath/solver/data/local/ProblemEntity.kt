@@ -25,9 +25,7 @@ data class ProblemEntity(
     val timestamp: Long = System.currentTimeMillis(),
     val isFavorite: Boolean = false,
     val language: String = "en",
-    val isAiGenerated: Boolean = false,
-    val difficulty: String = "MEDIUM",
-    val syncStatus: String = "SYNCED"
+    val difficulty: String = "MEDIUM"
 ) {
     /**
      * Robust JSON parsing to avoid app crashes on malformed data

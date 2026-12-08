@@ -857,7 +857,6 @@ object SymbolicMathHelper {
                 formulaUsed = "d²/dx² [f(x)] = d/dx [f'(x)]",
                 verification = if (isHi) "प्रथम और द्वितीय अवकलन नियम सत्यापित।" else "First & second order differentiation rules verified.",
                 graphData = buildGraphDataIfSingleVar(cleanInside),
-                isAiGenerated = false
             )
         }
 
@@ -945,7 +944,6 @@ object SymbolicMathHelper {
             formulaUsed = selectedFormula,
             verification = if (isHi) "प्रतीकात्मक अवकलन नियमों द्वारा सत्यापित।" else "Verified via symbolic differentiation rules.",
             graphData = if (partialMatch == null) buildGraphDataIfSingleVar(cleanInside) else null,
-            isAiGenerated = false
         )
     }
 
@@ -1058,7 +1056,6 @@ object SymbolicMathHelper {
                 steps = steps,
                 formulaUsed = "lim(x→∞) 1/x = 0",
                 verification = if (isHi) "अनंत सीमा सत्यापित।" else "Asymptotic convergence verified.",
-                isAiGenerated = false
             )
         }
 
@@ -1086,7 +1083,6 @@ object SymbolicMathHelper {
                 formulaUsed = "lim(x→a) f(x) = f(a)",
                 verification = if (isHi) "सतत बिंदु पर सीमा सत्यापित।" else "Direct continuity verified.",
                 graphData = buildGraphDataIfSingleVar(bodyRaw),
-                isAiGenerated = false
             )
         }
 
@@ -1156,7 +1152,6 @@ object SymbolicMathHelper {
             formulaUsed = if (bodyRaw.contains("sin", ignoreCase = true)) "lim(x→0) sin(x)/x = 1" else "lim f(x)/g(x) = lim f'(x)/g'(x)",
             verification = if (isHi) "बाएँ-दाएँ सीमा सत्यापित।" else "Two-sided limit verified.",
             graphData = buildGraphDataIfSingleVar(bodyRaw),
-            isAiGenerated = false
         )
     }
 
@@ -1231,7 +1226,6 @@ object SymbolicMathHelper {
             formulaUsed = "∫_a^b f(x) dx = F(b) - F(a)",
             verification = if (isHi) "सिम्पसन नियम द्वारा संख्यात्मक सत्यापन पूर्ण।" else "Verified numerically over [a, b].",
             graphData = buildGraphDataIfSingleVar(body, domainMin = min(a, -4.0), domainMax = max(b, 4.0)),
-            isAiGenerated = false
         )
     }
 
@@ -1314,7 +1308,6 @@ object SymbolicMathHelper {
             steps = steps,
             formulaUsed = if (isSum) "Σ f(k) = f(a) + f(a+1) + ... + f(b)" else "Π f(k) = f(a) × f(a+1) × ... × f(b)",
             verification = if (isHi) "सभी पदों की गणना सत्यापित।" else "Series calculation verified.",
-            isAiGenerated = false
         )
     }
 

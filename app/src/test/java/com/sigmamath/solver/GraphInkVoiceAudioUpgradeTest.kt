@@ -10,7 +10,6 @@ import com.sigmamath.solver.lens.InkLayoutElement
 import com.sigmamath.solver.lens.InkStrokeData
 import com.sigmamath.solver.lens.MathDigitalInkHelper
 import com.sigmamath.solver.lens.MathGraphEngineCore
-import com.sigmamath.solver.lens.evaluate3DSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,31 +19,34 @@ import kotlin.math.abs
 
 /**
  * Unit tests verifying upgrades across:
- * 5. 2D/3D Graph Engine (real 2-variable 3D AST parser, Marching Squares implicit curves, Polar r(theta) curves)
+ * 5. Unified 2D Graph Engine (Explicit y=f(x), Marching Squares implicit curves, Polar r(theta) curves)
  * 6. Digital Ink Scratchpad (multi-fraction 2D layout decomposition & offline geometric symbol classifier)
  * 7. Voice Input & Audio Tutor (English/Hindi number-word normalizer & word-level TTS Pause/Resume)
  */
 class GraphInkVoiceAudioUpgradeTest {
 
     // -------------------------------------------------------------------------
-    // 5. 2D / 3D Graph Engine Tests
+    // 5. Unified 2D Graph Engine Tests
     // -------------------------------------------------------------------------
 
     @Test
-    fun surface3D_evaluatesArbitraryTwoVariableAstFormulasAccurately() {
-        // Previously all of these silently fell back to sin(x) * cos(y)!
-        assertEquals(-12.0, evaluate3DSurface("x*y", 3.0, -4.0), 1e-6)
-        assertEquals(2.0, evaluate3DSurface("sin(x) + cos(y)", PI / 2.0, 0.0), 1e-6)
-        assertEquals(19.0, evaluate3DSurface("x^2 + 2*y", 3.0, 5.0), 1e-6)
-        assertEquals(1.0, evaluate3DSurface("sin(r)/r", 0.0, 0.0), 1e-6)
-        assertEquals(1.0, evaluate3DSurface("z = exp(-(x^2 + y^2))", 0.0, 0.0), 1e-6)
+    fun graph2D_explicitAstFormulasEvaluateAccurately() {
+        val quad = MathGraphEngineCore.compile2DGraph("y = x^2 - 4")
+        assertEquals(Graph2DMode.EXPLICIT_Y_FX, quad.mode)
+        assertEquals(0.0, MathGraphEngineCore.evaluateExplicit(quad, 2.0), 1e-6)
+        assertEquals(-4.0, MathGraphEngineCore.evaluateExplicit(quad, 0.0), 1e-6)
+
+        val trig = MathGraphEngineCore.compile2DGraph("sin(x) + cos(x)")
+        assertEquals(Graph2DMode.EXPLICIT_Y_FX, trig.mode)
+        assertEquals(1.0, MathGraphEngineCore.evaluateExplicit(trig, PI / 2.0), 1e-6)
+        assertEquals(1.0, MathGraphEngineCore.evaluateExplicit(trig, 0.0), 1e-6)
     }
 
     @Test
-    fun surface3D_invalidExpressionReturnsNaNInsteadOfSilentFallback() {
-        val compiled = MathGraphEngineCore.compile3DSurface("@@@invalid+++")
-        assertFalse(compiled.isValid)
-        assertTrue(evaluate3DSurface("@@@invalid+++", 1.0, 1.0).isNaN())
+    fun graph2D_invalidExpressionReportsInvalidModeInsteadOfSilentFallback() {
+        val compiled = MathGraphEngineCore.compile2DGraph("@@@invalid+++")
+        assertEquals(Graph2DMode.INVALID, compiled.mode)
+        assertTrue(MathGraphEngineCore.evaluateExplicit(compiled, 1.0).isNaN())
     }
 
     @Test
@@ -99,6 +101,30 @@ class GraphInkVoiceAudioUpgradeTest {
         val p180 = points[180]!!
         assertEquals(0.0, p180.first, 1e-4)
         assertEquals(0.0, p180.second, 1e-4)
+    }
+
+    @Test
+    fun graph2D_findsIntersectionsBetweenTwoCurves() {
+        val f = MathGraphEngineCore.compile2DGraph("x^2 - 4")
+        val g = MathGraphEngineCore.compile2DGraph("x + 2")
+        val intersections = MathGraphEngineCore.findIntersections(f, g, minX = -5.0, maxX = 5.0)
+
+        assertEquals("Expected 2 intersections for x^2-4 = x+2", 2, intersections.size)
+        assertEquals(-2.0, intersections[0].first, 1e-3)
+        assertEquals(0.0, intersections[0].second, 1e-3)
+        assertEquals(3.0, intersections[1].first, 1e-3)
+        assertEquals(5.0, intersections[1].second, 1e-3)
+    }
+
+    @Test
+    fun graph2D_computesDefiniteIntegralAccurately() {
+        val square = MathGraphEngineCore.compile2DGraph("x^2")
+        val areaSquare = MathGraphEngineCore.computeDefiniteIntegral(square, 0.0, 2.0)
+        assertEquals(8.0 / 3.0, areaSquare, 1e-4)
+
+        val sine = MathGraphEngineCore.compile2DGraph("sin(x)")
+        val areaSine = MathGraphEngineCore.computeDefiniteIntegral(sine, 0.0, PI)
+        assertEquals(2.0, areaSine, 1e-4)
     }
 
     // -------------------------------------------------------------------------

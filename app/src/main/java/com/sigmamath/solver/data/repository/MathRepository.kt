@@ -16,7 +16,6 @@ import com.sigmamath.solver.lens.EquationNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -27,7 +26,6 @@ class MathRepository(
     private val formulaDao: FormulaDao? = null
 ) {
     val allProblems: Flow<List<ProblemEntity>> = problemDao.getAllProblems()
-    val allHistory: Flow<List<ProblemEntity>> = problemDao.getAllHistoryFlow().flowOn(Dispatchers.IO)
     val favoriteProblems: Flow<List<ProblemEntity>> = problemDao.getFavoriteProblems()
 
     val customFormulas: Flow<List<MathFormula>> =
@@ -37,14 +35,6 @@ class MathRepository(
     val bookmarkedFormulaIds: Flow<Set<String>> =
         formulaDao?.getBookmarkedFormulaIdsFlow()?.map { it.toSet() }
             ?: flowOf(emptySet())
-
-    fun searchProblems(query: String): Flow<List<ProblemEntity>> {
-        return problemDao.searchProblems(query)
-    }
-
-    fun getByCategory(category: String): Flow<List<ProblemEntity>> {
-        return problemDao.getProblemsByCategory(category)
-    }
 
     suspend fun solveAndSave(
         equation: String,
@@ -77,12 +67,12 @@ class MathRepository(
         // 2. Deterministic On-Device SmartMathEngine Solve (< 30ms)
         val solution = SmartMathEngine.solve(canonical.ifBlank { rawTrimmed }, language)
         if (!SmartMathEngine.isOfflineLimited(solution)) {
-            saveSolution(solution, language, "LOCAL_COMPLETED")
+            saveSolution(solution, language)
         }
         solution
     }
 
-    suspend fun saveSolution(solution: MathSolution, language: String, syncStatus: String = "LOCAL_COMPLETED") {
+    suspend fun saveSolution(solution: MathSolution, language: String) {
         val stepsJsonArray = JSONArray()
         solution.steps.forEach { step ->
             val obj = JSONObject().apply {
@@ -158,9 +148,7 @@ class MathRepository(
             graphDataRaw = graphDataJson,
             timestamp = System.currentTimeMillis(),
             isFavorite = false,
-            language = actualLang,
-            isAiGenerated = false,
-            syncStatus = syncStatus
+            language = actualLang
         )
         problemDao.insertProblem(entity)
         try {
@@ -195,13 +183,16 @@ class MathRepository(
 
     /**
      * Complete local data erasure (DPDP Act 2023): deletes all solved problem history,
-     * user-created custom formulas, formula bookmarks, and cached exported solution PDFs.
+     * user-created custom formulas, formula bookmarks, revision progress/streaks, widget state,
+     * and cached exported solution PDFs.
      */
     suspend fun clearAllLocalData(context: android.content.Context? = null) = withContext(Dispatchers.IO) {
         problemDao.clearAll()
         formulaDao?.clearAllCustomFormulas()
         formulaDao?.clearAllBookmarks()
         if (context != null) {
+            com.sigmamath.solver.data.local.RevisionProgressTracker.clearAll(context)
+            com.sigmamath.solver.widget.DailyFormulaWidgetProvider.resetOffset(context)
             com.sigmamath.solver.core.util.SolutionPdfExporter.clearCachedPdfs(context)
         }
     }
@@ -332,7 +323,6 @@ class MathRepository(
             proTip = entity.proTip,
             alternativeMethods = entity.getAlternativeMethods(),
             graphData = entity.getGraphData(),
-            isAiGenerated = false,
             language = entity.language
         )
     }

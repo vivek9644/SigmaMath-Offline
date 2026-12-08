@@ -2,10 +2,13 @@ package com.sigmamath.solver
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.sigmamath.solver.data.local.AppDatabase
 import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.model.ErrorType
-import com.sigmamath.solver.data.model.MathUiState
+import com.sigmamath.solver.data.model.SolverUiState
 import com.sigmamath.solver.di.DefaultAppContainer
+import com.sigmamath.solver.lens.OverlayWindowManager
+import com.sigmamath.solver.ui.viewmodel.MathViewModel
 import com.sigmamath.solver.domain.exception.ErrorHandler
 import com.sigmamath.solver.domain.exception.MathSolverException
 import kotlinx.coroutines.flow.first
@@ -51,7 +54,7 @@ class ArchitectureAndRobolectricTest {
         val dao = appContainer.problemDao
         dao.clearAll()
 
-        val initialHistory = dao.getAllHistoryFlow().first()
+        val initialHistory = dao.getAllProblems().first()
         assertTrue("Initial history should be empty", initialHistory.isEmpty())
 
         val problem = ProblemEntity(
@@ -59,31 +62,29 @@ class ArchitectureAndRobolectricTest {
             category = "Linear Equations",
             finalAnswer = "x = 6",
             approach = "Subtract 9 from both sides and divide by 3",
-            stepsRaw = "[]",
-            syncStatus = "LOCAL_COMPLETED"
+            stepsRaw = "[]"
         )
         val id = dao.insertProblem(problem)
         assertTrue("Inserted id should be > 0", id > 0)
 
-        val updatedHistory = dao.getAllHistoryFlow().first()
+        val updatedHistory = dao.getAllProblems().first()
         assertEquals(1, updatedHistory.size)
         assertEquals("3x + 9 = 27", updatedHistory[0].equation)
-        assertEquals("LOCAL_COMPLETED", updatedHistory[0].syncStatus)
-        assertFalse(updatedHistory[0].isAiGenerated)
     }
 
     @Test
-    fun testMathUiStateErrorHandling() {
-        val errorState = MathUiState.Error(
+    fun testSolverUiStateErrorHandling() {
+        val errorState = SolverUiState.Error(
             message = "Calculation timeout",
-            errorType = ErrorType.TIMEOUT,
-            retryable = true,
-            errorCode = "TIMEOUT"
+            messageHi = "गणना में अधिक समय लगा",
+            errorCode = "TIMEOUT",
+            isRetryable = true,
+            errorType = ErrorType.TIMEOUT
         )
 
         assertEquals("Calculation timeout", errorState.message)
         assertEquals(ErrorType.TIMEOUT, errorState.errorType)
-        assertTrue(errorState.retryable)
+        assertTrue(errorState.isRetryable)
         assertEquals("TIMEOUT", errorState.errorCode)
     }
 
@@ -103,12 +104,10 @@ class ArchitectureAndRobolectricTest {
 
     @Test
     fun testLoggerSanitization() {
-        val rawLog = "User test@example.com used key AIzaSyD9x8c7V6b5N4m3L2k1J0h9G8f7E6d5C4b with Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+        val rawLog = "User test@example.com triggered local math solver"
         val cleanLog = com.sigmamath.solver.core.util.Logger.sanitize(rawLog)
-        assertFalse("API key must be redacted", cleanLog.contains("AIzaSyD9x8c7V6b5N4m3L2k1J0h9G8f7E6d5C4b"))
         assertFalse("Email must be redacted", cleanLog.contains("test@example.com"))
         assertTrue("Redacted placeholder should be present", cleanLog.contains("[EMAIL_REDACTED]"))
-        assertTrue("Redacted API key placeholder should be present", cleanLog.contains("AIzaSy...[REDACTED]"))
     }
 
     @Test
@@ -156,7 +155,6 @@ class ArchitectureAndRobolectricTest {
     @Test
     fun testOfflinePreferencesPersistence() {
         val prefsManager = com.sigmamath.solver.data.local.PreferencesManager(context)
-        assertTrue("Offline mode must always remain enabled", prefsManager.getPreferences().isOfflineMode)
 
         prefsManager.setLanguage("hi")
         prefsManager.setSolutionLanguage("hi")
@@ -165,7 +163,6 @@ class ArchitectureAndRobolectricTest {
         assertEquals("hi", prefsManager.language.value)
         assertEquals("hi", prefsManager.getPreferences().solutionLanguage)
         assertEquals("dark", prefsManager.getPreferences().themeMode)
-        assertTrue(prefsManager.getPreferences().isOfflineMode)
     }
 
     @Test
@@ -175,11 +172,9 @@ class ArchitectureAndRobolectricTest {
 
         val solution = appContainer.mathRepository.solveAndSave("2*5", "en")
         assertEquals("10", solution.finalAnswer)
-        assertFalse("Offline solution must not be marked AI-generated", solution.isAiGenerated)
 
-        val history = dao.getAllHistoryFlow().first()
+        val history = dao.getAllProblems().first()
         assertEquals(1, history.size)
-        assertEquals("LOCAL_COMPLETED", history[0].syncStatus)
 
         appContainer.toggleFavoriteUseCase(history[0].id, history[0].isFavorite)
         val favorites = dao.getFavoriteProblems().first()
@@ -205,5 +200,80 @@ class ArchitectureAndRobolectricTest {
             "Flashcard taps must not dilute Quiz weak-chapter accuracy",
             summary.weakCategories.any { it.category == "Algebra" && it.accuracyPercent == 0 }
         )
+    }
+
+    @Test
+    fun testViewModelUserPreferencesReflectsExternalOverlayLanguageChange() {
+        val prefsManager = appContainer.preferencesManager
+        prefsManager.setLanguage("hi")
+
+        val vm = MathViewModel(
+            application = context.applicationContext as android.app.Application,
+            repository = appContainer.mathRepository,
+            preferencesManager = prefsManager,
+            solveMathUseCase = appContainer.solveMathUseCase,
+            getHistoryUseCase = appContainer.getHistoryUseCase,
+            toggleFavoriteUseCase = appContainer.toggleFavoriteUseCase
+        )
+        assertEquals("hi", vm.userPreferences.value.appLanguage)
+
+        // Simulate Floating Bubble updating language via PreferencesManager directly
+        prefsManager.setLanguage("en")
+        assertEquals("en", vm.userPreferences.value.appLanguage)
+        assertEquals("en", vm.language.value)
+
+        // Subsequent unrelated ViewModel setting update must NOT overwrite the overlay's language
+        vm.setThemeMode("dark")
+        assertEquals("en", vm.userPreferences.value.appLanguage)
+        assertEquals("dark", vm.userPreferences.value.themeMode)
+    }
+
+    @Test
+    fun testClearAllLocalDataAlsoClearsRevisionProgress() = runBlocking {
+        val tracker = com.sigmamath.solver.data.local.RevisionProgressTracker
+        tracker.recordFlashcardMastered(context, formulaId = "geom_1", todayEpochDay = 20510L)
+        tracker.recordQuizAnswer(context, category = "Geometry", isCorrect = true, todayEpochDay = 20510L)
+
+        val before = tracker.refresh(context, todayEpochDay = 20510L)
+        assertTrue(before.totalMasteredCards >= 1)
+        assertTrue(before.totalQuizAttempted >= 1)
+
+        appContainer.mathRepository.clearAllLocalData(context)
+
+        val after = tracker.refresh(context, todayEpochDay = 20510L)
+        assertEquals(0, after.totalMasteredCards)
+        assertEquals(0, after.totalQuizAttempted)
+        assertEquals(0, after.totalQuizCorrect)
+        assertEquals(0, after.dailyStreak)
+    }
+
+    @Test
+    fun testDatabaseMigrationsAndBubbleOpacityRange() {
+        assertTrue(
+            "AppDatabase.ALL_MIGRATIONS must include MIGRATION_7_8",
+            AppDatabase.ALL_MIGRATIONS.contains(AppDatabase.MIGRATION_7_8)
+        )
+        assertEquals(0.45f, OverlayWindowManager.MIN_BUBBLE_OPACITY, 0.0001f)
+        val manager = OverlayWindowManager(context)
+        manager.saveBubbleOpacity(0.10f)
+        assertEquals(OverlayWindowManager.MIN_BUBBLE_OPACITY, manager.getSavedBubbleOpacity(), 0.0001f)
+    }
+
+    @Test
+    fun testAdvancedMathModeAndFloatingHubThemePersistence() {
+        val prefsManager = com.sigmamath.solver.data.local.PreferencesManager(context)
+        assertFalse(prefsManager.getPreferences().isAdvancedMathMode)
+        assertEquals("follow_app", prefsManager.getPreferences().floatingHubTheme)
+
+        prefsManager.setAdvancedMathMode(true)
+        prefsManager.setFloatingHubTheme("always_dark")
+
+        val reloaded = com.sigmamath.solver.data.local.PreferencesManager(context).getPreferences()
+        assertTrue(reloaded.isAdvancedMathMode)
+        assertEquals("always_dark", reloaded.floatingHubTheme)
+
+        // Reset cleanly
+        prefsManager.setAdvancedMathMode(false)
+        prefsManager.setFloatingHubTheme("follow_app")
     }
 }

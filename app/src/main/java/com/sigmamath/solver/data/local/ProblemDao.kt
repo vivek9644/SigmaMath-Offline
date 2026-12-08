@@ -11,36 +11,8 @@ interface ProblemDao {
     @Query("SELECT * FROM math_problems ORDER BY timestamp DESC")
     fun getAllProblems(): Flow<List<ProblemEntity>>
 
-    @Query("SELECT * FROM math_problems ORDER BY timestamp DESC")
-    fun getAllHistoryFlow(): Flow<List<ProblemEntity>>
-
     @Query("SELECT * FROM math_problems WHERE isFavorite = 1 ORDER BY timestamp DESC")
     fun getFavoriteProblems(): Flow<List<ProblemEntity>>
-
-    @Query("SELECT * FROM math_problems WHERE category = :category ORDER BY timestamp DESC")
-    fun getProblemsByCategory(category: String): Flow<List<ProblemEntity>>
-
-    @Query("""
-        SELECT * FROM math_problems 
-        WHERE equation LIKE '%' || :query || '%' 
-           OR finalAnswer LIKE '%' || :query || '%'
-           OR category LIKE '%' || :query || '%'
-        ORDER BY timestamp DESC
-        LIMIT :limit OFFSET :offset
-    """)
-    fun searchProblems(
-        query: String,
-        limit: Int = 50,
-        offset: Int = 0
-    ): Flow<List<ProblemEntity>>
-
-    @Query("""
-        SELECT COUNT(*) FROM math_problems
-        WHERE equation LIKE '%' || :query || '%'
-           OR finalAnswer LIKE '%' || :query || '%'
-           OR category LIKE '%' || :query || '%'
-    """)
-    fun getSearchResultCount(query: String): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProblem(problem: ProblemEntity): Long

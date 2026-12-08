@@ -10,7 +10,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.sigmamath.xyexme"
+        applicationId = "com.sigmamath.solver"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -93,7 +93,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.google.mlkit.text.recognition)
     implementation(libs.google.mlkit.text.recognition.devanagari)
-    implementation(libs.google.mlkit.digital.ink)
+    // Commented out: SigmaMath uses its 100% on-device Smart Offline Handwriting Engine (zero remote model downloads)
+    // implementation(libs.google.mlkit.digital.ink)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

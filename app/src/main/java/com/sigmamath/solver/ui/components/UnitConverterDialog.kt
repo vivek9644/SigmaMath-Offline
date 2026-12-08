@@ -389,8 +389,8 @@ fun UnitConverterAndConstantsDialog(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
                                             onClick = {
-                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                clipboard.setPrimaryClip(ClipData.newPlainText("Converted", "$convertedResult ${toUnit.symbol}"))
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                clipboard?.setPrimaryClip(ClipData.newPlainText("Converted", "$convertedResult ${toUnit.symbol}"))
                                                 Toast.makeText(
                                                     context,
                                                     if (isHindi) "मान कॉपी किया गया!" else "Value copied!",

@@ -901,8 +901,7 @@ object AdvancedWordProblemDomains {
             approach = approach,
             steps = steps,
             formulaUsed = formula,
-            verification = verification,
-            isAiGenerated = false
+            verification = verification
         )
     }
 }

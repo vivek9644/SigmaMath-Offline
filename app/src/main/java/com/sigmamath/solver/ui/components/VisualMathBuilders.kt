@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -382,7 +383,7 @@ fun VisualMatrixBuilderDialog(
                     AssistChip(
                         onClick = { clearAllCells() },
                         label = { Text(if (isHindi) "साफ़ करें" else "Clear", fontSize = 11.sp) },
-                        leadingIcon = { Icon(Icons.Default.Backspace, null, Modifier.size(14.dp)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Backspace, null, Modifier.size(14.dp)) },
                         modifier = Modifier.testTag("matrix_preset_clear")
                     )
                 }

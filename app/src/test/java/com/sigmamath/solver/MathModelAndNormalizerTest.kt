@@ -20,14 +20,12 @@ class MathModelAndNormalizerTest {
                 SolutionStep(2, "Solve for x", "Zero product property", "x = 3, -3")
             ),
             formulaUsed = "a^2 - b^2 = (a-b)(a+b)",
-            verification = "Substitution check",
-            isAiGenerated = false
+            verification = "Substitution check"
         )
 
         assertEquals("x^2 - 9 = 0", solution.problem)
         assertEquals("x = ±3", solution.finalAnswer)
         assertEquals(2, solution.steps.size)
-        org.junit.Assert.assertFalse(solution.isAiGenerated)
     }
 
     @Test

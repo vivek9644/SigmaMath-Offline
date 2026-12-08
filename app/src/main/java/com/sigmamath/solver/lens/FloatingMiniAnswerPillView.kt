@@ -193,17 +193,20 @@ class FloatingMiniAnswerPillView(
 
         closeButton = TextView(context).apply {
             text = "✖"
-            textSize = 12f
+            textSize = 13f
             setTextColor(Color.parseColor("#CBD5E1"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            val sz = dpToPx(32f)
+            contentDescription = if (isHindi) "बंद करें" else "Close"
+            val sz = dpToPx(48f)
             layoutParams = LinearLayout.LayoutParams(sz, sz)
-            background = GradientDrawable().apply {
+            val visualInset = dpToPx(8f)
+            val circle = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#1E293B"))
                 setStroke(dpToPx(1f), Color.parseColor("#334155"))
             }
+            background = android.graphics.drawable.InsetDrawable(circle, visualInset)
             setOnClickListener {
                 onDismiss()
             }
@@ -225,17 +228,17 @@ class FloatingMiniAnswerPillView(
             }
         }
 
-        // Action 1: "📋 भरें / Fill"
+        // Action 1: "📋 कॉपी / Copy" (Safe 1-Tap Clipboard Copy, 48dp touch height)
         fillButton = TextView(context).apply {
-            text = if (isHindi) "📋 भरें" else "📋 Fill"
+            text = if (isHindi) "📋 कॉपी" else "📋 Copy"
             textSize = 11.5f
             setTextColor(Color.parseColor("#E0E7FF"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            minHeight = dpToPx(36f)
-            setPadding(dpToPx(8f), dpToPx(6f), dpToPx(8f), dpToPx(6f))
+            minHeight = dpToPx(48f)
+            setPadding(dpToPx(8f), dpToPx(8f), dpToPx(8f), dpToPx(8f))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(0, 0, dpToPx(6f), 0)
             }
@@ -253,8 +256,8 @@ class FloatingMiniAnswerPillView(
                         text = if (isHindi) "✓ कॉपी" else "✓ Copied"
                         setTextColor(Color.parseColor("#4ADE80"))
                     } else if (currentAnswer.isNotBlank()) {
-                        onAutoFill(currentAnswer)
-                        text = if (isHindi) "✓ भरा" else "✓ Done"
+                        (onCopyText ?: onAutoFill).invoke(currentAnswer)
+                        text = if (isHindi) "✓ कॉपी" else "✓ Copied"
                         setTextColor(Color.parseColor("#4ADE80"))
                     } else {
                         return@setOnClickListener
@@ -272,12 +275,12 @@ class FloatingMiniAnswerPillView(
         }
         actionsRow.addView(fillButton)
 
-        // Action 2: "स्टेप्स ➔ / Steps ➔"
+        // Action 2: "स्टेप्स ➔ / Steps ➔" (48dp touch height)
         stepsButton = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            minimumHeight = dpToPx(36f)
-            setPadding(dpToPx(8f), dpToPx(6f), dpToPx(8f), dpToPx(6f))
+            minimumHeight = dpToPx(48f)
+            setPadding(dpToPx(8f), dpToPx(8f), dpToPx(8f), dpToPx(8f))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f).apply {
                 setMargins(0, 0, dpToPx(6f), 0)
             }
@@ -313,7 +316,7 @@ class FloatingMiniAnswerPillView(
         }
         actionsRow.addView(stepsButton)
 
-        // Action 3: "💡 समझें / Explain"
+        // Action 3: "💡 समझें / Explain" (48dp touch height)
         explainButton = TextView(context).apply {
             text = if (isHindi) "💡 समझें" else "💡 Explain"
             textSize = 11f
@@ -322,8 +325,8 @@ class FloatingMiniAnswerPillView(
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            minHeight = dpToPx(36f)
-            setPadding(dpToPx(8f), dpToPx(6f), dpToPx(8f), dpToPx(6f))
+            minHeight = dpToPx(48f)
+            setPadding(dpToPx(8f), dpToPx(8f), dpToPx(8f), dpToPx(8f))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#1C1917"))
@@ -363,11 +366,7 @@ class FloatingMiniAnswerPillView(
     }
 
     private fun resetFillButtonAppearance() {
-        fillButton.text = if (currentIsTextMode) {
-            if (isHindi) "📋 कॉपी" else "📋 Copy"
-        } else {
-            if (isHindi) "📋 भरें" else "📋 Fill"
-        }
+        fillButton.text = if (isHindi) "📋 कॉपी" else "📋 Copy"
         fillButton.setTextColor(Color.parseColor("#E0E7FF"))
     }
 

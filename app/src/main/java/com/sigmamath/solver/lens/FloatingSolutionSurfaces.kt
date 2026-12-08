@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,21 +17,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +43,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,14 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Warning
 import com.sigmamath.solver.data.engine.SmartMathEngine
 import com.sigmamath.solver.data.model.MathSolution
 
@@ -62,77 +66,90 @@ internal fun MathSolutionSurface(
     currentEquation: String,
     isHindi: Boolean,
     areStepsExpanded: Boolean,
-    autoFillSuccess: Boolean,
+    copySuccess: Boolean,
     isTtsSpeaking: Boolean,
     onToggleSteps: () -> Unit,
-    onAutoFill: () -> Unit,
+    onCopyAnswer: () -> Unit,
     onEditEquation: () -> Unit = {},
     onTtsToggle: () -> Unit,
-    onCopy: () -> Unit,
+    onCopyFull: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenGraph: () -> Unit
+    onOpenGraph: () -> Unit,
+    onOpenInMainApp: () -> Unit = {}
 ) {
     val isOfflineLimited = SmartMathEngine.isOfflineLimited(solution)
+    val cs = MaterialTheme.colorScheme
+
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 400.dp),
+            .heightIn(max = 420.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Instant On-Device Response Header Banner
+        // Instant On-Device Response Header Banner (Theme-Aware + 48dp Touch Targets)
         item {
             Surface(
-                color = Color(0xFF1E1B4B).copy(alpha = 0.8f),
+                color = cs.primaryContainer.copy(alpha = 0.72f),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF6366F1),
-                            modifier = Modifier.size(20.dp)
+                            color = cs.primary,
+                            modifier = Modifier.size(22.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "Σ",
-                                    color = Color.White,
+                                    color = cs.onPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (isHindi) "ऑन-डिवाइस त्वरित हल" else "On-Device Instant Solution",
-                            color = Color.White,
-                            fontSize = 11.sp,
+                            text = if (isHindi) "100% ऑफ़लाइन त्वरित हल" else "100% Offline Instant Solution",
+                            color = cs.onPrimaryContainer,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onTtsToggle, modifier = Modifier.size(26.dp)) {
+                        IconButton(
+                            onClick = onTtsToggle,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("floating_solution_tts_btn")
+                        ) {
                             Icon(
-                                imageVector = if (isTtsSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
-                                contentDescription = "TTS",
-                                tint = if (isTtsSpeaking) Color(0xFFF87171) else Color(0xFF38BDF8),
-                                modifier = Modifier.size(15.dp)
+                                imageVector = if (isTtsSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isHindi) "उत्तर सुनें" else "Read Aloud",
+                                tint = if (isTtsSpeaking) cs.error else cs.primary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        IconButton(onClick = onCopy, modifier = Modifier.size(26.dp)) {
+                        IconButton(
+                            onClick = onCopyFull,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("floating_solution_copy_full_btn")
+                        ) {
                             Icon(
                                 Icons.Default.ContentCopy,
-                                contentDescription = "Copy",
-                                tint = Color(0xFF94A3B8),
-                                modifier = Modifier.size(14.dp)
+                                contentDescription = if (isHindi) "पूरा हल कॉपी करें" else "Copy Solution",
+                                tint = cs.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -144,8 +161,8 @@ internal fun MathSolutionSurface(
         item {
             Card(
                 shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF121212)),
-                border = BorderStroke(1.dp, Color(0xFF222222)),
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+                border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
@@ -156,13 +173,13 @@ internal fun MathSolutionSurface(
                     ) {
                         Text(
                             text = if (isHindi) "पहचाना गया समीकरण" else "DETECTED EQUATION",
-                            color = Color(0xFF818CF8),
+                            color = cs.primary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (isHindi) "गणित" else "MATH",
-                            color = Color(0xFF94A3B8),
+                            color = cs.onSurfaceVariant,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -170,21 +187,21 @@ internal fun MathSolutionSurface(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = EquationNormalizer.toReadableMath(currentEquation.ifBlank { solution.problem }),
-                        color = Color.White,
-                        fontSize = 13.sp,
+                        color = cs.onSurface,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
         }
 
-        // Prominent Final Answer Card (or Amber Warning Card when Offline Limited — never allow Auto-Filling error text)
+        // Prominent Final Answer Card with safe 1-Tap Copy (48dp touch height)
         item {
             if (isOfflineLimited) {
                 Card(
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2D1F07)),
-                    border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                    colors = CardDefaults.cardColors(containerColor = cs.errorContainer.copy(alpha = 0.55f)),
+                    border = BorderStroke(1.dp, cs.error.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -199,23 +216,23 @@ internal fun MathSolutionSurface(
                                 Icon(
                                     Icons.Default.Warning,
                                     contentDescription = null,
-                                    tint = Color(0xFFFBBF24),
-                                    modifier = Modifier.size(13.dp)
+                                    tint = cs.error,
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = if (isHindi) "सीधा हल नहीं मिल सका" else "COULD NOT SOLVE DIRECTLY",
-                                    color = Color(0xFFFCD34D),
-                                    fontSize = 9.sp,
+                                    color = cs.onErrorContainer,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 text = if (isHindi) "समीकरण की जांच या संपादन करें (उदा. 2x+5=15)" else "Check or edit equation syntax (e.g. 2x+5=15)",
-                                color = Color(0xFFFEF3C7),
+                                color = cs.onErrorContainer,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
                             )
                         }
 
@@ -224,22 +241,17 @@ internal fun MathSolutionSurface(
                         FilledTonalButton(
                             onClick = onEditEquation,
                             shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("floating_solution_edit_btn"),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Color(0xFFF59E0B),
-                                contentColor = Color.Black
+                                containerColor = cs.error,
+                                contentColor = cs.onError
                             )
                         ) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (isHindi) "संपादित करें" else "Edit",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text(if (isHindi) "संपादित करें" else "Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -261,7 +273,7 @@ internal fun MathSolutionSurface(
                             Text(
                                 text = if (isHindi) "अंतिम उत्तर" else "FINAL ANSWER",
                                 color = Color(0xFF6EE7B7),
-                                fontSize = 9.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(2.dp))
@@ -274,21 +286,28 @@ internal fun MathSolutionSurface(
                         }
 
                         FilledTonalButton(
-                            onClick = onAutoFill,
+                            onClick = onCopyAnswer,
                             shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("floating_solution_copy_answer_btn"),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = Color(0xFF10B981),
                                 contentColor = Color.Black
                             )
                         ) {
                             Icon(
-                                if (autoFillSuccess) Icons.Default.Check else Icons.Default.ElectricBolt,
+                                if (copySuccess) Icons.Default.Check else Icons.Default.ContentCopy,
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = if (isHindi) "स्वतः भरें" else "Auto-Fill",
+                                text = if (copySuccess) {
+                                    if (isHindi) "कॉपी हुआ" else "Copied"
+                                } else {
+                                    if (isHindi) "1-टैप कॉपी" else "1-Tap Copy"
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -304,8 +323,8 @@ internal fun MathSolutionSurface(
                 item {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF121212),
-                        border = BorderStroke(1.dp, Color(0xFF2E2E2E)),
+                        color = cs.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, cs.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -315,13 +334,13 @@ internal fun MathSolutionSurface(
                             Icon(
                                 Icons.Default.Functions,
                                 contentDescription = null,
-                                tint = Color(0xFFFBBF24),
-                                modifier = Modifier.size(13.dp)
+                                tint = cs.tertiary,
+                                modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "${if (isHindi) "प्रयुक्त सूत्र: " else "Formula: "}$formula",
-                                color = Color(0xFFFDE68A),
+                                color = cs.onSurface,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -336,8 +355,8 @@ internal fun MathSolutionSurface(
             item {
                 Card(
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF121212)),
-                    border = BorderStroke(1.dp, Color(0xFF222222)),
+                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+                    border = BorderStroke(1.dp, cs.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -348,21 +367,22 @@ internal fun MathSolutionSurface(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clickable(onClick = onToggleSteps),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = if (isHindi) "चरण-दर-चरण समाधान (${solution.steps.size})" else "Step-by-Step Breakdown (${solution.steps.size})",
-                                color = Color(0xFF93C5FD),
-                                fontSize = 11.sp,
+                                color = cs.primary,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Icon(
                                 if (areStepsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = Color(0xFF94A3B8),
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = if (isHindi) "स्टेप्स खोलें या बंद करें" else "Toggle steps",
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -370,34 +390,35 @@ internal fun MathSolutionSurface(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 8.dp),
+                                    .padding(top = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 solution.steps.forEach { step ->
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFF000000),
+                                        color = cs.surface,
+                                        border = BorderStroke(0.5.dp, cs.outlineVariant),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(modifier = Modifier.padding(8.dp)) {
                                             Text(
                                                 text = "${step.stepNumber}. ${step.title}",
-                                                color = Color(0xFF67E8F9),
-                                                fontSize = 11.sp,
+                                                color = cs.primary,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                             Spacer(Modifier.height(2.dp))
                                             Text(
                                                 text = step.explanation,
-                                                color = Color(0xFFCBD5E1),
-                                                fontSize = 11.sp
+                                                color = cs.onSurface,
+                                                fontSize = 11.5.sp
                                             )
                                             if (step.expression.isNotBlank() && step.expression != step.title) {
                                                 Spacer(Modifier.height(2.dp))
                                                 Text(
                                                     text = step.expression,
-                                                    color = Color(0xFFA5F3FC),
-                                                    fontSize = 10.sp,
+                                                    color = cs.secondary,
+                                                    fontSize = 10.5.sp,
                                                     fontFamily = FontFamily.Monospace
                                                 )
                                             }
@@ -411,70 +432,126 @@ internal fun MathSolutionSurface(
             }
         }
 
-        // Quick Action Bar
+        // Action Row (48dp touch targets) + Open Full Solution & Graph in Main App
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onTtsToggle,
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(if (isTtsSpeaking) Color(0xFFEC4899) else Color(0xFF334155), CircleShape)
+                        .size(48.dp)
+                        .testTag("floating_action_tts")
                 ) {
-                    Icon(
-                        if (isTtsSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
-                        contentDescription = "Audio TTS",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (isTtsSpeaking) cs.error else cs.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (isTtsSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (isHindi) "ऑडियो ट्यूटर" else "Audio TTS",
+                            tint = if (isTtsSpeaking) cs.onError else cs.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 IconButton(
-                    onClick = onCopy,
+                    onClick = onCopyFull,
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(Color(0xFF334155), CircleShape)
+                        .size(48.dp)
+                        .testTag("floating_action_copy")
                 ) {
-                    Icon(
-                        Icons.Default.ContentCopy,
-                        contentDescription = "Copy LaTeX",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(cs.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.ContentCopy,
+                            contentDescription = if (isHindi) "कॉपी करें" else "Copy Solution",
+                            tint = cs.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 IconButton(
                     onClick = onOpenGraph,
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(Color(0xFF0284C7), CircleShape)
+                        .size(48.dp)
+                        .testTag("floating_action_graph")
                 ) {
-                    Icon(
-                        Icons.Default.ShowChart,
-                        contentDescription = "2D Graph",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(cs.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ShowChart,
+                            contentDescription = if (isHindi) "2D ग्राफ़" else "2D Graph",
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 IconButton(
                     onClick = onRefresh,
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(Color(0xFF6366F1), CircleShape)
+                        .size(48.dp)
+                        .testTag("floating_action_refresh")
                 ) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = "Re-Solve",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = if (isHindi) "पुनः हल करें" else "Re-Solve",
+                            tint = cs.onPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
+            }
+        }
+
+        item {
+            OutlinedButton(
+                onClick = onOpenInMainApp,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("floating_open_full_solution_btn")
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isHindi) "मुख्य ऐप में पूरा हल व ग्राफ़ देखें" else "Open Full Solution & Graph in App",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -484,12 +561,14 @@ internal fun MathSolutionSurface(
 internal fun GraphSurface(
     equation: String,
     isHindi: Boolean,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onOpenFullGraphInApp: () -> Unit = {}
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(280.dp)
+            .height(320.dp)
             .padding(4.dp)
     ) {
         Row(
@@ -498,32 +577,35 @@ internal fun GraphSurface(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (isHindi) "2D ग्राफ दृश्य ($equation)" else "2D Graph View ($equation)",
-                color = Color(0xFF38BDF8),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
+                text = if (isHindi) "2D ग्राफ़ प्रीव्यू ($equation)" else "2D Graph Preview ($equation)",
+                color = cs.primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
             )
             FilledTonalButton(
                 onClick = onClose,
                 shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF334155))
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text(if (isHindi) "वापस" else "Back", fontSize = 10.sp, color = Color.White)
+                Text(if (isHindi) "वापस" else "Back", fontSize = 11.sp)
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF000000))
-                .border(1.dp, Color(0xFF222222), RoundedCornerShape(12.dp)),
+                .background(cs.surfaceContainerLowest)
+                .border(1.dp, cs.outlineVariant, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
             FloatingGraphEngine(
                 initialFunction = equation.ifBlank { "x^2 - 4" },
                 isHindi = isHindi,
+                compactMode = true,
+                onOpenFullGraph = onOpenFullGraphInApp,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -532,118 +614,26 @@ internal fun GraphSurface(
 
 @Composable
 internal fun LoadingSurface(isHindi: Boolean) {
+    val cs = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(260.dp),
+            .height(240.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(
-                color = Color(0xFF818CF8),
+                color = cs.primary,
                 strokeWidth = 3.dp,
                 modifier = Modifier.size(36.dp)
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = if (isHindi) "गणना हो रही है..." else "Solving locally...",
-                color = Color(0xFF94A3B8),
+                text = if (isHindi) "ऑफ़लाइन गणना हो रही है..." else "Solving locally...",
+                color = cs.onSurfaceVariant,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
-        }
-    }
-}
-
-@Composable
-internal fun QuickActionTile(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    iconColor: Color,
-    isPrimary: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isPrimary) Color(0xFF161426) else Color(0xFF121212)
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (isPrimary) iconColor.copy(alpha = 0.8f) else Color(0xFF222222)
-        ),
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = iconColor.copy(alpha = 0.2f),
-                modifier = Modifier.size(32.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        tint = iconColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    color = Color(0xFF94A3B8),
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MiniToolChip(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF121212),
-        border = BorderStroke(1.dp, Color(0xFF222222)),
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(text = label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

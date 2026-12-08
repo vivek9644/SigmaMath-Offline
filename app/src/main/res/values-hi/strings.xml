@@ -1,21 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">सिग्मा मैथ्स</string>
-    <string name="accessibility_service_description">सिग्मा मैथ्स फ्लोटिंग लेंस के नीचे स्क्रीन पर गणितीय समीकरणों को पहचानने और समाधान स्वतः भरने (AutoFill) के लिए AccessibilityService API का उपयोग करता है।</string>
+    <string name="accessibility_service_description">SigmaMath एक्सेसिबिलिटी सर्विस API का उपयोग केवल रीड-ओनली स्क्रीन व ऑडियो गणित रीडर के रूप में करता है, ताकि स्मार्ट लेंस के नीचे लिखे समीकरणों का चरणबद्ध हल दिखाया जा सके और आप 1-टैप में उत्तर कॉपी कर सकें। ऐप में इंटरनेट अनुमति नहीं है।</string>
+
+    <!-- Navigation & Core Labels -->
+    <string name="tab_solver">सॉल्वर</string>
+    <string name="tab_smart_lens">लेंस</string>
+    <string name="tab_history">इतिहास</string>
+    <string name="tab_formulas">सूत्र</string>
+    <string name="tab_settings">सेटिंग्स</string>
+    <string name="badge_offline_pure">100% ऑफ़लाइन • शून्य इंटरनेट अनुमति</string>
+
+    <!-- Onboarding & Privacy -->
+    <string name="onboarding_get_started">शुरू करें</string>
+    <string name="onboarding_next">आगे बढ़ें</string>
+    <string name="onboarding_skip">सीधे शुरू करें</string>
+    <string name="label_terms">उपयोग की शर्तें</string>
+    <string name="label_privacy">गोपनीयता नीति</string>
+
+    <!-- Solver & Tools -->
+    <string name="solver_tools_button">टूल्स</string>
+    <string name="solver_scan_button">स्कैन</string>
+    <string name="solver_draw_button">लिखें</string>
+    <string name="solver_voice_button">बोलें</string>
+    <string name="solver_solve_button">हल</string>
+    <string name="floating_hud_guidance">सवाल पर आधा सेकंड रोकें या छोड़ें — तुरंत हल दिखेगा</string>
 
     <!-- Camera OCR Scan -->
     <string name="camera_filter_auto">ऑटो एन्हांस</string>
-    <string name="camera_filter_bw">ब्लैक एंड व्हाइट</string>
-    <string name="camera_filter_original">ओरिजिनल</string>
-    <string name="camera_processing_vision">डिवाइस पर समीकरण स्कैन हो रहा है...</string>
+    <string name="camera_filter_bw">ब्लैक &amp; व्हाइट दस्तावेज़</string>
+    <string name="camera_filter_original">मूल फ़ोटो</string>
+    <string name="camera_processing_vision">फ़ोन पर समीकरण स्कैन हो रहा है...</string>
 
     <!-- Home-Screen Widget -->
-    <string name="widget_daily_formula_label">आज का गणित सूत्र व स्कैन</string>
-    <string name="widget_daily_formula_desc">होम स्क्रीन पर रोज़ाना एक नया गणित सूत्र और 1-टैप कैमरा स्कैन शॉर्टकट।</string>
+    <string name="widget_daily_formula_label">दैनिक गणित सूत्र व स्कैन</string>
+    <string name="widget_daily_formula_desc">दैनिक गणित सूत्र रिविज़न कार्ड और 1-टैप कैमरा स्कैन।</string>
 
     <!-- Quick Settings Tile -->
-    <string name="qs_tile_smart_lens_label">सिग्मा लेंस</string>
+    <string name="qs_tile_smart_lens_label">सिग्मा मैथ्स लेंस</string>
     <string name="qs_tile_smart_lens_on">सक्रिय</string>
-    <string name="qs_tile_smart_lens_off">चालू करें</string>
+    <string name="qs_tile_smart_lens_off">शुरू करने हेतु टैप करें</string>
     <string name="qs_tile_smart_lens_paused">रुका हुआ</string>
 </resources>

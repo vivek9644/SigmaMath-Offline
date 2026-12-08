@@ -3,10 +3,8 @@ package com.sigmamath.solver.lens
 import com.sigmamath.solver.data.engine.SymbolicMathHelper
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 enum class Graph2DMode {
     EXPLICIT_Y_FX,
@@ -30,23 +28,13 @@ data class ImplicitLineSegment(
     val y2: Float
 )
 
-data class Compiled3DSurface(
-    val expr: SymbolicMathHelper.Expr?,
-    val rawFormula: String,
-    val isValid: Boolean,
-    val isSingleVarX: Boolean = false,
-    val isSincFormula: Boolean = false,
-    val hasVisualParaboloidScale: Boolean = false
-)
-
 /**
- * Unified Pure-Kotlin 2D/3D Graph Compiler & Numerical Geometry Engine.
+ * Unified Pure-Kotlin 2D Graph Compiler & Numerical Geometry Engine.
  *
  * Capabilities:
  * - 2D Explicit Cartesian curves: `y = f(x)` or `f(x)`
  * - 2D Implicit Equations: `F(x, y) = 0` (e.g. `x^2 + y^2 = 25`, `x^2/9 + y^2/4 = 1`, `x^2 - y^2 = 4`) via Marching Squares
  * - 2D Polar Curves: `r = f(theta)` / `r = f(θ)` (e.g. `r = 2 + 2*cos(theta)`, `r = 3*sin(3*theta)`)
- * - 3D Arbitrary 2-Variable Surfaces: `z = f(x, y)` using genuine recursive-descent AST evaluation (supporting x, y, r, theta)
  */
 object MathGraphEngineCore {
 
@@ -336,78 +324,96 @@ object MathGraphEngineCore {
     }
 
     /**
-     * Compiles ANY 3D surface expression `z = f(x, y)` using the genuine recursive-descent AST parser.
-     * Supports arbitrary combinations of `x`, `y`, `r = sqrt(x^2+y^2)`, `theta = atan2(y, x)`,
-     * trigonometric, logarithmic, exponential, and polynomial functions.
+     * Finds intersection points `(x, y)` of two explicit 2D curves `y = f(x)` and `y = g(x)`
+     * over `[minX, maxX]` via uniform sampling + bisection root refinement on `h(x) = f(x) - g(x)`.
      */
-    fun compile3DSurface(rawFormula: String): Compiled3DSurface {
-        val cleaned = SymbolicMathHelper.normalizeInput(rawFormula)
-            .replace(Regex("""(?i)^z\s*="""), "")
-            .replace(Regex("""(?i)^f\(\s*x\s*,\s*y\s*\)\s*="""), "")
-            .replace(Regex("""(?i)^y\s*="""), "")
-            .trim()
-        if (cleaned.isBlank()) {
-            return Compiled3DSurface(null, rawFormula, isValid = false)
+    fun findIntersections(
+        f: Compiled2DGraph,
+        g: Compiled2DGraph,
+        minX: Double,
+        maxX: Double,
+        steps: Int = 400
+    ): List<Pair<Double, Double>> {
+        if (f.mode != Graph2DMode.EXPLICIT_Y_FX || g.mode != Graph2DMode.EXPLICIT_Y_FX) return emptyList()
+        if (maxX <= minX || steps < 10) return emptyList()
+
+        val dx = (maxX - minX) / steps
+        val intersections = mutableListOf<Pair<Double, Double>>()
+
+        fun diff(x: Double): Double {
+            val y1 = evaluateExplicit(f, x)
+            val y2 = evaluateExplicit(g, x)
+            if (y1.isNaN() || y1.isInfinite() || y2.isNaN() || y2.isInfinite()) return Double.NaN
+            return y1 - y2
         }
 
-        val compact = cleaned.replace(" ", "").lowercase()
-        val isSinc = compact == "sin(r)/r" || compact == "sinc(r)" || compact == "sinc"
-        val normalizedForAst = if (compact == "sinc" || compact == "sinc(r)") "sin(r)/r" else cleaned
-        val parsed = SymbolicMathHelper.parseExpr(normalizedForAst)
-            ?: return Compiled3DSurface(null, rawFormula, isValid = false)
+        fun addUnique(x: Double) {
+            val y = evaluateExplicit(f, x)
+            if (y.isNaN() || y.isInfinite() || abs(y) > 1e5) return
+            val already = intersections.any { abs(it.first - x) < dx * 1.2 && abs(it.second - y) < 0.15 }
+            if (!already) intersections.add(x to y)
+        }
 
-        val hasX = SymbolicMathHelper.containsVar(parsed, "x")
-        val hasY = SymbolicMathHelper.containsVar(parsed, "y")
-        val hasR = SymbolicMathHelper.containsVar(parsed, "r")
-        val hasTheta = SymbolicMathHelper.containsVar(parsed, "theta")
-        val isSingleVarX = hasX && !hasY && !hasR && !hasTheta
-
-        // Preserve gentle paraboloid visual scale (0.15) ONLY for bare `x^2+y^2` / `x^2-y^2` in default display mode
-        val isBareQuadSurface = compact == "x^2+y^2" || compact == "x*x+y*y" ||
-            compact == "x^2-y^2" || compact == "x*x-y*y"
-
-        return Compiled3DSurface(
-            expr = parsed,
-            rawFormula = cleaned,
-            isValid = true,
-            isSingleVarX = isSingleVarX,
-            isSincFormula = isSinc,
-            hasVisualParaboloidScale = isBareQuadSurface
-        )
+        var prevX = minX
+        var prevD = diff(prevX)
+        for (i in 1..steps) {
+            val curX = minX + i * dx
+            val curD = diff(curX)
+            if (!curD.isNaN() && abs(curD) < 1e-6) {
+                addUnique(curX)
+            } else if (!prevD.isNaN() && !curD.isNaN() && prevD * curD < 0.0 && abs(prevD - curD) < 500.0) {
+                // Bisection refinement for high accuracy
+                var lo = prevX
+                var hi = curX
+                var dLo = prevD
+                repeat(24) {
+                    val mid = (lo + hi) * 0.5
+                    val dMid = diff(mid)
+                    if (dMid.isNaN()) return@repeat
+                    if (dLo * dMid <= 0.0) {
+                        hi = mid
+                    } else {
+                        lo = mid
+                        dLo = dMid
+                    }
+                }
+                addUnique((lo + hi) * 0.5)
+            }
+            prevX = curX
+            prevD = curD
+            if (intersections.size >= 12) break
+        }
+        return intersections
     }
 
     /**
-     * Evaluates a compiled 3D surface at `(x, y)`.
-     * - When `exact = true`, returns the raw mathematical value `f(x, y)` with zero visual damping.
-     * - When `exact = false`, preserves smooth visual scaling for bare quadratic paraboloids and 1D extrusions,
-     *   while evaluating all arbitrary 2-variable expressions (`x*y`, `sin(x)+cos(y)`, `x^2+2*y`, etc.) through the true AST!
+     * Computes definite integral `∫_a^b f(x) dx` using composite Simpson's rule for explicit 2D curves.
+     * Returns `Double.NaN` if the curve is undefined or hits a strong singularity on `[a, b]`.
      */
-    fun evaluate3DCompiled(
-        compiled: Compiled3DSurface,
-        x: Double,
-        y: Double,
-        exact: Boolean = false
+    fun computeDefiniteIntegral(
+        f: Compiled2DGraph,
+        a: Double,
+        b: Double,
+        n: Int = 200
     ): Double {
-        val expr = compiled.expr ?: return Double.NaN
-        val r = sqrt(x * x + y * y)
-        if (compiled.isSincFormula && r < 1e-4) {
-            return 1.0
-        }
-
-        val rawVal = SymbolicMathHelper.evaluateFunction2D(expr, x, y)
-        if (rawVal.isNaN() || rawVal.isInfinite()) {
-            return if (compiled.isSincFormula && r < 1e-4) 1.0 else Double.NaN
-        }
-
-        if (exact) return rawVal
-
-        return when {
-            compiled.hasVisualParaboloidScale -> rawVal * 0.15
-            compiled.isSingleVarX -> {
-                val scaledBase = (rawVal * 0.25).coerceIn(-3.5, 3.5)
-                (scaledBase + 0.08 * y * y * if (scaledBase >= 0) 1.0 else -1.0).coerceIn(-4.5, 4.5)
+        if (f.mode != Graph2DMode.EXPLICIT_Y_FX) return Double.NaN
+        if (a == b) return 0.0
+        val intervals = if (n % 2 == 0) n.coerceAtLeast(20) else (n + 1).coerceAtLeast(20)
+        val h = (b - a) / intervals
+        var sum = 0.0
+        for (i in 0..intervals) {
+            val x = a + i * h
+            val y = evaluateExplicit(f, x)
+            if (y.isNaN() || y.isInfinite() || abs(y) > 1e5) return Double.NaN
+            val weight = when {
+                i == 0 || i == intervals -> 1.0
+                i % 2 == 1 -> 4.0
+                else -> 2.0
             }
-            else -> rawVal
+            sum += weight * y
         }
+        return sum * (h / 3.0)
     }
 }
+
+

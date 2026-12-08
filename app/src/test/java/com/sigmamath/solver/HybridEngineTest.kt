@@ -301,19 +301,21 @@ class HybridEngineTest {
     }
 
     @Test
-    fun test3DSurfaceEvaluatorAndAlternativeMethodSync() {
-        // 1. Classic 3D surfaces
-        assertEquals(1.0, com.sigmamath.solver.lens.evaluate3DSurface("sin(r)/r", 0.0, 0.0), 1e-6)
-        assertEquals(1.2, com.sigmamath.solver.lens.evaluate3DSurface("x^2 + y^2", 2.0, 2.0), 1e-6)
-        assertEquals(0.0, com.sigmamath.solver.lens.evaluate3DSurface("x^2 - y^2", 2.0, 2.0), 1e-6)
-        assertEquals(0.0, com.sigmamath.solver.lens.evaluate3DSurface("cos(x)*sin(y)", 0.0, 0.0), 1e-6)
+    fun test2DGraphEvaluatorAndAlternativeMethodSync() {
+        // 1. Unified 2D Explicit / Implicit / Polar compilation & evaluation
+        val quadCompiled = com.sigmamath.solver.lens.MathGraphEngineCore.compile2DGraph("x^2 - 4")
+        assertEquals(com.sigmamath.solver.lens.Graph2DMode.EXPLICIT_Y_FX, quadCompiled.mode)
+        assertEquals(0.0, com.sigmamath.solver.lens.MathGraphEngineCore.evaluateExplicit(quadCompiled, 2.0), 1e-6)
 
-        // 2. Arbitrary 1-variable f(x) extruded cleanly into finite 3D height
-        val zQuad = com.sigmamath.solver.lens.evaluate3DSurface("x^2 - 4", 2.0, 0.0)
-        assertTrue(!zQuad.isNaN() && !zQuad.isInfinite())
-        assertEquals(0.0, zQuad, 1e-6)
+        val circleCompiled = com.sigmamath.solver.lens.MathGraphEngineCore.compile2DGraph("x^2 + y^2 = 25")
+        assertEquals(com.sigmamath.solver.lens.Graph2DMode.IMPLICIT_FXY_ZERO, circleCompiled.mode)
+        assertEquals(0.0, com.sigmamath.solver.lens.MathGraphEngineCore.evaluateImplicit(circleCompiled, 3.0, 4.0), 1e-6)
 
-        // 3. Quadratic alternative method (Method-2) carries distinct approach & steps for Audio/PDF/Copy sync
+        val polarCompiled = com.sigmamath.solver.lens.MathGraphEngineCore.compile2DGraph("r = 2 + 2*cos(theta)")
+        assertEquals(com.sigmamath.solver.lens.Graph2DMode.POLAR_R_THETA, polarCompiled.mode)
+        assertEquals(4.0, com.sigmamath.solver.lens.MathGraphEngineCore.evaluatePolarRadius(polarCompiled, 0.0), 1e-6)
+
+        // 2. Quadratic alternative method (Method-2) carries distinct approach & steps for Audio/PDF/Copy sync
         val quad = SmartMathEngine.solve("x^2 - 5x + 6 = 0", "en")
         assertTrue("Quadratic should expose an alternative method", quad.alternativeMethods.isNotEmpty())
         val alt = quad.alternativeMethods.first()
@@ -322,3 +324,4 @@ class HybridEngineTest {
         assertTrue(method2Solution.steps.isNotEmpty())
     }
 }
+

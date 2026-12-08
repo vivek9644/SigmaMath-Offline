@@ -32,8 +32,10 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             "🔍 सवाल पर ले जाएँ • छोड़ने पर OCR", "🔍 Aim at math • Release for OCR",
             "सवाल पर ले जाएँ • छोड़ने पर OCR", "Aim at math • Release for OCR",
             "सवाल पर रोकें या छोड़ें • लाइव OCR", "Hold steady or release • Live OCR",
+            "सवाल पर आधा सेकंड रोकें या छोड़ें — तुरंत हल दिखेगा", "Hold 0.5s or drop on a question to scan",
             "टेक्स्ट या सवाल पर ले जाएँ", "Aim at text or math",
-            "लाइव OCR स्कैन हो रहा है...", "Scanning Live OCR..."
+            "लाइव OCR स्कैन हो रहा है...", "Scanning Live OCR...",
+            "स्कैन हो रहा है...", "Scanning question..."
         )
         var instance: SmartLensAccessibilityService? = null
             private set
@@ -261,146 +263,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Safely identifies the focused (or verified non-search answer) editable node in the active window
-     * hierarchy and sets the computed answer via ACTION_SET_TEXT.
-     *
-     * Guardrails:
-     * 1. Prioritizes the currently focused (`FOCUS_INPUT`) editable field (blocking passwords & browser URL bars).
-     * 2. If no field is focused, NEVER blindly fills the first EditText (which is often a Search/URL bar).
-     *    Instead collects candidate editable fields, strictly excludes search/address bars, and only fills
-     *    when a safe, unambiguous answer/input target exists (preferring numeric/answer-hinted fields).
-     * 3. Returns `false` when no safe target is found so the caller copies cleanly to clipboard.
-     */
-    fun autoFillAnswer(answer: String, anchorX: Int = -1, anchorY: Int = -1): Boolean {
-        if (isActiveWindowSensitive()) return false
-        val roots = getActiveRoots()
-        if (roots.isEmpty()) return false
-        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-        try {
-            val args = android.os.Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, answer)
-            }
-
-            // 1. Try currently focused input node first
-            for (root in roots) {
-                val focusedNode = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                if (focusedNode != null) {
-                    try {
-                        val bounds = Rect()
-                        focusedNode.getBoundsInScreen(bounds)
-                        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusedNode.hintText?.toString() else null
-                        val isBlocked = isSearchOrAddressField(
-                            viewIdResourceName = focusedNode.viewIdResourceName,
-                            hintText = hint,
-                            contentDescription = focusedNode.contentDescription?.toString(),
-                            currentText = focusedNode.text?.toString(),
-                            inputType = focusedNode.inputType,
-                            topPx = bounds.top,
-                            screenHeightPx = screenH,
-                            packageName = focusedNode.packageName?.toString(),
-                            isExplicitlyFocused = true
-                        )
-                        if (focusedNode.isEditable && !focusedNode.isPassword && !isBlocked &&
-                            !InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(focusedNode.packageName?.toString())
-                        ) {
-                            val performed = focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                            if (performed) {
-                                Logger.i("AutoFill successful on focused node", TAG)
-                                return true
-                            }
-                        }
-                    } finally {
-                        try { focusedNode.recycle() } catch (_: Exception) {}
-                    }
-                }
-            }
-
-            // 2. Fallback: Collect safe non-search editable nodes and rank them carefully
-            data class EditableCandidate(val node: AccessibilityNodeInfo, val score: Double)
-            val candidates = mutableListOf<EditableCandidate>()
-
-            fun collectSafeEditables(node: AccessibilityNodeInfo?, depth: Int) {
-                if (node == null || depth > 25) return
-                if (node.isPassword || InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(node.packageName?.toString())) {
-                    return
-                }
-                try {
-                    if (node.isEditable && node.isVisibleToUser && node.isEnabled) {
-                        val bounds = Rect()
-                        node.getBoundsInScreen(bounds)
-                        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString() else null
-                        val isSearchOrUrl = isSearchOrAddressField(
-                            viewIdResourceName = node.viewIdResourceName,
-                            hintText = hint,
-                            contentDescription = node.contentDescription?.toString(),
-                            currentText = node.text?.toString(),
-                            inputType = node.inputType,
-                            topPx = bounds.top,
-                            screenHeightPx = screenH,
-                            packageName = node.packageName?.toString(),
-                            isExplicitlyFocused = false
-                        )
-                        if (!isSearchOrUrl && bounds.width() > 20 && bounds.height() > 20) {
-                            val meta = "${node.viewIdResourceName.orEmpty()} ${hint.orEmpty()} ${node.contentDescription?.toString().orEmpty()}".lowercase()
-                            var score = 10.0
-                            if (ANSWER_FIELD_TOKENS.any { meta.contains(it) }) score += 50.0
-                            val inputClass = node.inputType and android.text.InputType.TYPE_MASK_CLASS
-                            if (inputClass == android.text.InputType.TYPE_CLASS_NUMBER || inputClass == android.text.InputType.TYPE_CLASS_PHONE) {
-                                score += 35.0
-                            }
-                            if (node.text.isNullOrBlank()) score += 15.0
-                            if (anchorX >= 0 && anchorY >= 0) {
-                                val dist = Math.hypot((bounds.centerX() - anchorX).toDouble(), (bounds.centerY() - anchorY).toDouble())
-                                score += (30.0 - dist * 0.04).coerceAtLeast(0.0)
-                            }
-                            candidates.add(EditableCandidate(AccessibilityNodeInfo.obtain(node), score))
-                        }
-                    }
-                    val count = node.childCount
-                    for (i in 0 until count) {
-                        val child = node.getChild(i) ?: continue
-                        try {
-                            collectSafeEditables(child, depth + 1)
-                        } finally {
-                            try { child.recycle() } catch (_: Exception) {}
-                        }
-                    }
-                } catch (e: Exception) {
-                    Logger.e("Error collecting editable candidates", e, TAG)
-                }
-            }
-
-            try {
-                for (root in roots) {
-                    collectSafeEditables(root, 0)
-                }
-
-                // Fill ONLY if there is a clear high-confidence target (answer/numeric hint OR single unambiguous safe input)
-                val best = candidates.maxByOrNull { it.score }
-                val isSafeUnambiguous = best != null && (candidates.size == 1 || best.score >= 55.0)
-                if (isSafeUnambiguous && best != null) {
-                    best.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                    val performed = best.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                    if (performed) {
-                        Logger.i("AutoFill successful on verified safe editable candidate (score=${best.score})", TAG)
-                        return true
-                    }
-                }
-            } finally {
-                candidates.forEach {
-                    try { it.node.recycle() } catch (_: Exception) {}
-                }
-            }
-        } catch (e: Exception) {
-            Logger.e("Error performing autoFillAnswer", e, TAG)
-        } finally {
-            roots.forEach {
-                try { it.recycle() } catch (_: Exception) {}
-            }
-        }
-        return false
-    }
+    // Read-only accessibility service: never injects text (ACTION_SET_TEXT) into third-party apps.
+    // Users copy computed answers safely to the clipboard with 1-tap Copy.
 
     data class ScanResult(
         val detectedText: String,

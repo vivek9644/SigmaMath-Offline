@@ -313,9 +313,11 @@ class ComprehensiveEngineAndLensAuditTest {
         val hud = FloatingDragHudTooltipView(context)
         assertEquals(SmartLensAccessibilityService.SIGMA_OVERLAY_IGNORE_TAG, hud.contentDescription)
 
-        // Dwell OCR scanning feedback state
+        // Dwell scanning feedback state (student-friendly copy without technical OCR jargon)
         hud.showScanningOcrState()
-        assertTrue(hud.getDisplayedPreviewText().contains("OCR"))
+        val scanText = hud.getDisplayedPreviewText()
+        assertTrue(scanText.contains("स्कैन") || scanText.contains("Scanning", ignoreCase = true))
+        assertFalse(scanText.contains("OCR"))
         assertEquals("", hud.getDisplayedAnswerPreview())
 
         hud.updateDetectedText("x/2 + 3 = 5", "x = 4")
@@ -324,7 +326,9 @@ class ComprehensiveEngineAndLensAuditTest {
 
         hud.updateDetectedText(null, null)
         assertEquals("", hud.getDisplayedAnswerPreview())
-        assertTrue(hud.getDisplayedPreviewText().contains("OCR"))
+        val idleText = hud.getDisplayedPreviewText()
+        assertTrue(idleText.contains("आधा सेकंड") || idleText.contains("0.5s"))
+        assertFalse(idleText.contains("OCR"))
     }
 
     @Test

@@ -586,7 +586,7 @@ class FloatingMiniAnswerPillView(
     private fun resetAutoDismissTimer() {
         cancelAutoDismissTimer()
         val runnable = Runnable {
-            animateExit {
+            if (visualState != PillVisualState.EXITING && visualState != PillVisualState.DISMISSED) {
                 onDismiss()
             }
         }

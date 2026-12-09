@@ -45,6 +45,20 @@ class EdgeDockHandleView @JvmOverloads constructor(
     private val capsulePath = Path()
     private val chevronPath = Path()
     private val accentBarRect = RectF()
+    private val cornerR = dp(13f)
+    private val edgeCornerR = dp(3f)
+    private val leftRadii = floatArrayOf(
+        edgeCornerR, edgeCornerR, // top-left (near screen edge)
+        cornerR, cornerR,         // top-right (inward)
+        cornerR, cornerR,         // bottom-right (inward)
+        edgeCornerR, edgeCornerR  // bottom-left (near screen edge)
+    )
+    private val rightRadii = floatArrayOf(
+        cornerR, cornerR,         // top-left (inward)
+        edgeCornerR, edgeCornerR, // top-right (near screen edge)
+        edgeCornerR, edgeCornerR, // bottom-right (near screen edge)
+        cornerR, cornerR          // bottom-left (inward)
+    )
 
     private val capsuleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -106,7 +120,6 @@ class EdgeDockHandleView @JvmOverloads constructor(
         val tabH = dp(54f).coerceAtMost(h - dp(4f))
         val top = (h - tabH) / 2f
         val bottom = top + tabH
-        val cornerR = dp(13f)
 
         val radii: FloatArray
         val left: Float
@@ -115,21 +128,11 @@ class EdgeDockHandleView @JvmOverloads constructor(
         if (dockEdge == DockEdge.LEFT) {
             left = dp(1f)
             right = left + tabW
-            radii = floatArrayOf(
-                dp(3f), dp(3f),       // top-left (near screen edge)
-                cornerR, cornerR,     // top-right (inward)
-                cornerR, cornerR,     // bottom-right (inward)
-                dp(3f), dp(3f)        // bottom-left (near screen edge)
-            )
+            radii = leftRadii
         } else {
             right = w - dp(1f)
             left = right - tabW
-            radii = floatArrayOf(
-                cornerR, cornerR,     // top-left (inward)
-                dp(3f), dp(3f),       // top-right (near screen edge)
-                dp(3f), dp(3f),       // bottom-right (near screen edge)
-                cornerR, cornerR      // bottom-left (inward)
-            )
+            radii = rightRadii
         }
 
         capsuleRect.set(left, top, right, bottom)

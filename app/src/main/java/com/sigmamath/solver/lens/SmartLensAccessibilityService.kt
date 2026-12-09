@@ -8,9 +8,10 @@ import android.os.Build
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
+import android.view.accessibility.AccessibilityWindowInfo
 import com.sigmamath.solver.core.util.Logger
+import com.sigmamath.solver.core.util.MathOcrProcessor
+import java.util.concurrent.RejectedExecutionException
 import java.util.regex.Pattern
 
 /**
@@ -142,9 +143,38 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     private val ocrExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val ocrProcessorLock = Any()
+    private var sharedOcrProcessor: MathOcrProcessor? = null
 
     @Volatile
     private var currentForegroundPackage: String? = null
+
+    private fun getOrCreateOcrProcessor(): MathOcrProcessor {
+        synchronized(ocrProcessorLock) {
+            return sharedOcrProcessor ?: MathOcrProcessor().also { sharedOcrProcessor = it }
+        }
+    }
+
+    private fun closeSharedOcrProcessor() {
+        synchronized(ocrProcessorLock) {
+            try {
+                sharedOcrProcessor?.close()
+            } catch (_: Exception) {}
+            sharedOcrProcessor = null
+        }
+    }
+
+    private fun executeOnOcrThread(onRejected: (() -> Unit)? = null, task: () -> Unit) {
+        if (ocrExecutor.isShutdown) {
+            onRejected?.invoke()
+            return
+        }
+        try {
+            ocrExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            onRejected?.invoke()
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -333,6 +363,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         val roots = getActiveRoots()
         if (roots.isEmpty()) return emptyList()
         val blocks = mutableListOf<TextBoundingBlock>()
+        var nextListItemGroupId = 0
 
         fun isOwnOverlayNode(node: AccessibilityNodeInfo): Boolean {
             val desc = node.contentDescription?.toString()
@@ -342,7 +373,13 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             return false
         }
 
-        fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
+        fun isListContainerClass(className: String): Boolean {
+            return className.contains("RecyclerView", ignoreCase = true) ||
+                className.contains("ListView", ignoreCase = true) ||
+                className.contains("AbsListView", ignoreCase = true)
+        }
+
+        fun traverse(node: AccessibilityNodeInfo?, depth: Int, listItemGroupId: Int) {
             if (node == null || depth > maxDepth || blocks.size >= maxBlocks) return
             if (node.isPassword) return
             if (isOwnOverlayNode(node)) return
@@ -350,6 +387,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(nodePkg)) return
 
             try {
+                val className = node.className?.toString().orEmpty()
                 if (node.isVisibleToUser) {
                     val rawText = (node.text?.toString() ?: node.contentDescription?.toString())?.trim()
                     if (!rawText.isNullOrBlank() && rawText != SIGMA_OVERLAY_IGNORE_TAG && rawText !in OWN_OVERLAY_TEXT_MARKERS) {
@@ -361,19 +399,22 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                                     text = rawText,
                                     bounds = bounds,
                                     depth = depth,
-                                    className = node.className?.toString().orEmpty()
+                                    className = className,
+                                    containerGroupId = listItemGroupId
                                 )
                             )
                         }
                     }
                 }
 
+                val isListContainer = isListContainerClass(className)
                 val count = node.childCount
                 for (i in 0 until count) {
                     if (blocks.size >= maxBlocks) break
                     val child = node.getChild(i) ?: continue
+                    val childGroupId = if (isListContainer) ++nextListItemGroupId else listItemGroupId
                     try {
-                        traverse(child, depth + 1)
+                        traverse(child, depth + 1, childGroupId)
                     } finally {
                         try { child.recycle() } catch (_: Exception) {}
                     }
@@ -385,7 +426,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
         try {
             for (root in roots) {
-                traverse(root, 0)
+                traverse(root, 0, 0)
             }
         } finally {
             roots.forEach {
@@ -417,6 +458,9 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         resetSensitiveOverlayLock()
+        executeOnOcrThread(onRejected = { closeSharedOcrProcessor() }) {
+            closeSharedOcrProcessor()
+        }
         try { ocrExecutor.shutdown() } catch (_: Exception) {}
         if (instance == this) {
             instance = null
@@ -432,8 +476,10 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     private fun isActiveWindowSensitive(): Boolean {
-        val activePkg = currentForegroundPackage ?: rootInActiveWindow?.packageName?.toString()
-        return InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(activePkg)
+        val activePkg = currentForegroundPackage
+        val rootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+        return InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(activePkg) ||
+            InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(rootPkg)
     }
 
     private fun getActiveRoots(): List<AccessibilityNodeInfo> {
@@ -441,6 +487,13 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         rootInActiveWindow?.let { roots.add(it) }
         try {
             for (w in windows) {
+                val type = w.type
+                if (type == AccessibilityWindowInfo.TYPE_SYSTEM ||
+                    type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                    type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                ) {
+                    continue
+                }
                 w.root?.let { r ->
                     if (!roots.contains(r)) roots.add(r)
                 }
@@ -576,15 +629,18 @@ open class SmartLensAccessibilityService : AccessibilityService() {
      */
     fun captureScreenBitmap(onResult: (Bitmap?) -> Unit) {
         if (isActiveWindowSensitive()) {
-            onResult(null)
+            executeOnOcrThread(onRejected = { onResult(null) }) { onResult(null) }
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (ocrExecutor.isShutdown) {
+                onResult(null)
+                return
+            }
             try {
-                val executor = ContextCompat.getMainExecutor(applicationContext)
                 takeScreenshot(
                     Display.DEFAULT_DISPLAY,
-                    executor,
+                    ocrExecutor,
                     object : TakeScreenshotCallback {
                         override fun onSuccess(screenshotResult: ScreenshotResult) {
                             try {
@@ -608,10 +664,10 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 )
             } catch (e: Exception) {
                 Logger.e("Error invoking takeScreenshot", e, TAG)
-                onResult(null)
+                executeOnOcrThread(onRejected = { onResult(null) }) { onResult(null) }
             }
         } else {
-            onResult(null)
+            executeOnOcrThread(onRejected = { onResult(null) }) { onResult(null) }
         }
     }
 
@@ -631,12 +687,19 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         captureScreenBitmap { fullBitmap ->
             onBitmapCaptured?.invoke()
             if (fullBitmap == null) {
-                val fallbackText = extractTextAtPosition(screenX, screenY)
-                onResult(fallbackText, null)
+                executeOnOcrThread(onRejected = { onResult(null, null) }) {
+                    val fallbackText = extractTextAtPosition(screenX, screenY)
+                    onResult(fallbackText, null)
+                }
                 return@captureScreenBitmap
             }
 
-            ocrExecutor.execute {
+            executeOnOcrThread(
+                onRejected = {
+                    try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                    onResult(null, null)
+                }
+            ) {
                 try {
                     val cropLeft = (screenX - boxWidthPx / 2).coerceIn(0, (fullBitmap.width - 1).coerceAtLeast(0))
                     val cropTop = (screenY - boxHeightPx / 2).coerceIn(0, (fullBitmap.height - 1).coerceAtLeast(0))
@@ -647,8 +710,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     try { fullBitmap.recycle() } catch (_: Exception) {}
 
                     val processedBitmap = preprocessOcrBitmap(rawCropped)
-                    val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
                     try {
+                        val ocrProcessor = getOrCreateOcrProcessor()
                         val combinedText = ocrProcessor.recognizeBitmap(
                             bitmap = processedBitmap,
                             forceHighContrastFallback = true,
@@ -660,7 +723,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                         Logger.e("ML Kit Target OCR error", e, TAG)
                         onResult(null, rawCropped)
                     } finally {
-                        ocrProcessor.close()
                         if (processedBitmap !== rawCropped && !processedBitmap.isRecycled) {
                             try { processedBitmap.recycle() } catch (_: Exception) {}
                         }
@@ -689,12 +751,19 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         captureScreenBitmap { fullBitmap ->
             onBitmapCaptured?.invoke()
             if (fullBitmap == null) {
-                val fallback = scanContextNearPoint(screenX.toFloat(), screenY.toFloat())
-                onResult(fallback, null)
+                executeOnOcrThread(onRejected = { onResult(null, null) }) {
+                    val fallback = scanContextNearPoint(screenX.toFloat(), screenY.toFloat())
+                    onResult(fallback, null)
+                }
                 return@captureScreenBitmap
             }
 
-            ocrExecutor.execute {
+            executeOnOcrThread(
+                onRejected = {
+                    try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                    onResult(null, null)
+                }
+            ) {
                 try {
                     val cropLeft = (screenX - boxWidthPx / 2).coerceIn(0, (fullBitmap.width - 1).coerceAtLeast(0))
                     val cropTop = (screenY - boxHeightPx / 2).coerceIn(0, (fullBitmap.height - 1).coerceAtLeast(0))
@@ -705,8 +774,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     try { fullBitmap.recycle() } catch (_: Exception) {}
 
                     val processedBitmap = preprocessOcrBitmap(rawCropped)
-                    val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
                     try {
+                        val ocrProcessor = getOrCreateOcrProcessor()
                         val combinedText = ocrProcessor.recognizeBitmap(
                             bitmap = processedBitmap,
                             forceHighContrastFallback = true,
@@ -749,7 +818,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                         Logger.e("ML Kit Context OCR error", e, TAG)
                         onResult(null, rawCropped)
                     } finally {
-                        ocrProcessor.close()
                         if (processedBitmap !== rawCropped && !processedBitmap.isRecycled) {
                             try { processedBitmap.recycle() } catch (_: Exception) {}
                         }
@@ -799,7 +867,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Level 2: Full-Screen OCR for Scan Screen Button (supported on Android 8+ / API 26+).
+     * Level 2: Full-Screen OCR for Scan Screen Button (API 30+ `takeScreenshot` with graceful
+     * empty fallback on API 26–29 where Accessibility text extraction runs first).
      * Takes screenshot and runs On-Device ML Kit Dual-Script OCR off the main thread.
      */
     fun extractMathWithOcrFullScreen(
@@ -811,9 +880,14 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 return@captureScreenBitmap
             }
 
-            ocrExecutor.execute {
-                val ocrProcessor = com.sigmamath.solver.core.util.MathOcrProcessor()
+            executeOnOcrThread(
+                onRejected = {
+                    try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                    onResult(emptyList(), null)
+                }
+            ) {
                 try {
+                    val ocrProcessor = getOrCreateOcrProcessor()
                     val recognizedText = ocrProcessor.recognizeBitmap(
                         bitmap = fullBitmap,
                         forceHighContrastFallback = false,
@@ -833,8 +907,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 } catch (e: Exception) {
                     Logger.e("Error processing full screen OCR", e, TAG)
                     onResult(emptyList(), fullBitmap)
-                } finally {
-                    ocrProcessor.close()
                 }
             }
         }

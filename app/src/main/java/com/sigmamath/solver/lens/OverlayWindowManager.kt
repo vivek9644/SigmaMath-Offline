@@ -178,9 +178,15 @@ class OverlayWindowManager(private val context: Context) {
 
         val dm = DisplayMetrics()
         @Suppress("DEPRECATION")
-        windowManager.defaultDisplay?.getMetrics(dm)
-        screenWidth = dm.widthPixels
-        screenHeight = dm.heightPixels
+        val display = windowManager.defaultDisplay
+        @Suppress("DEPRECATION")
+        display?.getRealMetrics(dm)
+        if (dm.widthPixels <= 0 || dm.heightPixels <= 0) {
+            @Suppress("DEPRECATION")
+            display?.getMetrics(dm)
+        }
+        screenWidth = dm.widthPixels.takeIf { it > 0 } ?: 1080
+        screenHeight = dm.heightPixels.takeIf { it > 0 } ?: 1920
         cutoutInsetLeft = dpToPx(8f)
         cutoutInsetTop = dpToPx(24f)
         cutoutInsetRight = dpToPx(8f)
@@ -309,7 +315,8 @@ class OverlayWindowManager(private val context: Context) {
             sizePx,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -351,7 +358,8 @@ class OverlayWindowManager(private val context: Context) {
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -388,7 +396,11 @@ class OverlayWindowManager(private val context: Context) {
         updateViewLayoutSafe(v, p)
     }
 
-    fun createHudLayoutParams(bubbleX: Int, bubbleY: Int): WindowManager.LayoutParams {
+    fun createHudLayoutParams(
+        bubbleX: Int,
+        bubbleY: Int,
+        isFlippedBelow: Boolean = false
+    ): WindowManager.LayoutParams {
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -406,7 +418,7 @@ class OverlayWindowManager(private val context: Context) {
         val minY = cutoutInsetTop + dpToPx(6f)
         val maxY = (screenHeight - cutoutInsetBottom - estimatedHudH - dpToPx(8f)).coerceAtLeast(minY)
         val aboveMagnifierY = bubbleY - dpToPx(44f) - estimatedHudH
-        val preferredY = if (aboveMagnifierY < minY) {
+        val preferredY = if (isFlippedBelow || aboveMagnifierY < minY) {
             bubbleY + dpToPx(54f)
         } else {
             aboveMagnifierY
@@ -418,7 +430,8 @@ class OverlayWindowManager(private val context: Context) {
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -428,7 +441,12 @@ class OverlayWindowManager(private val context: Context) {
         }.also { hudParams = it }
     }
 
-    fun updateHudPosition(hudView: View?, bubbleX: Int, bubbleY: Int) {
+    fun updateHudPosition(
+        hudView: View?,
+        bubbleX: Int,
+        bubbleY: Int,
+        isFlippedBelow: Boolean = false
+    ) {
         val p = hudParams ?: return
         val v = hudView ?: return
         val maxHudW = (screenWidth - cutoutInsetLeft - cutoutInsetRight - dpToPx(16f)).coerceAtLeast(dpToPx(180f))
@@ -440,7 +458,7 @@ class OverlayWindowManager(private val context: Context) {
         val minY = cutoutInsetTop + dpToPx(6f)
         val maxY = (screenHeight - cutoutInsetBottom - hudH - dpToPx(8f)).coerceAtLeast(minY)
         val aboveMagnifierY = bubbleY - dpToPx(44f) - hudH
-        val preferredY = if (aboveMagnifierY < minY) {
+        val preferredY = if (isFlippedBelow || aboveMagnifierY < minY) {
             bubbleY + dpToPx(54f)
         } else {
             aboveMagnifierY

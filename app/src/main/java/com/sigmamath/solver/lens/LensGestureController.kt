@@ -84,6 +84,9 @@ class LensGestureController(
     val isHiddenForPill: Boolean
         get() = currentState == BubbleVisualState.HIDDEN_FOR_PILL
 
+    val isMagnifierFlippedBelow: Boolean
+        get() = lastMagnifierPos?.isFlippedBelow == true
+
     private var initialX = 0
     private var initialY = 0
     private var initialTouchX = 0f
@@ -540,7 +543,6 @@ class LensGestureController(
                                 bubbleX = releaseBubbleX,
                                 bubbleY = releaseBubbleY
                             )
-                            windowManager.saveBubblePosition(params.x, params.y)
                         }
                         BubbleVisualState.TOUCH_ARMED -> {
                             if (touchStartedFromDock) {

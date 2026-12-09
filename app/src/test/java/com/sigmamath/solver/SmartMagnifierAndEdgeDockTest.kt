@@ -453,4 +453,138 @@ class SmartMagnifierAndEdgeDockTest {
         shadowOf(Looper.getMainLooper()).idleFor(4000L, TimeUnit.MILLISECONDS)
         assertEquals(LensGestureController.BubbleVisualState.IDLE_VISIBLE, gestureController.currentState)
     }
+
+    // 15. RecyclerView / Chat Bubble Boundary Separation (Stage 5)
+    @Test
+    fun test15_recyclerViewContainerGroupBoundary_preventsChatBubblesMerging() {
+        val blocks = listOf(
+            // Chat Message 1 (two wrapped lines inside same RecyclerView item containerGroupId = 1)
+            TextBoundingBlock(
+                "Hey, did you finish the chapter",
+                Rect(80, 200, 720, 244),
+                depth = 7,
+                className = "android.widget.TextView",
+                containerGroupId = 1
+            ),
+            TextBoundingBlock(
+                "on quadratic equations today?",
+                Rect(80, 250, 680, 294),
+                depth = 7,
+                className = "android.widget.TextView",
+                containerGroupId = 1
+            ),
+            // Chat Message 2 (vertically close, but different RecyclerView item containerGroupId = 2)
+            TextBoundingBlock(
+                "Yes, I solved all exercises cleanly.",
+                Rect(80, 306, 740, 350),
+                depth = 7,
+                className = "android.widget.TextView",
+                containerGroupId = 2
+            )
+        )
+
+        val firstMsg = ContextAwareTextDetector.detectContextAtPoint(200, 220, blocks)
+        assertNotNull(firstMsg)
+        assertTrue(firstMsg!!.text.contains("finish the chapter"))
+        assertTrue(firstMsg.text.contains("quadratic equations today?"))
+        assertFalse("Must NOT merge into next RecyclerView chat item", firstMsg.text.contains("solved all exercises"))
+
+        val secondMsg = ContextAwareTextDetector.detectContextAtPoint(200, 325, blocks)
+        assertNotNull(secondMsg)
+        assertEquals("Yes, I solved all exercises cleanly.", secondMsg!!.text)
+    }
+
+    // 16. Devanagari Danda (। / ॥) Word Token Boundary Fix (Stage 5)
+    @Test
+    fun test16_devanagariDandaWithoutSpaces_splitsWordsAndClassifiesCorrectly() {
+        assertEquals(
+            TextRecognitionScope.SENTENCE,
+            ContextAwareTextDetector.classifyScope("राम।श्याम", visualLineCount = 1)
+        )
+        assertEquals(
+            TextRecognitionScope.WORD,
+            ContextAwareTextDetector.classifyScope("समीकरण", visualLineCount = 1)
+        )
+    }
+
+    // 17. Screen-Space Coordinate Alignment (FLAG_LAYOUT_IN_SCREEN) & Flipped-Below HUD (Stage 3)
+    @Test
+    fun test17_overlayWindowFlagsAndFlippedBelowHudPlacement_alignedToScreenSpace() {
+        val bubbleParams = windowManager.createBubbleLayoutParams(windowManager.dpToPx(56f))
+        val pillParams = windowManager.createPillLayoutParams(bubbleParams.x, bubbleParams.y, isLeftEdge = true)
+        val normalHudParams = windowManager.createHudLayoutParams(540, 600, isFlippedBelow = false)
+        val flippedHudParams = windowManager.createHudLayoutParams(540, 240, isFlippedBelow = true)
+
+        listOf(bubbleParams, pillParams, normalHudParams, flippedHudParams).forEach { lp ->
+            assertTrue(
+                "Overlay must use FLAG_LAYOUT_IN_SCREEN for raw-screen coordinate alignment",
+                (lp.flags and android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN) != 0
+            )
+            assertEquals(
+                "Overlay must NEVER use FLAG_LAYOUT_NO_LIMITS",
+                0,
+                lp.flags and android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            )
+        }
+
+        assertTrue("Normal mid-screen HUD should sit above magnifier", normalHudParams.y < 600)
+        assertTrue("Flipped-below HUD should sit below magnifier", flippedHudParams.y > 240)
+    }
+
+    // 18. Sensitive Content Filter Guard Across Math & Non-Math Preview Pills (Stage 1)
+    @Test
+    fun test18_sensitiveContentFilter_blocksOtpPasswordCardWhileAllowingMathAndProse() {
+        assertTrue(InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent("123456"))
+        assertTrue(InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent("Your OTP is 849201"))
+        assertTrue(InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent("4532 1234 5678 9012"))
+        assertTrue(InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent("password: mysecret"))
+
+        assertFalse(InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent("2x + 5 = 15"))
+        assertFalse(InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent("Photosynthesis converts sunlight into energy."))
+        assertFalse(InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent("प्रकाश संश्लेषण पौधों की प्रक्रिया है।"))
+    }
+
+    // 19. Single Auto-Dismiss Callback & Resting Edge Position Preservation (Stage 1 & Stage 3)
+    @Test
+    fun test19_autoDismissSingleCallbackAndRestingEdgeNotOverwrittenOnDrop() {
+        var dismissCount = 0
+        val pill = FloatingMiniAnswerPillView(
+            context = context,
+            isHindi = false,
+            onOpenSteps = {},
+            onCopyAnswer = {},
+            onCopyText = {},
+            onDismiss = { dismissCount++ }
+        )
+        pill.setSolution("2x = 10", "x = 5", isCalculating = false, isError = false)
+        shadowOf(Looper.getMainLooper()).idleFor(15_000L, TimeUnit.MILLISECONDS)
+        assertEquals("Auto-dismiss must notify owner callback cleanly once", 1, dismissCount)
+        pill.cancelImmediate()
+
+        // Verify drop callback's saved resting edge X is NOT overwritten by mid-screen drop coordinates
+        val expectedEdgeX = windowManager.safeRestingLeftX()
+        val cb = object : LensGestureController.Callbacks {
+            override fun onBubbleClicked() {}
+            override fun onBubbleLongPressed() {}
+            override fun onBubbleDragStarted() {}
+            override fun onBubbleDragMoved(rawX: Float, rawY: Float) {}
+            override fun onBubbleDropped(dropX: Int, dropY: Int, bubbleX: Int, bubbleY: Int) {
+                windowManager.saveBubblePosition(expectedEdgeX, bubbleY)
+            }
+            override fun onTransformToHoverLens(isHover: Boolean, newSizePx: Int) {}
+        }
+        val controller = LensGestureController(context, windowManager, scope, cb)
+        val bubble = FrameLayout(context)
+        val params = windowManager.createBubbleLayoutParams(windowManager.dpToPx(56f))
+        controller.attachTouchListener(bubble, params)
+
+        dispatchTouch(bubble, MotionEvent.ACTION_DOWN, 120f, 500f)
+        dispatchTouch(bubble, MotionEvent.ACTION_MOVE, 520f, 500f)
+        dispatchTouch(bubble, MotionEvent.ACTION_UP, 520f, 500f)
+
+        val saved = windowManager.getSavedBubblePosition()
+        assertNotNull(saved)
+        assertEquals("Saved resting edge X must not be overwritten by mid-screen drop X", expectedEdgeX, saved!!.first)
+    }
 }
+

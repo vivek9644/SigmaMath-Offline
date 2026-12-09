@@ -24,7 +24,8 @@ data class TextBoundingBlock(
     val text: String,
     val bounds: Rect,
     val depth: Int = 0,
-    val className: String = ""
+    val className: String = "",
+    val containerGroupId: Int = 0
 )
 
 /**
@@ -53,7 +54,7 @@ data class ContextTextDetectionResult(
 object ContextAwareTextDetector {
 
     private val SENTENCE_TERMINATOR_REGEX = Regex("""[.?!।॥]+(?:\s+|$)""")
-    private val WORD_TOKEN_REGEX = Regex("""[\p{L}\p{N}\u0900-\u097F]+(?:['’-][\p{L}\p{N}\u0900-\u097F]+)*""")
+    private val WORD_TOKEN_REGEX = Regex("""[\p{L}\p{N}\u0900-\u0963\u0966-\u097F]+(?:['’-][\p{L}\p{N}\u0900-\u0963\u0966-\u097F]+)*""")
     private val STANDALONE_EQUATION_REGEX = Regex(
         """^\s*(?:[a-zA-Z0-9\s\+\-\*\/×÷\^√π()\[\]{}.,=<>≤≥≈%]+|(?i)(?:det|inv|trace|transpose|sin|cos|tan|log|ln|lim|sum|nCr|nPr)\s*\(.*\))\s*$"""
     )
@@ -290,7 +291,9 @@ object ContextAwareTextDetector {
             var matchedGroup: MutableList<TextBoundingBlock>? = null
             for (group in lineGroups) {
                 val rep = group.last()
-                if (areOnSameVisualLine(rep.bounds, block.bounds)) {
+                if (areCompatibleContainers(rep.containerGroupId, block.containerGroupId) &&
+                    areOnSameVisualLine(rep.bounds, block.bounds)
+                ) {
                     matchedGroup = group
                     break
                 }
@@ -368,7 +371,18 @@ object ContextAwareTextDetector {
         return lines.subList(start, end + 1)
     }
 
+    private fun areCompatibleContainers(aGroup: Int, bGroup: Int): Boolean {
+        return aGroup == 0 || bGroup == 0 || aGroup == bGroup
+    }
+
     private fun canMergeParagraphLines(upper: ClusteredLine, lower: ClusteredLine): Boolean {
+        // Keep distinct RecyclerView/ListView items (e.g., consecutive WhatsApp/Telegram chat bubbles) separate
+        val upperGroup = upper.blocks.firstOrNull { it.containerGroupId != 0 }?.containerGroupId ?: 0
+        val lowerGroup = lower.blocks.firstOrNull { it.containerGroupId != 0 }?.containerGroupId ?: 0
+        if (!areCompatibleContainers(upperGroup, lowerGroup)) {
+            return false
+        }
+
         // Never merge separate standalone symbolic equations (like a numbered math exercise list)
         if (isStandaloneSymbolicEquation(upper.text) || isStandaloneSymbolicEquation(lower.text)) {
             return false

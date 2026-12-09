@@ -190,7 +190,8 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             },
             onHideMiniPillForDrag = { miniPillPresenter.hide(restoreBubble = false) },
             nextOcrEpoch = { ++ocrRequestEpoch },
-            currentOcrEpoch = { ocrRequestEpoch }
+            currentOcrEpoch = { ocrRequestEpoch },
+            isMagnifierFlippedBelowProvider = { lensGestureController.isMagnifierFlippedBelow }
         )
 
         areaSnipCoordinator = FloatingAreaSnipCoordinator(
@@ -209,7 +210,8 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             onOpenHubMode = { mode -> openHub(mode) },
             nextOcrEpoch = { ++ocrRequestEpoch },
             currentOcrEpoch = { ocrRequestEpoch },
-            onInvalidateOcr = { invalidatePendingOcr() }
+            onInvalidateOcr = { invalidatePendingOcr() },
+            isBubbleHiddenForPill = { lensGestureController.isHiddenForPill }
         )
 
         createNotificationChannel()
@@ -341,6 +343,12 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             startForeground(NOTIFICATION_ID, buildNotification())
         }
 
+        if (!SmartLensManager.isOverlayPermissionGranted(this)) {
+            Logger.w("Overlay permission revoked; stopping FloatingSmartLensService cleanly", TAG)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         isRunning = true
         isPausedByUser = false
         SmartLensManager.updateLensActive(true)
@@ -377,6 +385,10 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             overlayWindowManager.updateViewLayoutSafe(bubbleView, p)
         }
         if (isHubOpen) updateHubDimensions(stateCoordinator.overlayMode.value)
+        miniPillPresenter.repositionIfVisible()
+        if (!lensGestureController.isDragging) {
+            dragController.forceRemoveDragHudTooltip()
+        }
     }
 
     override fun onDestroy() {

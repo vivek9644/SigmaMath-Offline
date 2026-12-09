@@ -145,7 +145,7 @@ internal class FloatingMiniPillPresenter(
                         Toast.LENGTH_SHORT
                     ).show()
                     stateCoordinator.executeSolve(prob) { sol ->
-                        if (sol != null && !SmartMathEngine.isOfflineLimited(sol)) {
+                        if (isActiveAllowed() && isHubOpenProvider() && sol != null && !SmartMathEngine.isOfflineLimited(sol)) {
                             audioBridge.getEngine().speakSolution(sol)
                         }
                     }
@@ -183,14 +183,26 @@ internal class FloatingMiniPillPresenter(
         }
     }
 
+    fun repositionIfVisible() {
+        val pill = miniAnswerPillView ?: return
+        val p = overlayWindowManager.bubbleParams ?: return
+        val isLeftEdge = p.x < overlayWindowManager.screenWidth / 2
+        overlayWindowManager.updatePillPosition(pill, p.x, p.y, isLeftEdge)
+    }
+
     fun hide(restoreBubble: Boolean = true) {
-        miniPillRequestEpoch++
+        val hideEpoch = ++miniPillRequestEpoch
         val existing = miniAnswerPillView
         if (existing != null) {
             miniAnswerPillView = null
             existing.animateExit {
                 overlayWindowManager.removeViewSafe(existing)
-                if (restoreBubble && isActiveAllowed() && !isHubOpenProvider()) {
+                if (restoreBubble &&
+                    miniPillRequestEpoch == hideEpoch &&
+                    miniAnswerPillView == null &&
+                    isActiveAllowed() &&
+                    !isHubOpenProvider()
+                ) {
                     lensGestureController.restoreBubbleAfterPill(
                         bubbleView = bubbleViewProvider(),
                         params = overlayWindowManager.bubbleParams,

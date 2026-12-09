@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Coordinates the fullscreen Floating Area Snip cropper, VSYNC-synchronized overlay hiding,
@@ -30,7 +31,8 @@ internal class FloatingAreaSnipCoordinator(
     private val onOpenHubMode: (FloatingOverlayMode) -> Unit,
     private val nextOcrEpoch: () -> Long,
     private val currentOcrEpoch: () -> Long,
-    private val onInvalidateOcr: () -> Unit
+    private val onInvalidateOcr: () -> Unit,
+    private val isBubbleHiddenForPill: () -> Boolean = { false }
 ) {
     private var areaSnipView: FloatingAreaSnipView? = null
     private var areaSnipParams: WindowManager.LayoutParams? = null
@@ -121,7 +123,10 @@ internal class FloatingAreaSnipCoordinator(
         snipConfirmJob?.cancel()
         snipConfirmJob = null
         val bubble = bubbleViewProvider()
-        if (isActiveAllowed() && (bubble?.visibility == View.INVISIBLE || bubble?.visibility == View.GONE)) {
+        if (isActiveAllowed() &&
+            !isBubbleHiddenForPill() &&
+            (bubble?.visibility == View.INVISIBLE || bubble?.visibility == View.GONE)
+        ) {
             bubble.visibility = View.VISIBLE
         }
         if (areaSnipView != null) {
@@ -131,7 +136,7 @@ internal class FloatingAreaSnipCoordinator(
         areaSnipParams = null
     }
 
-    private fun handleAreaSnipCrop(centerX: Int, centerY: Int, width: Int, height: Int, myEpoch: Long) {
+    private suspend fun handleAreaSnipCrop(centerX: Int, centerY: Int, width: Int, height: Int, myEpoch: Long) {
         if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) {
             removeAreaSnipView()
             return
@@ -140,7 +145,13 @@ internal class FloatingAreaSnipCoordinator(
         val isHi = stateCoordinator.getLanguage() == "hi"
 
         if (acc != null) {
-            val nodeText = acc.extractTextAtPosition(centerX, centerY)
+            val nodeText = withContext(Dispatchers.Default) {
+                acc.extractTextAtPosition(centerX, centerY)
+            }
+            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) {
+                removeAreaSnipView()
+                return
+            }
             acc.extractMathWithOcrAtPosition(
                 screenX = centerX,
                 screenY = centerY,

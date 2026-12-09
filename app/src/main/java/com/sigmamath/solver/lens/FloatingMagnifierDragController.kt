@@ -38,7 +38,8 @@ internal class FloatingMagnifierDragController(
     private val onSnapBubbleToEdge: (Int, Int) -> Unit,
     private val onHideMiniPillForDrag: () -> Unit,
     private val nextOcrEpoch: () -> Long,
-    private val currentOcrEpoch: () -> Long
+    private val currentOcrEpoch: () -> Long,
+    private val isMagnifierFlippedBelowProvider: () -> Boolean = { false }
 ) {
     private val throttlingCoordinator = InputIntelligenceManager.ThrottlingCoordinator(500L)
 
@@ -77,20 +78,24 @@ internal class FloatingMagnifierDragController(
 
     fun showDragHudTooltip(x: Int, y: Int) {
         val isHi = stateCoordinator.getLanguage() == "hi"
+        val isFlippedBelow = isMagnifierFlippedBelowProvider()
         val existing = dragHudTooltipView
         isDragHudHiding = false
         if (existing == null) {
             val hud = FloatingDragHudTooltipView(context).apply { setLanguage(isHi) }
             dragHudTooltipView = hud
-            val params = overlayWindowManager.createHudLayoutParams(x, y)
+            val params = overlayWindowManager.createHudLayoutParams(x, y, isFlippedBelow)
             overlayWindowManager.addViewSafe(hud, params)
             hud.show()
         } else {
             existing.setLanguage(isHi)
             if (!existing.isAttachedToWindow) {
-                overlayWindowManager.addViewSafe(existing, overlayWindowManager.createHudLayoutParams(x, y))
+                overlayWindowManager.addViewSafe(
+                    existing,
+                    overlayWindowManager.createHudLayoutParams(x, y, isFlippedBelow)
+                )
             } else {
-                overlayWindowManager.updateHudPosition(existing, x, y)
+                overlayWindowManager.updateHudPosition(existing, x, y, isFlippedBelow)
             }
             existing.show()
         }
@@ -103,10 +108,11 @@ internal class FloatingMagnifierDragController(
         x: Int,
         y: Int
     ) {
+        val isFlippedBelow = isMagnifierFlippedBelowProvider()
         if (dragHudTooltipView == null || isDragHudHiding) {
             showDragHudTooltip(x, y)
         } else {
-            overlayWindowManager.updateHudPosition(dragHudTooltipView, x, y)
+            overlayWindowManager.updateHudPosition(dragHudTooltipView, x, y, isFlippedBelow)
         }
         dragHudTooltipView?.updateDetectedContext(text, scope, previewAnswer)
     }
@@ -190,7 +196,12 @@ internal class FloatingMagnifierDragController(
         if (lastHoverFromOcr && lastHoverDetectedContext != null) {
             val distFromLocked = hypot((targetX - lastHoverOcrX).toDouble(), (targetY - lastHoverOcrY).toDouble())
             if (distFromLocked <= dwellSlopPx) {
-                overlayWindowManager.updateHudPosition(dragHudTooltipView, targetX.toInt(), targetY.toInt())
+                overlayWindowManager.updateHudPosition(
+                    dragHudTooltipView,
+                    targetX.toInt(),
+                    targetY.toInt(),
+                    isMagnifierFlippedBelowProvider()
+                )
                 return
             }
         }
@@ -253,20 +264,24 @@ internal class FloatingMagnifierDragController(
                 },
                 onResult = { ocrContext, croppedBitmap ->
                     try {
-                        val previewAns = if (ocrContext != null && ocrContext.isMath) {
-                            computeInstantPreviewAnswer(ocrContext.text)
+                        val safeOcrContext = ocrContext?.takeIf {
+                            it.text.isNotBlank() &&
+                                !InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent(it.text)
+                        }
+                        val previewAns = if (safeOcrContext != null && safeOcrContext.isMath) {
+                            computeInstantPreviewAnswer(safeOcrContext.text)
                         } else null
                         serviceScope.launch(Dispatchers.Main) {
                             if (currentOcrEpoch() != myEpoch || !isDraggingProvider() || !isActiveAllowed()) return@launch
-                            if (ocrContext != null && ocrContext.text.isNotBlank()) {
-                                lastHoverDetectedContext = ocrContext
-                                lastHoverDetectedText = ocrContext.text
+                            if (safeOcrContext != null) {
+                                lastHoverDetectedContext = safeOcrContext
+                                lastHoverDetectedText = safeOcrContext.text
                                 lastHoverFromOcr = true
                                 lastHoverOcrX = targetX
                                 lastHoverOcrY = targetY
-                                updateDragHudContext(ocrContext.text, ocrContext.scope, previewAns, targetX.toInt(), targetY.toInt())
+                                updateDragHudContext(safeOcrContext.text, safeOcrContext.scope, previewAns, targetX.toInt(), targetY.toInt())
                                 hoverLensViewProvider()?.setLockState(
-                                    if (ocrContext.isMath) HoverLensView.LensLockState.MATH_LOCKED
+                                    if (safeOcrContext.isMath) HoverLensView.LensLockState.MATH_LOCKED
                                     else HoverLensView.LensLockState.TEXT_LOCKED
                                 )
                             } else {
@@ -285,14 +300,18 @@ internal class FloatingMagnifierDragController(
     }
 
     fun onDragMoved(rawX: Float, rawY: Float) {
+        val isFlippedBelow = isMagnifierFlippedBelowProvider()
         if (dragHudTooltipView != null && !isDragHudHiding) {
-            overlayWindowManager.updateHudPosition(dragHudTooltipView, rawX.toInt(), rawY.toInt())
+            overlayWindowManager.updateHudPosition(dragHudTooltipView, rawX.toInt(), rawY.toInt(), isFlippedBelow)
         }
 
         val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastDragScanTimestampMs < 55L) {
+            return
+        }
         val movedDist = if (lastDragScanX < 0f) Double.MAX_VALUE
         else hypot((rawX - lastDragScanX).toDouble(), (rawY - lastDragScanY).toDouble())
-        if (nowMs - lastDragScanTimestampMs < 55L && movedDist < 12.0 && lastHoverDetectedContext != null) {
+        if (movedDist < 8.0 && lastHoverDetectedContext != null) {
             return
         }
         lastDragScanTimestampMs = nowMs
@@ -303,14 +322,18 @@ internal class FloatingMagnifierDragController(
         val accessibility = SmartLensAccessibilityService.instance
         dragScanJob?.cancel()
         dragScanJob = serviceScope.launch(Dispatchers.Default) {
-            val contextResult = accessibility?.scanContextNearPoint(rawX, rawY)
-            val previewAns = if (contextResult != null && contextResult.text.isNotBlank() && contextResult.isMath) {
+            val rawContextResult = accessibility?.scanContextNearPoint(rawX, rawY)
+            val contextResult = rawContextResult?.takeIf {
+                it.text.isNotBlank() &&
+                    !InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent(it.text)
+            }
+            val previewAns = if (contextResult != null && contextResult.isMath) {
                 computeInstantPreviewAnswer(contextResult.text)
             } else null
 
             withContext(Dispatchers.Main) {
                 if (!isDraggingProvider() || !isActiveAllowed()) return@withContext
-                if (contextResult != null && contextResult.text.isNotBlank()) {
+                if (contextResult != null) {
                     hoverDwellOcrJob?.cancel()
                     hoverDwellOcrJob = null
                     lastHoverFromOcr = false
@@ -326,14 +349,21 @@ internal class FloatingMagnifierDragController(
                     val keepLockedOcr = lastHoverFromOcr && lastHoverDetectedContext != null &&
                         hypot((rawX - lastHoverOcrX).toDouble(), (rawY - lastHoverOcrY).toDouble()) <= dwellSlopPx
                     if (keepLockedOcr) {
-                        overlayWindowManager.updateHudPosition(dragHudTooltipView, rawX.toInt(), rawY.toInt())
+                        overlayWindowManager.updateHudPosition(
+                            dragHudTooltipView,
+                            rawX.toInt(),
+                            rawY.toInt(),
+                            isMagnifierFlippedBelowProvider()
+                        )
                     } else {
                         lastHoverDetectedContext = null
                         lastHoverDetectedText = null
                         lastHoverFromOcr = false
                         updateDragHudContext(null, null, null, rawX.toInt(), rawY.toInt())
                         hoverLensViewProvider()?.setLockState(HoverLensView.LensLockState.SEARCHING)
-                        scheduleHoverDwellOcrPreview(rawX, rawY)
+                        if (rawContextResult == null) {
+                            scheduleHoverDwellOcrPreview(rawX, rawY)
+                        }
                     }
                 }
             }
@@ -347,8 +377,12 @@ internal class FloatingMagnifierDragController(
         lastHoverFromOcr = false
 
         if (detectedCtx != null && detectedCtx.text.isNotBlank()) {
+            if (InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent(detectedCtx.text)) {
+                onSnapBubbleToEdge(bubbleX, bubbleY)
+                return
+            }
             onPrepareBubbleRestingEdge(bubbleX, bubbleY)
-            if (detectedCtx.isMath) {
+            if (detectedCtx.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedCtx.text)) {
                 val normalized = EquationNormalizer.normalize(detectedCtx.text).ifBlank { detectedCtx.text }
                 onPresentMathPill(normalized)
             } else {
@@ -395,6 +429,10 @@ internal class FloatingMagnifierDragController(
             if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) return@launch
 
             if (detectedCtx != null && detectedCtx.text.isNotBlank()) {
+                if (InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent(detectedCtx.text)) {
+                    onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
+                    return@launch
+                }
                 onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
                 if (detectedCtx.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedCtx.text)) {
                     val normalized = EquationNormalizer.normalize(detectedCtx.text).ifBlank { detectedCtx.text }
@@ -442,18 +480,25 @@ internal class FloatingMagnifierDragController(
                     try {
                         serviceScope.launch(Dispatchers.Main) {
                             if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) return@launch
-                            if (ocrCtx != null && ocrCtx.text.isNotBlank()) {
+                            if (ocrCtx != null && ocrCtx.text.isNotBlank() &&
+                                !InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent(ocrCtx.text)
+                            ) {
                                 onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
-                                if (ocrCtx.isMath) onPresentMathPill(ocrCtx.text)
-                                else onPresentTextPill(ocrCtx.text, ocrCtx.scope)
+                                if (ocrCtx.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(ocrCtx.text)) {
+                                    onPresentMathPill(ocrCtx.text)
+                                } else {
+                                    onPresentTextPill(ocrCtx.text, ocrCtx.scope)
+                                }
                             } else {
                                 bubbleViewProvider()?.visibility = View.VISIBLE
                                 onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
-                                Toast.makeText(
-                                    context,
-                                    if (isHi) "कोई टेक्स्ट या गणितीय सवाल नहीं मिला" else "No text or math detected at target",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                if (ocrCtx == null || ocrCtx.text.isBlank()) {
+                                    Toast.makeText(
+                                        context,
+                                        if (isHi) "कोई टेक्स्ट या गणितीय सवाल नहीं मिला" else "No text or math detected at target",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                         }
                     } finally {

@@ -154,17 +154,22 @@ object InputIntelligenceManager {
             return if (isSafeMathExpression(rawText)) rawText else null
         }
 
+        fun isSensitiveContent(text: String): Boolean {
+            val trimmed = text.trim()
+            if (trimmed.isBlank()) return false
+            val lower = trimmed.lowercase(Locale.ROOT)
+            if (sensitiveKeywords.any { lower.contains(it) }) {
+                return true
+            }
+            if (otpRegex.matches(trimmed) || creditCardRegex.matches(trimmed)) {
+                return true
+            }
+            return false
+        }
+
         fun isSafeMathExpression(text: String): Boolean {
             if (text.length !in 2..300) return false
-
-            val lower = text.lowercase(Locale.ROOT)
-            // 2. Reject sensitive keywords
-            if (sensitiveKeywords.any { lower.contains(it) }) {
-                return false
-            }
-
-            // 3. Reject plain OTPs and credit card sequences
-            if (otpRegex.matches(text) || creditCardRegex.matches(text)) {
+            if (isSensitiveContent(text)) {
                 return false
             }
 

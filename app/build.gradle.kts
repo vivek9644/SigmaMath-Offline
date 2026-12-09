@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "com.sigmamath.solver"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.sigmamath.solver"
@@ -51,8 +55,9 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                val preinstalledSdkDir = file("/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7")
-                if (preinstalledSdkDir.exists()) {
+                val preinstalledSdkDir = file("/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-2-i7")
+                val preinstalledSdkJar = file("${preinstalledSdkDir.absolutePath}/android-all-instrumented-16-robolectric-13921718-2-i7.jar")
+                if (preinstalledSdkJar.isFile) {
                     it.systemProperty("robolectric.offline", "true")
                     it.systemProperty("robolectric.dependency.dir", preinstalledSdkDir.absolutePath)
                 }

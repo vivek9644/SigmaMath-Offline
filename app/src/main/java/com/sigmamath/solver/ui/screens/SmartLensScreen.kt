@@ -392,7 +392,7 @@ fun SmartLensScreen(
                         ) {
                             Icon(
                                 Icons.Default.Translate,
-                                contentDescription = "Language",
+                                contentDescription = if (isHindi) "भाषा बदलें" else "Switch Language",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -524,8 +524,10 @@ fun ReactorOrbButton(
         label = "GlowAlpha"
     )
 
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val ringColor = if (isActive) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+    val ringColor = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+    val coreStart = if (isActive) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer
+    val coreEnd = if (isActive) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceVariant
+    val labelColor = if (isActive) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = Modifier
@@ -562,15 +564,7 @@ fun ReactorOrbButton(
                 .size(58.dp)
                 .clip(CircleShape)
                 .background(
-                    Brush.radialGradient(
-                        colors = if (isActive) {
-                            if (isDark) listOf(Color(0xFF065F46), Color(0xFF022C22))
-                            else listOf(Color(0xFFA7F3D0), Color(0xFF10B981))
-                        } else {
-                            if (isDark) listOf(Color(0xFF0E3A52), Color(0xFF061A29))
-                            else listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceVariant)
-                        }
-                    )
+                    Brush.radialGradient(colors = listOf(coreStart, coreEnd))
                 )
                 .border(1.8.dp, ringColor, CircleShape),
             contentAlignment = Alignment.Center
@@ -589,7 +583,7 @@ fun ReactorOrbButton(
                         (if (isHindi) "शुरू करें" else "START"),
                     fontSize = 8.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (isActive) (if (isDark) Color(0xFF34D399) else Color(0xFF065F46)) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = labelColor,
                     letterSpacing = 0.8.sp
                 )
             }
@@ -654,20 +648,26 @@ fun MasterAssistantCard(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isActive) Color(0xFF10B981) else MaterialTheme.colorScheme.surfaceVariant,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { onToggle() }
                         .padding(start = 6.dp)
                 ) {
-                    Text(
-                        text = if (isActive) (if (isHindi) "चालू" else "ON") else (if (isHindi) "बंद" else "OFF"),
-                        color = if (isActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = if (isActive) (if (isHindi) "चालू" else "ON") else (if (isHindi) "बंद" else "OFF"),
+                            color = if (isActive) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
@@ -703,23 +703,25 @@ fun CompactStepPermissionSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val grantedAccent = MaterialTheme.colorScheme.tertiary
+        val pendingAccent = MaterialTheme.colorScheme.secondary
         if (hasOverlay && hasAccessibility) {
             // Sleek compact confirmation banner when both are granted
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF10B981).copy(alpha = 0.12f),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .border(1.dp, grantedAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = Color(0xFF10B981),
+                        tint = grantedAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -727,7 +729,7 @@ fun CompactStepPermissionSection(
                         text = if (isHindi) "सभी अनुमतियाँ प्राप्त हैं • स्मार्ट लेंस तैयार है ✓" else "All Permissions Granted • Smart Lens Ready ✓",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF10B981)
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
             }
@@ -745,21 +747,22 @@ fun CompactStepPermissionSection(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 56.dp)
                             .clickable(enabled = !hasOverlay) { onOpenOverlay() }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (hasOverlay) Color(0xFF10B981).copy(alpha = 0.2f) else Color(0xFFF59E0B).copy(alpha = 0.15f),
-                            modifier = Modifier.size(26.dp)
+                            color = if (hasOverlay) grantedAccent.copy(alpha = 0.2f) else pendingAccent.copy(alpha = 0.15f),
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     if (hasOverlay) Icons.Default.Check else Icons.Default.Layers,
                                     contentDescription = null,
-                                    tint = if (hasOverlay) Color(0xFF10B981) else Color(0xFFF59E0B),
-                                    modifier = Modifier.size(15.dp)
+                                    tint = if (hasOverlay) grantedAccent else pendingAccent,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -775,14 +778,14 @@ fun CompactStepPermissionSection(
                                 text = if (hasOverlay) (if (isHindi) "अनुमति प्राप्त है ✓" else "Permission Granted ✓") else (if (isHindi) "अनुमति देने के लिए टैप करें" else "Tap to grant permission"),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
-                                color = if (hasOverlay) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (hasOverlay) grantedAccent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (!hasOverlay) {
                             Icon(
                                 Icons.Default.ChevronRight,
                                 contentDescription = null,
-                                tint = Color(0xFFF59E0B),
+                                tint = pendingAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -794,21 +797,22 @@ fun CompactStepPermissionSection(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 56.dp)
                             .clickable(enabled = !hasAccessibility) { onOpenAccessibility() }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (hasAccessibility) Color(0xFF10B981).copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            modifier = Modifier.size(26.dp)
+                            color = if (hasAccessibility) grantedAccent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     if (hasAccessibility) Icons.Default.Check else Icons.Default.Accessibility,
                                     contentDescription = null,
-                                    tint = if (hasAccessibility) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
+                                    tint = if (hasAccessibility) grantedAccent else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -824,7 +828,7 @@ fun CompactStepPermissionSection(
                                 text = if (hasAccessibility) (if (isHindi) "अनुमति प्राप्त है ✓" else "Permission Granted ✓") else (if (isHindi) "सक्षम करने के लिए टैप करें" else "Tap to enable service"),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
-                                color = if (hasAccessibility) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (hasAccessibility) grantedAccent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (!hasAccessibility) {

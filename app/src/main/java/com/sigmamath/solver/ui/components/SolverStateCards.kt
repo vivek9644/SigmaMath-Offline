@@ -216,7 +216,7 @@ fun SmartStarterDeckCard(
                             )
                         },
                         modifier = Modifier
-                            .heightIn(min = 36.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("starter_tab_$idx")
                     )
                 }
@@ -303,7 +303,7 @@ fun SolverErrorCard(
             ) {
                 Icon(
                     Icons.Default.ErrorOutline,
-                    contentDescription = "Error",
+                    contentDescription = if (isHindi) "त्रुटि" else "Error",
                     tint = MaterialTheme.colorScheme.error
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -377,7 +377,9 @@ fun SolverErrorCard(
                         onClick = onRetry,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.testTag("error_retry_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("error_retry_button")
                     ) {
                         Icon(
                             Icons.Default.Refresh,
@@ -391,7 +393,9 @@ fun SolverErrorCard(
                     OutlinedButton(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.testTag("error_dismiss_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("error_dismiss_button")
                     ) {
                         Text(if (isHindi) "हटाएँ" else "Dismiss")
                     }

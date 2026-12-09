@@ -128,7 +128,7 @@ internal class FloatingMiniPillPresenter(
                         stateCoordinator.executeSolve(activeProblem)
                     }
                 },
-                onAutoFill = { ans ->
+                onCopyAnswer = { ans ->
                     stateCoordinator.copyToClipboard(ans, "SigmaMath Answer")
                     Toast.makeText(
                         context,

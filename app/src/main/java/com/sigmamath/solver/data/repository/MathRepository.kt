@@ -1,9 +1,11 @@
 package com.sigmamath.solver.data.repository
 
+import androidx.room.withTransaction
 import com.sigmamath.solver.core.util.BackupImportResult
 import com.sigmamath.solver.core.util.HistoryBackupManager
 import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.data.engine.SmartMathEngine
+import com.sigmamath.solver.data.local.AppDatabase
 import com.sigmamath.solver.data.local.CustomFormulaEntity
 import com.sigmamath.solver.data.local.FormulaBookmarkEntity
 import com.sigmamath.solver.data.local.FormulaDao
@@ -23,7 +25,8 @@ import org.json.JSONObject
 
 class MathRepository(
     private val problemDao: ProblemDao,
-    private val formulaDao: FormulaDao? = null
+    private val formulaDao: FormulaDao? = null,
+    private val database: AppDatabase? = null
 ) {
     val allProblems: Flow<List<ProblemEntity>> = problemDao.getAllProblems()
     val favoriteProblems: Flow<List<ProblemEntity>> = problemDao.getFavoriteProblems()
@@ -45,21 +48,19 @@ class MathRepository(
         val canonical = EquationNormalizer.normalize(rawTrimmed).trim()
         val compact = canonical.replace(" ", "")
 
-        // 1. Local Room DB Cache Pre-Check (0ms latency) — only reuse cache under default math config so DEG/RAD/precision/format changes always reflect live
-        val isDefaultEngineConfig = !SmartMathEngine.isRadiansDefault() &&
-            SmartMathEngine.decimalPrecision == 4 &&
-            !SmartMathEngine.isDecimalPrimary()
-        if (canonical.isNotBlank() && !forceRefresh && isDefaultEngineConfig) {
-            var cached = problemDao.findLatestByEquation(canonical)
+        // 1. Config-Scoped Room DB Cache Pre-Check (0ms latency) — strictly matches current angleUnit|precision|format
+        val currentConfigKey = SmartMathEngine.currentConfigKey()
+        if (canonical.isNotBlank() && !forceRefresh) {
+            var cached = problemDao.findLatestByEquationAndConfig(canonical, currentConfigKey)
             if (cached == null && compact != canonical) {
-                cached = problemDao.findLatestByEquation(compact)
+                cached = problemDao.findLatestByEquationAndConfig(compact, currentConfigKey)
             }
             if (cached == null && rawTrimmed != canonical && rawTrimmed != compact && rawTrimmed.isNotBlank()) {
-                cached = problemDao.findLatestByEquation(rawTrimmed)
+                cached = problemDao.findLatestByEquationAndConfig(rawTrimmed, currentConfigKey)
             }
 
             if (cached != null && cached.finalAnswer.isNotBlank() && (cached.language.equals(language, ignoreCase = true) || language == "auto")) {
-                Logger.i("Room DB Cache HIT for '$canonical' (0ms offline)", "MathRepository")
+                Logger.i("Room DB Cache HIT for '$canonical' [$currentConfigKey] (0ms offline)", "MathRepository")
                 return@withContext decodeSolution(cached)
             }
         }
@@ -148,7 +149,8 @@ class MathRepository(
             graphDataRaw = graphDataJson,
             timestamp = System.currentTimeMillis(),
             isFavorite = false,
-            language = actualLang
+            language = actualLang,
+            engineConfig = SmartMathEngine.currentConfigKey()
         )
         problemDao.insertProblem(entity)
         try {
@@ -254,45 +256,49 @@ class MathRepository(
 
     suspend fun importHistoryFromJson(rawJson: String): BackupImportResult = withContext(Dispatchers.IO) {
         val parsed = HistoryBackupManager.parseBackupJson(rawJson)
-        val existingKeys = problemDao.getAllProblemsSnapshot()
-            .map { HistoryBackupManager.dedupKey(it) }
-            .toHashSet()
+        val performImport: suspend () -> BackupImportResult = {
+            val existingKeys = problemDao.getAllProblemsSnapshot()
+                .map { HistoryBackupManager.dedupKey(it) }
+                .toHashSet()
 
-        val toInsert = mutableListOf<ProblemEntity>()
-        var skipped = 0
-        for (p in parsed.problems) {
-            val key = HistoryBackupManager.dedupKey(p)
-            if (existingKeys.add(key)) {
-                toInsert.add(p)
-            } else {
-                skipped++
+            val toInsert = mutableListOf<ProblemEntity>()
+            var skipped = 0
+            for (p in parsed.problems) {
+                val key = HistoryBackupManager.dedupKey(p)
+                if (existingKeys.add(key)) {
+                    toInsert.add(p)
+                } else {
+                    skipped++
+                }
             }
-        }
-        if (toInsert.isNotEmpty()) {
-            problemDao.insertProblems(toInsert)
+            if (toInsert.isNotEmpty()) {
+                problemDao.insertProblems(toInsert)
+            }
+
+            val dao = formulaDao
+            var importedFormulas = 0
+            var importedBookmarks = 0
+            if (dao != null) {
+                if (parsed.customFormulas.isNotEmpty()) {
+                    dao.insertCustomFormulas(parsed.customFormulas)
+                    importedFormulas = parsed.customFormulas.size
+                }
+                if (parsed.bookmarkedFormulaIds.isNotEmpty()) {
+                    val bookmarkEntities = parsed.bookmarkedFormulaIds.map { FormulaBookmarkEntity(formulaId = it) }
+                    dao.insertBookmarks(bookmarkEntities)
+                    importedBookmarks = bookmarkEntities.size
+                }
+            }
+
+            BackupImportResult(
+                importedProblems = toInsert.size,
+                skippedDuplicates = skipped,
+                importedFormulas = importedFormulas,
+                importedBookmarks = importedBookmarks
+            )
         }
 
-        val dao = formulaDao
-        var importedFormulas = 0
-        var importedBookmarks = 0
-        if (dao != null) {
-            if (parsed.customFormulas.isNotEmpty()) {
-                dao.insertCustomFormulas(parsed.customFormulas)
-                importedFormulas = parsed.customFormulas.size
-            }
-            if (parsed.bookmarkedFormulaIds.isNotEmpty()) {
-                val bookmarkEntities = parsed.bookmarkedFormulaIds.map { FormulaBookmarkEntity(formulaId = it) }
-                dao.insertBookmarks(bookmarkEntities)
-                importedBookmarks = bookmarkEntities.size
-            }
-        }
-
-        BackupImportResult(
-            importedProblems = toInsert.size,
-            skippedDuplicates = skipped,
-            importedFormulas = importedFormulas,
-            importedBookmarks = importedBookmarks
-        )
+        database?.withTransaction { performImport() } ?: performImport()
     }
 
     fun decodeSolution(entity: ProblemEntity): MathSolution {

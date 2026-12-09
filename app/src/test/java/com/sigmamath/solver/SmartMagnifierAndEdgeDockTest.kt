@@ -365,7 +365,7 @@ class SmartMagnifierAndEdgeDockTest {
             context = context,
             isHindi = true,
             onOpenSteps = { openedInSolver = it },
-            onAutoFill = {},
+            onCopyAnswer = {},
             onCopyText = { copiedText = it },
             onDismiss = {}
         )

@@ -798,7 +798,11 @@ fun FormulaCard(
 
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        contentDescription = if (expanded) {
+                            if (isHindi) "छोटा करें" else "Collapse"
+                        } else {
+                            if (isHindi) "विस्तार करें" else "Expand"
+                        },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )

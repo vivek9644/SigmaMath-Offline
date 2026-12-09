@@ -106,12 +106,12 @@ fun OnboardingFlow(
         ),
         OnboardingCardData(
             icon = Icons.Default.AutoGraph,
-            badgeHi = "कैमरा • हस्तलेखन • 2D ग्राफ़",
-            badgeEn = "Camera • Handwriting • 2D Graphs",
-            titleHi = "स्कैन करें, लिखें या बोलकर हल करें",
-            titleEn = "Scan, Draw, or Speak Any Equation",
-            descHi = "कॉपी का प्रश्न स्कैन करें, उँगली से ऑफ़लाइन लिखें, या इंटरैक्टिव 2D ग्राफ़ में दो वक्र और समाकलन क्षेत्रफल देखें।",
-            descEn = "Scan printed math, write on the pure offline scratchpad, or explore 2D curves, intersections & shaded integrals.",
+            badgeHi = "कैमरा • वॉइस • 2D ग्राफ़",
+            badgeEn = "Camera • Voice • 2D Graphs",
+            titleHi = "स्कैन करें, बोलें या ग्राफ़ देखें",
+            titleEn = "Scan, Speak, or Graph Any Equation",
+            descHi = "कॉपी का प्रश्न कैमरे से स्कैन करें, बोलकर पूछें, या इंटरैक्टिव 2D ग्राफ़ में दो वक्र और समाकलन क्षेत्रफल देखें।",
+            descEn = "Scan printed math with your camera, speak equations aloud, or explore 2D curves, intersections & shaded integrals.",
             highlightsHi = listOf(
                 "बिना स्टोरेज अनुमति के सुरक्षित गैलरी क्रॉप",
                 "इकाई कन्वर्टर, आव्यूह व भिन्न बिल्डर एक जगह"

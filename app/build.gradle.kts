@@ -77,7 +77,7 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
 
@@ -93,8 +93,6 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.google.mlkit.text.recognition)
     implementation(libs.google.mlkit.text.recognition.devanagari)
-    // Commented out: SigmaMath uses its 100% on-device Smart Offline Handwriting Engine (zero remote model downloads)
-    // implementation(libs.google.mlkit.digital.ink)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

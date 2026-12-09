@@ -7,36 +7,56 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.R
-import com.sigmamath.solver.lens.FloatingSmartLensService
 import com.sigmamath.solver.lens.InputIntelligenceManager
 import com.sigmamath.solver.lens.OverlayWindowManager
 import com.sigmamath.solver.lens.SmartLensManager
@@ -44,13 +64,11 @@ import com.sigmamath.solver.ui.components.CollapsibleSettingsCard
 import com.sigmamath.solver.ui.components.DangerZoneCard
 import com.sigmamath.solver.ui.components.EngineFeatureTagChip
 import com.sigmamath.solver.ui.components.SettingsChoicePill
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sigmamath.solver.ui.components.SettingsDialogState
 import com.sigmamath.solver.ui.components.SettingsDialogsHost
 import com.sigmamath.solver.ui.components.SettingsSearchBar
 import com.sigmamath.solver.ui.components.rememberBackupExportActions
 import com.sigmamath.solver.ui.viewmodel.MathViewModel
-import kotlin.math.roundToInt
 
 private enum class SettingsSectionId {
     APPEARANCE,
@@ -66,9 +84,6 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
-    val termsOfServiceUrl = stringResource(R.string.terms_of_service_url)
     val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
     val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
@@ -200,7 +215,12 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
-                            Icon(Icons.Default.Translate, contentDescription = "Language", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Default.Translate,
+                                contentDescription = if (isHindi) "भाषा बदलें" else "Switch Language",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = if (isHindi) "हिंदी" else "English",
@@ -247,16 +267,17 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            TextButton(onClick = { searchQuery = "" }) {
+                            TextButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text(if (isHindi) "खोज साफ़ करें" else "Clear search")
                             }
                         }
                     }
                 }
 
-                // =============================================================
                 // 1. APPEARANCE, AMOLED BLACK & CUSTOM TYPOGRAPHY
-                // =============================================================
                 if (showAppearance) {
                     val themeSummary = when (userPrefs.themeMode) {
                         "light" -> if (isHindi) "लाइट थीम" else "Light"
@@ -280,7 +301,6 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // 2x2 Theme Grid: System, Light, Dark Slate, AMOLED Black (#000000)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SettingsChoicePill(
                                 label = if (isHindi) "सिस्टम" else "System",
@@ -293,7 +313,7 @@ fun SettingsScreen(
                                 label = if (isHindi) "लाइट" else "Light",
                                 selected = userPrefs.themeMode == "light",
                                 onClick = { viewModel.setThemeMode("light") },
-                                leadingDotColor = Color(0xFFF8FAFC),
+                                leadingDotColor = Color.White,
                                 modifier = Modifier.weight(1f).testTag("theme_mode_light")
                             )
                         }
@@ -303,7 +323,7 @@ fun SettingsScreen(
                                 label = if (isHindi) "डार्क स्लेट" else "Dark Slate",
                                 selected = userPrefs.themeMode == "dark",
                                 onClick = { viewModel.setThemeMode("dark") },
-                                leadingDotColor = Color(0xFF151F32),
+                                leadingDotColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f).testTag("theme_mode_dark")
                             )
                             SettingsChoicePill(
@@ -311,7 +331,7 @@ fun SettingsScreen(
                                 sublabel = if (isHindi) "गहरा काला • बैटरी बचत" else "True Black • Battery Saver",
                                 selected = userPrefs.themeMode == "amoled",
                                 onClick = { viewModel.setThemeMode("amoled") },
-                                leadingDotColor = Color(0xFF000000),
+                                leadingDotColor = Color.Black,
                                 modifier = Modifier.weight(1f).testTag("theme_mode_amoled")
                             )
                         }
@@ -351,7 +371,6 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Floating Hub Theme Sync (Follow App vs Always Dark)
                         Text(
                             text = if (isHindi) "फ़्लोटिंग हब थीम (Floating Hub Theme)" else "Floating Hub Theme",
                             style = MaterialTheme.typography.labelLarge,
@@ -377,9 +396,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // =============================================================
-                // 2. MATH ENGINE PREFERENCES (DEG/RAD, PRECISION, FRACTION/DECIMAL)
-                // =============================================================
+                // 2. MATH ENGINE PREFERENCES
                 if (showMathEngine) {
                     val formatLabel = if (userPrefs.answerFormat == "DECIMAL") {
                         if (isHindi) "दशमलव" else "Decimal"
@@ -396,7 +413,6 @@ fun SettingsScreen(
                         onToggleExpand = { toggleSection(SettingsSectionId.MATH_ENGINE) },
                         modifier = Modifier.testTag("settings_section_math_engine")
                     ) {
-                        // Angle Unit (DEG / RAD)
                         Text(
                             text = if (isHindi) "कोण इकाई (Angle Unit — त्रिकोणमिति व कीपैड)" else "Angle Unit (Trigonometry & Keypad)",
                             style = MaterialTheme.typography.labelLarge,
@@ -422,7 +438,6 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Decimal Precision (2, 4, 6)
                         val piSample = when (userPrefs.decimalPrecision) {
                             2 -> "3.14"
                             6 -> "3.141593"
@@ -459,7 +474,6 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Fraction vs Decimal Answer Format
                         Text(
                             text = if (isHindi) "डिफ़ॉल्ट उत्तर फ़ॉर्मेट (Answer Format)" else "Default Answer Format",
                             style = MaterialTheme.typography.labelLarge,
@@ -487,7 +501,6 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Student (Simple) vs Pro (College) Mode
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -521,7 +534,6 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Compact Symbolic Engine Badges
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             EngineFeatureTagChip(
                                 text = if (isHindi) "⚡ झटपट हल" else "⚡ Instant Solve",
@@ -546,9 +558,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // =============================================================
                 // 3. LANGUAGE SETTINGS
-                // =============================================================
                 if (showLanguage) {
                     val solLangLabel = when (userPrefs.solutionLanguage) {
                         "hi" -> "हिंदी"
@@ -614,485 +624,44 @@ fun SettingsScreen(
                     }
                 }
 
-                // =============================================================
                 // 4. FLOATING SMART LENS, WALKTHROUGH & BATTERY STABILITY
-                // =============================================================
                 if (showSmartLens) {
-                    val batteryBadgeText = if (isBatteryUnrestricted) (if (isHindi) "अप्रतिबंधित ✓" else "Unrestricted ✓") else (if (isHindi) "ऑप्टिमाइज़्ड ⚠️" else "Optimized ⚠️")
-                    val badgeColor = if (isBatteryUnrestricted) Color(0xFF10B981) else Color(0xFFF59E0B)
-                    val bubbleSizeLabel = when {
-                        bubbleSizeDp < 50f -> if (isHindi) "छोटा" else "Small"
-                        bubbleSizeDp > 62f -> if (isHindi) "बड़ा" else "Large"
-                        else -> if (isHindi) "मध्यम" else "Medium"
-                    }
-
-                    CollapsibleSettingsCard(
-                        title = if (isHindi) "स्मार्ट लेंस और बैकग्राउंड स्थिरता" else "Smart Lens & Background Stability",
-                        subtitle = "${(bubbleOpacity * 100).roundToInt()}% • $bubbleSizeLabel • $batteryBadgeText",
-                        icon = Icons.Default.BubbleChart,
+                    SmartLensSettingsSection(
+                        isHindi = isHindi,
                         expanded = isSectionExpanded(SettingsSectionId.SMART_LENS),
                         onToggleExpand = { toggleSection(SettingsSectionId.SMART_LENS) },
-                        headerTrailing = {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = badgeColor.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.5f)),
-                                modifier = Modifier.testTag("settings_battery_status_badge")
-                            ) {
-                                Text(
-                                    text = if (isBatteryUnrestricted) "✓" else "⚠️",
-                                    color = badgeColor,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_section_smart_lens")
-                    ) {
-                        // Visual Setup Walkthrough Launcher
-                        FilledTonalButton(
-                            onClick = { activeDialog = SettingsDialogState.SMART_LENS_WALKTHROUGH },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 46.dp)
-                                .testTag("settings_smart_lens_walkthrough_btn")
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isHindi) "स्मार्ट लेंस विज़ुअल सेटअप गाइड देखें (4 स्टेप)" else "Open Smart Lens Visual Setup Walkthrough",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Live Bubble Preview + Opacity + Size + Reset Position
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                val maxSafeOpacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    OverlayWindowManager.SAFE_MAX_OVERLAY_ALPHA
-                                } else {
-                                    1.0f
-                                }
-                                Text(
-                                    text = if (isHindi) "बबल पारदर्शिता: ${(bubbleOpacity * 100).roundToInt()}%" else "Bubble Opacity: ${(bubbleOpacity * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Slider(
-                                    value = bubbleOpacity.coerceIn(OverlayWindowManager.MIN_BUBBLE_OPACITY, maxSafeOpacity),
-                                    onValueChange = { newVal ->
-                                        val clamped = newVal.coerceIn(OverlayWindowManager.MIN_BUBBLE_OPACITY, maxSafeOpacity)
-                                        bubbleOpacity = clamped
-                                        overlayWindowManager.saveBubbleOpacity(clamped)
-                                        FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
-                                    },
-                                    valueRange = OverlayWindowManager.MIN_BUBBLE_OPACITY..maxSafeOpacity,
-                                    modifier = Modifier.testTag("settings_bubble_opacity_slider")
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size((bubbleSizeDp * 0.85f).coerceIn(36f, 58f).dp)
-                                    .alpha(bubbleOpacity)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.primary,
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                                            )
-                                        )
-                                    )
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Σ", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                            }
-                        }
-
-                        Text(
-                            text = if (isHindi) "बबल आकार (Size)" else "Bubble Size",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                Triple(44f, "छोटा", "Small"),
-                                Triple(56f, "मध्यम", "Medium"),
-                                Triple(68f, "बड़ा", "Large")
-                            ).forEach { (dpVal, hiLbl, enLbl) ->
-                                SettingsChoicePill(
-                                    label = if (isHindi) hiLbl else enLbl,
-                                    selected = kotlin.math.abs(bubbleSizeDp - dpVal) < 4f,
-                                    onClick = {
-                                        bubbleSizeDp = dpVal
-                                        overlayWindowManager.saveBubbleSizeDp(dpVal)
-                                        FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 10.dp)
-                                ) {
-                                    Text(
-                                        text = if (isHindi) "बबल ऑटो-स्नैप (किनारे से सुरक्षित)" else "Gesture-Safe Edge Snap",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (isHindi) {
-                                            if (edgeSnapEnabled) {
-                                                "चालू: बबल बैक-स्वाइप ज़ोन से दूर सुरक्षित किनारे पर रुकता है।"
-                                            } else {
-                                                "बंद (फ्री-फ्लोट): बबल स्क्रीन पर जहाँ छोड़ेंगे वहीं रहेगा।"
-                                            }
-                                        } else {
-                                            if (edgeSnapEnabled) {
-                                                "On: Bubble snaps cleanly inside back-swipe safe margins."
-                                            } else {
-                                                "Off (Free Float): Bubble stays exactly where you release it."
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = edgeSnapEnabled,
-                                    onCheckedChange = { enabled ->
-                                        edgeSnapEnabled = enabled
-                                        overlayWindowManager.saveEdgeSnapEnabled(enabled)
-                                        FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
-                                    },
-                                    modifier = Modifier.testTag("settings_bubble_edge_snap_switch")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = {
-                                overlayWindowManager.resetBubblePosition()
-                                FloatingSmartLensService.refreshBubbleAppearanceIfRunning(resetPosition = true)
-                                Toast.makeText(
-                                    context,
-                                    if (isHindi) "बबल की स्थिति रीसेट कर दी गई" else "Bubble position reset to default",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 44.dp)
-                                .testTag("settings_reset_bubble_pos_btn")
-                        ) {
-                            Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHindi) "बबल पोज़िशन रीसेट करें" else "Reset Bubble Position")
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Battery Optimization Status & OEM Guide
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (isHindi) "बैटरी बैकग्राउंड स्थिति" else "Battery Background Status",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = badgeColor.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.5f))
-                            ) {
-                                Text(
-                                    text = batteryBadgeText,
-                                    color = badgeColor,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (hasOemAutoStart) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val opened = InputIntelligenceManager.OEMAutoStartHelper.openOEMAutoStartSettings(context)
-                                        if (!opened) {
-                                            Toast.makeText(
-                                                context,
-                                                if (isHindi) "ऑटो-स्टार्ट मेन्यू उपलब्ध नहीं है" else "Auto-start settings not available",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("settings_oem_autostart_btn"),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (isHindi) "ऑटो-स्टार्ट" else "Auto-Start", fontSize = 12.sp, maxLines = 1)
-                                }
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    val opened = InputIntelligenceManager.OEMAutoStartHelper.openBatterySettings(context)
-                                    if (!opened) {
-                                        Toast.makeText(
-                                            context,
-                                            if (isHindi) "बैटरी सेटिंग्स नहीं खुल सकीं" else "Unable to open battery settings",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("settings_battery_optimization_btn"),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    if (isBatteryUnrestricted) Icons.Default.CheckCircle else Icons.Default.Bolt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (isHindi) "बैटरी सेटिंग्स" else "Battery Settings",
-                                    fontSize = 12.sp,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        TextButton(
-                            onClick = { activeDialog = SettingsDialogState.BATTERY_HOW_TO },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_battery_how_to_btn")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isHindi) "कैसे सेट करें? (फ़ोन ब्रांड के अनुसार स्टेप गाइड)" else "How to set Unrestricted? (Step-by-Step Guide)",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
+                        isBatteryUnrestricted = isBatteryUnrestricted,
+                        hasOemAutoStart = hasOemAutoStart,
+                        bubbleOpacity = bubbleOpacity,
+                        onBubbleOpacityChange = { bubbleOpacity = it },
+                        bubbleSizeDp = bubbleSizeDp,
+                        onBubbleSizeChange = { bubbleSizeDp = it },
+                        edgeSnapEnabled = edgeSnapEnabled,
+                        onEdgeSnapChange = { edgeSnapEnabled = it },
+                        overlayWindowManager = overlayWindowManager,
+                        onOpenWalkthrough = { activeDialog = SettingsDialogState.SMART_LENS_WALKTHROUGH },
+                        onOpenBatteryHowTo = { activeDialog = SettingsDialogState.BATTERY_HOW_TO }
+                    )
                 }
 
-                // =============================================================
                 // 5. AUTO-DELETE HISTORY, BACKUP & PRIVACY COMPLIANCE
-                // =============================================================
                 if (showBackupPrivacy) {
-                    val autoDeleteSummary = if (userPrefs.autoDeleteHistoryEnabled) {
-                        if (isHindi) "ऑटो-डिलीट: ${userPrefs.autoDeleteHistoryDays} दिन • बैकअप" else "Auto-Delete: ${userPrefs.autoDeleteHistoryDays}d • Backup"
-                    } else {
-                        if (isHindi) "ऑटो-डिलीट: बंद • बैकअप व प्राइवेसी" else "Auto-Delete: Off • Backup & Privacy"
-                    }
-
-                    CollapsibleSettingsCard(
-                        title = if (isHindi) "इतिहास सफाई, बैकअप और प्राइवेसी" else "History Cleanup, Backup & Privacy",
-                        subtitle = autoDeleteSummary,
-                        icon = Icons.Default.Security,
+                    BackupAndPrivacySettingsSection(
+                        isHindi = isHindi,
                         expanded = isSectionExpanded(SettingsSectionId.BACKUP_PRIVACY),
                         onToggleExpand = { toggleSection(SettingsSectionId.BACKUP_PRIVACY) },
-                        modifier = Modifier.testTag("settings_section_backup_privacy")
-                    ) {
-                        // Time-Based Auto-Delete History Switch + Day Options
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isHindi) "पुराना इतिहास स्वतः हटाएँ (Auto-Delete)" else "Auto-Delete Old History",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = if (isHindi)
-                                        "चुने गए दिनों से पुराने हल स्वतः हटेंगे (पसंदीदा ★ हमेशा सुरक्षित रहेंगे)"
-                                    else
-                                        "Automatically cleans history older than chosen days (Favorites ★ stay safe)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = userPrefs.autoDeleteHistoryEnabled,
-                                onCheckedChange = { enabled ->
-                                    viewModel.setAutoDeleteHistory(enabled, userPrefs.autoDeleteHistoryDays)
-                                    Toast.makeText(
-                                        context,
-                                        if (enabled) {
-                                            if (isHindi) "${userPrefs.autoDeleteHistoryDays} दिन बाद स्वतः सफाई चालू की गई"
-                                            else "Auto-delete enabled (${userPrefs.autoDeleteHistoryDays} days)"
-                                        } else {
-                                            if (isHindi) "स्वतः इतिहास सफाई बंद की गई" else "Auto-delete history turned off"
-                                        },
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                },
-                                modifier = Modifier.testTag("settings_auto_delete_switch")
-                            )
-                        }
-
-                        if (userPrefs.autoDeleteHistoryEnabled) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(7, 15, 30, 90).forEach { days ->
-                                    SettingsChoicePill(
-                                        label = if (isHindi) "$days दिन" else "${days}d",
-                                        selected = userPrefs.autoDeleteHistoryDays == days,
-                                        onClick = {
-                                            viewModel.setAutoDeleteHistory(true, days)
-                                            Toast.makeText(
-                                                context,
-                                                if (isHindi) "$days दिन से पुराना इतिहास स्वतः हटेगा" else "History older than $days days will auto-delete",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        },
-                                        modifier = Modifier.weight(1f).testTag("settings_auto_delete_days_$days")
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Backup & Restore (System File Picker)
-                        Text(
-                            text = if (isHindi) "बैकअप और एक्सपोर्ट" else "Backup & Export",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = backupActions.exportJson,
-                                enabled = !backupActions.isBusy,
-                                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("settings_export_json_btn"),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(if (isHindi) "बैकअप सहेजें" else "Save Backup", fontSize = 12.sp, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = backupActions.exportCsv,
-                                enabled = !backupActions.isBusy,
-                                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("settings_export_csv_btn"),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(if (isHindi) "CSV एक्सपोर्ट" else "Export CSV", fontSize = 12.sp, maxLines = 1)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FilledTonalButton(
-                            onClick = backupActions.importJson,
-                            enabled = !backupActions.isBusy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("settings_import_json_btn"),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHindi) "बैकअप फ़ाइल से रिस्टोर करें" else "Restore from Backup File", fontWeight = FontWeight.SemiBold)
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Legal & Privacy (ALWAYS opens in-app offline viewer first; optional online link inside)
-                        OutlinedButton(
-                            onClick = { activeDialog = SettingsDialogState.DATA_ROUTING },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHindi) "ऑफ़लाइन गोपनीयता व सुरक्षा विवरण" else "Offline Privacy & Security Details", fontSize = 12.5.sp)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { activeDialog = SettingsDialogState.PRIVACY_POLICY },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_online_privacy_link"),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(if (isHindi) "गोपनीयता नीति" else "Privacy Policy", fontSize = 12.sp, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { activeDialog = SettingsDialogState.TERMS_OF_USE },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_online_terms_link"),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(if (isHindi) "उपयोग की शर्तें" else "Terms of Use", fontSize = 12.sp, maxLines = 1)
-                            }
-                        }
-                    }
+                        userPrefs = userPrefs,
+                        backupActions = backupActions,
+                        onSetAutoDeleteHistory = { enabled, days ->
+                            viewModel.setAutoDeleteHistory(enabled, days)
+                        },
+                        onOpenDataRouting = { activeDialog = SettingsDialogState.DATA_ROUTING },
+                        onOpenPrivacyPolicy = { activeDialog = SettingsDialogState.PRIVACY_POLICY },
+                        onOpenTermsOfUse = { activeDialog = SettingsDialogState.TERMS_OF_USE }
+                    )
                 }
 
-                // =============================================================
-                // 6. DEDICATED DANGER ZONE (SEPARATED FROM NORMAL SETTINGS)
-                // =============================================================
+                // 6. DEDICATED DANGER ZONE
                 if (showDangerZone) {
                     Spacer(modifier = Modifier.height(4.dp))
                     DangerZoneCard(

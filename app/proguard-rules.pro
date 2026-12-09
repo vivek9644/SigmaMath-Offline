@@ -1,9 +1,17 @@
 # Proguard rules for Sigma Math Solver
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Keep data models used with Room
+# Keep data models and Room entities
 -keep class com.sigmamath.solver.data.model.** { *; }
 -keepclassmembers class com.sigmamath.solver.data.model.** { *; }
+-keep class com.sigmamath.solver.data.local.** { *; }
+-keepclassmembers class com.sigmamath.solver.data.local.** { *; }
+
+# Keep Manifest-registered Services, Tiles, and Widgets for R8 release builds
+-keep class com.sigmamath.solver.widget.DailyFormulaWidgetProvider { *; }
+-keep class com.sigmamath.solver.lens.SmartLensTileService { *; }
+-keep class com.sigmamath.solver.lens.FloatingSmartLensService { *; }
+-keep class com.sigmamath.solver.lens.SmartLensAccessibilityService { *; }
 
 # Room SQLite Database
 -keepclassmembers class * {
@@ -27,7 +35,7 @@
 -keep interface androidx.camera.** { *; }
 -dontwarn androidx.camera.**
 
-# ML Kit Vision (Text Recognition + Digital Ink)
+# ML Kit Vision (Text Recognition — Latin + Devanagari)
 -keep class com.google.mlkit.** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**

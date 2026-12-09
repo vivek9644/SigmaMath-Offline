@@ -112,54 +112,60 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 val epoch = parseEpoch(utteranceId)
-                if (!isCancelled && epoch == playbackEpoch) {
-                    utteranceStartElapsedMs = SystemClock.elapsedRealtime()
-                    hasRangeCallbackForUtterance = false
-                    lastRangeStartRelative = 0
-                    _state.value = AudioTutorState.SPEAKING
+                mainHandler.post {
+                    if (!isCancelled && epoch == playbackEpoch) {
+                        utteranceStartElapsedMs = SystemClock.elapsedRealtime()
+                        hasRangeCallbackForUtterance = false
+                        lastRangeStartRelative = 0
+                        _state.value = AudioTutorState.SPEAKING
+                    }
                 }
             }
 
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
                 val epoch = parseEpoch(utteranceId)
-                if (isCancelled || epoch != playbackEpoch) return
-                hasRangeCallbackForUtterance = true
-                lastRangeStartRelative = start.coerceAtLeast(0)
+                mainHandler.post {
+                    if (isCancelled || epoch != playbackEpoch) return@post
+                    hasRangeCallbackForUtterance = true
+                    lastRangeStartRelative = start.coerceAtLeast(0)
 
-                val fullText = speechQueue.getOrNull(currentQueueIndex) ?: return
-                val absStart = (currentSentenceBaseOffset + start).coerceIn(0, fullText.length)
-                val absEnd = (currentSentenceBaseOffset + end).coerceIn(absStart, fullText.length)
-                _highlightedWordRange.value = if (absEnd > absStart) absStart until absEnd else IntRange.EMPTY
+                    val fullText = speechQueue.getOrNull(currentQueueIndex) ?: return@post
+                    val absStart = (currentSentenceBaseOffset + start).coerceIn(0, fullText.length)
+                    val absEnd = (currentSentenceBaseOffset + end).coerceIn(absStart, fullText.length)
+                    _highlightedWordRange.value = if (absEnd > absStart) absStart until absEnd else IntRange.EMPTY
+                }
             }
 
             override fun onDone(utteranceId: String?) {
                 val epoch = parseEpoch(utteranceId)
-                if (isCancelled || epoch != playbackEpoch) return
-                currentQueueIndex++
-                currentSentenceBaseOffset = 0
-                pausedResumeOffset = 0
-                lastRangeStartRelative = 0
-                hasRangeCallbackForUtterance = false
-                if (currentQueueIndex < speechQueue.size) {
-                    speakNextInQueue(epoch, startOffset = 0)
-                } else {
-                    val cb = onQueueCompleteCallback
-                    onQueueCompleteCallback = null
-                    _state.value = AudioTutorState.IDLE
-                    _currentSentence.value = ""
-                    _highlightedWordRange.value = IntRange.EMPTY
-                    _queueProgress.value = 0 to 0
-                    cb?.let { mainHandler.post(it) }
+                mainHandler.post {
+                    if (isCancelled || epoch != playbackEpoch) return@post
+                    currentQueueIndex++
+                    currentSentenceBaseOffset = 0
+                    pausedResumeOffset = 0
+                    lastRangeStartRelative = 0
+                    hasRangeCallbackForUtterance = false
+                    if (currentQueueIndex < speechQueue.size) {
+                        speakNextInQueue(epoch, startOffset = 0)
+                    } else {
+                        val cb = onQueueCompleteCallback
+                        onQueueCompleteCallback = null
+                        _state.value = AudioTutorState.IDLE
+                        _currentSentence.value = ""
+                        _highlightedWordRange.value = IntRange.EMPTY
+                        _queueProgress.value = 0 to 0
+                        cb?.invoke()
+                    }
                 }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                handleUtteranceError(utteranceId)
+                mainHandler.post { handleUtteranceError(utteranceId) }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                handleUtteranceError(utteranceId)
+                mainHandler.post { handleUtteranceError(utteranceId) }
             }
         })
     }
@@ -433,6 +439,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         playbackEpoch++
         pendingInitAction = null
         onQueueCompleteCallback = null
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             tts?.stop()
         } catch (e: Exception) {
@@ -457,6 +464,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
     fun shutdown() {
         try {
             stop()
+            mainHandler.removeCallbacksAndMessages(null)
             tts?.shutdown()
             tts = null
             isInitialized = false

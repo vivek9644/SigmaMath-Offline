@@ -1,9 +1,7 @@
 package com.sigmamath.solver
 
-import android.text.InputType
 import com.sigmamath.solver.core.util.MathOcrProcessor
 import com.sigmamath.solver.core.util.OcrLiveNormalizedBox
-import com.sigmamath.solver.lens.SmartLensAccessibilityService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,11 +9,10 @@ import org.junit.Test
 import kotlin.math.abs
 
 /**
- * Unit tests verifying the Camera Scanner, OCR Engine, and Smart Lens fixes:
+ * Unit tests verifying the Camera Scanner and OCR Engine fixes:
  * 1. Exact inverse FILL_CENTER reticle crop alignment across 20:9, 16:9, and 4:3 screens.
  * 2. Live dual-script (Devanagari Hindi + Latin Math) viewfinder box merging.
  * 3. Pixel-verified horizontal fraction bar detection eliminating Pattern B false positives.
- * 4. Safe Auto-Fill filtering preventing browser URL/search bar overwrite.
  */
 class CameraAndLensUpgradeTest {
 
@@ -214,90 +211,5 @@ class CameraAndLensUpgradeTest {
             }
         }
         assertFalse(MathOcrProcessor.hasHorizontalRuleInLumaGrid(luma, w, h))
-    }
-
-    // -------------------------------------------------------------------------
-    // 4. Safe Auto-Fill Target Guard (No URL / Search Bar Overwrite)
-    // -------------------------------------------------------------------------
-
-    @Test
-    fun autoFillGuard_blocksChromeUrlBarEvenWhenFocused() {
-        assertTrue(
-            SmartLensAccessibilityService.isSearchOrAddressField(
-                viewIdResourceName = "com.android.chrome:id/url_bar",
-                hintText = "Search or type web address",
-                contentDescription = null,
-                currentText = "https://math.example.com/quiz",
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                topPx = 90,
-                screenHeightPx = 2400,
-                packageName = "com.android.chrome",
-                isExplicitlyFocused = true
-            )
-        )
-    }
-
-    @Test
-    fun autoFillGuard_blocksUnfocusedSearchBarsInEnglishAndHindi() {
-        assertTrue(
-            SmartLensAccessibilityService.isSearchOrAddressField(
-                viewIdResourceName = "com.app:id/search_src_text",
-                hintText = "Search questions",
-                contentDescription = null,
-                currentText = "",
-                inputType = InputType.TYPE_CLASS_TEXT,
-                topPx = 200,
-                screenHeightPx = 2400,
-                packageName = "com.quiz.app",
-                isExplicitlyFocused = false
-            )
-        )
-        assertTrue(
-            SmartLensAccessibilityService.isSearchOrAddressField(
-                viewIdResourceName = "com.app:id/input_field",
-                hintText = "यहाँ खोजें...",
-                contentDescription = null,
-                currentText = "",
-                inputType = InputType.TYPE_CLASS_TEXT,
-                topPx = 400,
-                screenHeightPx = 2400,
-                packageName = "com.quiz.app",
-                isExplicitlyFocused = false
-            )
-        )
-    }
-
-    @Test
-    fun autoFillGuard_allowsGenuineAnswerAndNumericInputFields() {
-        assertFalse(
-            SmartLensAccessibilityService.isSearchOrAddressField(
-                viewIdResourceName = "com.quiz.app:id/answer_input",
-                hintText = "Enter your answer",
-                contentDescription = "Math answer box",
-                currentText = "",
-                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
-                topPx = 980,
-                screenHeightPx = 2400,
-                packageName = "com.quiz.app",
-                isExplicitlyFocused = false
-            )
-        )
-    }
-
-    @Test
-    fun autoFillGuard_blocksTopChromeInputInBrowserWhenUnfocused() {
-        assertTrue(
-            SmartLensAccessibilityService.isSearchOrAddressField(
-                viewIdResourceName = "com.android.chrome:id/custom_bar",
-                hintText = "",
-                contentDescription = null,
-                currentText = "https://example.org",
-                inputType = InputType.TYPE_CLASS_TEXT,
-                topPx = 110,
-                screenHeightPx = 2400,
-                packageName = "com.android.chrome",
-                isExplicitlyFocused = false
-            )
-        )
     }
 }

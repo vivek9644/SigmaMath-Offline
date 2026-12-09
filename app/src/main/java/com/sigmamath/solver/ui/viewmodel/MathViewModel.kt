@@ -399,18 +399,40 @@ open class MathViewModel(
         }
     }
 
-    val audioTutorEngine by lazy { AudioTutorEngine(getApplication()) }
-    val audioTutorState: StateFlow<AudioTutorState> by lazy { audioTutorEngine.state }
-    val audioTutorSentence: StateFlow<String> by lazy { audioTutorEngine.currentSentence }
-    val audioHighlightedWordRange: StateFlow<IntRange> by lazy { audioTutorEngine.highlightedWordRange }
-    val audioQueueProgress: StateFlow<Pair<Int, Int>> by lazy { audioTutorEngine.queueProgress }
-    val audioSpeechRate: StateFlow<Float> by lazy { audioTutorEngine.speechRate }
+    private var _audioTutorEngine: AudioTutorEngine? = null
+    private val _audioTutorState = MutableStateFlow(AudioTutorState.IDLE)
+    val audioTutorState: StateFlow<AudioTutorState> = _audioTutorState.asStateFlow()
+
+    private val _audioTutorSentence = MutableStateFlow("")
+    val audioTutorSentence: StateFlow<String> = _audioTutorSentence.asStateFlow()
+
+    private val _audioHighlightedWordRange = MutableStateFlow(IntRange.EMPTY)
+    val audioHighlightedWordRange: StateFlow<IntRange> = _audioHighlightedWordRange.asStateFlow()
+
+    private val _audioQueueProgress = MutableStateFlow(0 to 0)
+    val audioQueueProgress: StateFlow<Pair<Int, Int>> = _audioQueueProgress.asStateFlow()
+
+    private val _audioSpeechRate = MutableStateFlow(0.95f)
+    val audioSpeechRate: StateFlow<Float> = _audioSpeechRate.asStateFlow()
+
+    private fun ensureAudioTutorEngine(): AudioTutorEngine {
+        _audioTutorEngine?.let { return it }
+        val engine = AudioTutorEngine(getApplication())
+        engine.setSpeechRate(_audioSpeechRate.value)
+        _audioTutorEngine = engine
+        viewModelScope.launch { engine.state.collect { _audioTutorState.value = it } }
+        viewModelScope.launch { engine.currentSentence.collect { _audioTutorSentence.value = it } }
+        viewModelScope.launch { engine.highlightedWordRange.collect { _audioHighlightedWordRange.value = it } }
+        viewModelScope.launch { engine.queueProgress.collect { _audioQueueProgress.value = it } }
+        viewModelScope.launch { engine.speechRate.collect { _audioSpeechRate.value = it } }
+        return engine
+    }
 
     private val _practiceProblem = MutableStateFlow<PracticeProblem?>(null)
     val practiceProblem: StateFlow<PracticeProblem?> = _practiceProblem.asStateFlow()
 
     fun playAudioSolution(solution: MathSolution) {
-        audioTutorEngine.speakSolution(solution)
+        ensureAudioTutorEngine().speakSolution(solution)
     }
 
     fun playAudioStep(
@@ -418,7 +440,7 @@ open class MathViewModel(
         isHindi: Boolean,
         onCompleted: () -> Unit = {}
     ): Boolean {
-        return audioTutorEngine.speakStep(
+        return ensureAudioTutorEngine().speakStep(
             rawStepText = stepSpeech,
             language = if (isHindi) "hi" else "en",
             onComplete = onCompleted
@@ -426,19 +448,21 @@ open class MathViewModel(
     }
 
     fun pauseAudioSolution() {
-        audioTutorEngine.pause()
+        _audioTutorEngine?.pause()
     }
 
     fun resumeAudioSolution() {
-        audioTutorEngine.resume()
+        _audioTutorEngine?.resume()
     }
 
     fun stopAudioSolution() {
-        audioTutorEngine.stop()
+        _audioTutorEngine?.stop()
     }
 
     fun setAudioSpeechRate(rate: Float) {
-        audioTutorEngine.setSpeechRate(rate)
+        val clamped = rate.coerceIn(0.65f, 1.6f)
+        _audioSpeechRate.value = clamped
+        _audioTutorEngine?.setSpeechRate(clamped)
     }
 
     fun generateSimilarPracticeProblem(problem: String, category: String) {
@@ -512,7 +536,8 @@ open class MathViewModel(
         super.onCleared()
         activeSolveJob?.cancel()
         try {
-            audioTutorEngine.shutdown()
+            _audioTutorEngine?.shutdown()
+            _audioTutorEngine = null
         } catch (_: Exception) {}
     }
 

@@ -38,6 +38,9 @@ interface ProblemDao {
     @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
     suspend fun findLatestByEquation(equation: String): ProblemEntity?
 
+    @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND engineConfig = :engineConfig AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
+    suspend fun findLatestByEquationAndConfig(equation: String, engineConfig: String): ProblemEntity?
+
     @Query("SELECT * FROM math_problems ORDER BY timestamp DESC")
     suspend fun getAllProblemsSnapshot(): List<ProblemEntity>
 

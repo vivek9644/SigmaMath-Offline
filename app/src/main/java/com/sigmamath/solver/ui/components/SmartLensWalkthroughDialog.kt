@@ -154,7 +154,7 @@ fun SmartLensWalkthroughDialog(
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("walkthrough_overlay_btn")
                             ) {
                                 Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -194,7 +194,7 @@ fun SmartLensWalkthroughDialog(
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("walkthrough_accessibility_btn")
                             ) {
                                 Icon(Icons.Default.AccessibilityNew, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -208,18 +208,20 @@ fun SmartLensWalkthroughDialog(
                     }
                     else -> {
                         Text(
-                            text = if (isHindi) "4. इस्तेमाल के 3 आसान चरण" else "4. 3 Simple Steps to Use",
+                            text = if (isHindi) "4. स्मार्ट मैग्नीफ़ायर के 4 आसान उपयोग" else "4. 4 Smart Ways to Use the Magnifier",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                if (isHindi) "• बबल पर टैप करें → 'Area Snip' चुनें और सवाल पर बॉक्स खींचें।"
-                                else "• Tap the Σ bubble → choose 'Area Snip' and frame any math question.",
-                                if (isHindi) "• तुरंत फ़्लोटिंग कार्ड में स्टेप-बाय-स्टेप उत्तर और ग्राफ़ देखें।"
-                                else "• View the step-by-step solution & graph directly in the floating card.",
-                                if (isHindi) "• बबल को रोकने या बंद करने के लिए नोटिफ़िकेशन पैनल, Quick Settings टाइल या बबल सेटिंग्स का उपयोग करें।"
-                                else "• Pause or stop the bubble anytime from the notification shade, Quick Settings tile, or Bubble Settings."
+                                if (isHindi) "• ड्रैग-टू-मैग्नीफ़ायर: Σ बबल को खींचकर किसी भी सवाल या टेक्स्ट पर ले जाएँ — 0.5 सेकंड रोकने पर लाइव उत्तर/प्रीव्यू दिखेगा।"
+                                else "• Drag-to-Magnifier: Drag the Σ bubble over any question or text — hold 0.5s for an instant live preview.",
+                                if (isHindi) "• छोड़ने पर मिनी उत्तर कार्ड: उँगली छोड़ते ही उत्तर पिल खुलेगी जहाँ से 1-टैप कॉपी, स्टेप्स या ऑडियो सुन सकते हैं।"
+                                else "• Release for Mini Answer Pill: Drop on math or text for 1-tap Copy, Step-by-Step solution, or Audio Tutor.",
+                                if (isHindi) "• 3 सेकंड में स्मार्ट एज-डॉक: किनारे पर छोड़ने के 3 सेकंड बाद बबल छोटे ऐरो (‹ / ›) में सिमट जाता है — टैप से खुलेगा और सीधे ड्रैग से मैग्नीफ़ायर चलेगा।"
+                                else "• 3s Smart Edge Dock: After 3s at the edge, the bubble tucks into a slim arrow (‹ / ›) — tap to expand or drag directly to scan.",
+                                if (isHindi) "• सिंगल टैप / लॉन्ग प्रेस: बबल पर टैप से त्वरित टूल्स (Area Snip, 2D ग्राफ़) और लॉन्ग-प्रेस से तुरंत बॉक्स-स्निप खुलता है।"
+                                else "• Single Tap / Long Press: Tap for Quick Tools (Area Snip, 2D Graph) or long-press for instant Area Snip."
                             ).forEach { tip ->
                                 Text(
                                     text = tip,

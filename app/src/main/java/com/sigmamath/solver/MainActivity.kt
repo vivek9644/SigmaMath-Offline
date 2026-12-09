@@ -218,8 +218,11 @@ fun SigmaMathApp(
         }
     }
 
-    // Consume deep-link / overlay actions reliably across cold launch and onNewIntent
-    LaunchedEffect(pendingLaunchAction.seq) {
+    val showOnboarding = !userPrefs.hasAcceptedTermsAndPrivacy
+
+    // Consume deep-link / overlay actions reliably ONLY after onboarding completes
+    LaunchedEffect(pendingLaunchAction.seq, showOnboarding) {
+        if (showOnboarding) return@LaunchedEffect
         val hasAction = pendingLaunchAction.openScanner ||
             pendingLaunchAction.openGraph ||
             pendingLaunchAction.openTab != null ||
@@ -298,7 +301,10 @@ fun SigmaMathApp(
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { activeLegalDialog = MainLegalDialog.NONE }) {
+                    Button(
+                        onClick = { activeLegalDialog = MainLegalDialog.NONE },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(if (isHindi) "बंद करें" else "Close")
                     }
                 }
@@ -313,9 +319,9 @@ fun SigmaMathApp(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = if (isHindi)
-                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: इस ऐप में इंटरनेट की अनुमति ही नहीं है। सभी गणित हल, कैमरा OCR और हस्तलेखन पूरी तरह आपके फ़ोन पर चलते हैं।\n• कोई डेटा संग्रहण नहीं: आपका कोई भी प्रश्न, फ़ोटो, इतिहास या व्यक्तिगत जानकारी कभी किसी सर्वर पर नहीं भेजी जाती।\n• सुरक्षित रीड-ओनली लेंस: स्मार्ट लेंस केवल स्क्रीन के गणित टेक्स्ट को पढ़ने के लिए है और बैंकिंग व UPI ऐप्स पर स्वतः छिप जाता है।"
+                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: इस ऐप में इंटरनेट की अनुमति ही नहीं है। सभी गणित हल, कैमरा OCR और वॉइस सॉल्विंग पूरी तरह आपके फ़ोन पर चलते हैं।\n• कोई डेटा संग्रहण नहीं: आपका कोई भी प्रश्न, फ़ोटो, इतिहास या व्यक्तिगत जानकारी कभी किसी सर्वर पर नहीं भेजी जाती।\n• सुरक्षित रीड-ओनली लेंस: स्मार्ट लेंस केवल स्क्रीन के गणित टेक्स्ट को पढ़ने के लिए है और बैंकिंग व UPI ऐप्स पर स्वतः छिप जाता है।"
                             else
-                                "• 100% Offline • Zero Internet Permission: SigmaMath requests no internet permission at all. Every calculation, camera scan, and handwriting recognition runs strictly on your device.\n• Zero Data Collection: Your equations, photos, and history never leave your phone.\n• Read-Only Privacy Shield: Smart Lens is a read-only math reader that automatically hides over banking and UPI apps.",
+                                "• 100% Offline • Zero Internet Permission: SigmaMath requests no internet permission at all. Every calculation, camera scan, and voice solve runs strictly on your device.\n• Zero Data Collection: Your equations, photos, and history never leave your phone.\n• Read-Only Privacy Shield: Smart Lens is a read-only math reader that automatically hides over banking and UPI apps.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp
                         )
@@ -344,8 +350,6 @@ fun SigmaMathApp(
             )
         }
     }
-
-    val showOnboarding = !userPrefs.hasAcceptedTermsAndPrivacy
 
     // Value-First Non-Blocking 3-Card Visual Onboarding on First Launch
     if (showOnboarding) {

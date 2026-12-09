@@ -34,7 +34,7 @@ class FloatingMiniAnswerPillView(
     context: Context,
     private val isHindi: Boolean = true,
     private val onOpenSteps: (problem: String) -> Unit,
-    private val onAutoFill: (answer: String) -> Unit,
+    private val onCopyAnswer: (answer: String) -> Unit,
     private val onExplain: (problem: String) -> Unit = {},
     private val onCopyText: ((text: String) -> Unit)? = null,
     private val onDismiss: () -> Unit
@@ -252,11 +252,11 @@ class FloatingMiniAnswerPillView(
                     resetAutoDismissTimer()
                     triggerPulseAnimation(this)
                     if (currentIsTextMode && currentEquation.isNotBlank()) {
-                        (onCopyText ?: onAutoFill).invoke(currentEquation)
+                        (onCopyText ?: onCopyAnswer).invoke(currentEquation)
                         text = if (isHindi) "✓ कॉपी" else "✓ Copied"
                         setTextColor(Color.parseColor("#4ADE80"))
                     } else if (currentAnswer.isNotBlank()) {
-                        (onCopyText ?: onAutoFill).invoke(currentAnswer)
+                        (onCopyText ?: onCopyAnswer).invoke(currentAnswer)
                         text = if (isHindi) "✓ कॉपी" else "✓ Copied"
                         setTextColor(Color.parseColor("#4ADE80"))
                     } else {

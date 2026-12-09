@@ -56,7 +56,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     }
 
     override val mathRepository: MathRepository by lazy {
-        MathRepository(problemDao, formulaDao).also {
+        MathRepository(problemDao, formulaDao, database).also {
             Logger.d("MathRepository initialized in DI Container (100% Offline)", TAG)
         }
     }

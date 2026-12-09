@@ -279,38 +279,6 @@ fun MathEquationBadge(
 }
 
 /**
- * Pure-Offline Complex Math Display (replaces legacy CDN-dependent WebView timeout fallback).
- * Renders LaTeX expressions instantaneously with native typography and zero external network calls.
- */
-@Composable
-fun KaTeXMathView(
-    latex: String,
-    isDark: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val formatted = remember(latex) { formatMathForPlainText(latex) }
-    val textColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
-    val accentColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(formatted, textColor, accentColor) {
-        parseMathToAnnotatedString(formatted, textColor, accentColor)
-    }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .horizontalScroll(rememberScrollState()),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Text(
-            text = annotated,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = textColor
-        )
-    }
-}
-
-/**
  * Native Compose parser that transforms math expressions (e.g. x^2, x_1, sqrt(x), fractions, integrals, greek)
  * into rich AnnotatedString with styled superscripts, subscripts, variable italics, and highlighted symbols.
  */

@@ -34,6 +34,8 @@ object SmartMathEngine {
 
     fun isDecimalPrimary(): Boolean = answerFormat == "DECIMAL"
 
+    fun currentConfigKey(): String = "$defaultAngleUnit|$decimalPrecision|$answerFormat"
+
     fun solve(rawEquation: String, language: String = "hi"): MathSolution {
         val eq = rawEquation.trim()
         val isHi = language.equals("hi", ignoreCase = true) ||

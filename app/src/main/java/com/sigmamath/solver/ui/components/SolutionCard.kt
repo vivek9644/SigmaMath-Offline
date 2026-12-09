@@ -312,31 +312,5 @@ fun StepItemCard(
     isHindi: Boolean
 ) = StepItemCardView(step = step, isHindi = isHindi)
 
-@Composable
-fun CommonMistakesCard(
-    mistakes: String?,
-    proTip: String?,
-    isHindi: Boolean,
-    modifier: Modifier = Modifier
-) = CommonMistakesAndTipsCard(
-    mistakes = mistakes,
-    proTip = proTip,
-    isHindi = isHindi,
-    modifier = modifier
-)
-
 fun buildFullSolutionCopyText(solution: MathSolution, isHindi: Boolean): String =
     buildSolutionCopyText(solution = solution, isHindi = isHindi)
-
-@Composable
-fun GptStyleSolutionView(
-    solution: MathSolution,
-    isHindi: Boolean = true,
-    isSpeaking: Boolean = false,
-    onToggleAudio: () -> Unit = {}
-) = TutorFluidStepsCard(
-    solution = solution,
-    isHindi = isHindi,
-    isSpeaking = isSpeaking,
-    onToggleAudio = onToggleAudio
-)

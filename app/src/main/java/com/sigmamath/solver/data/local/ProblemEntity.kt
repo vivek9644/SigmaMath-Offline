@@ -25,7 +25,8 @@ data class ProblemEntity(
     val timestamp: Long = System.currentTimeMillis(),
     val isFavorite: Boolean = false,
     val language: String = "en",
-    val difficulty: String = "MEDIUM"
+    val difficulty: String = "MEDIUM",
+    val engineConfig: String = "DEG|4|FRACTION"
 ) {
     /**
      * Robust JSON parsing to avoid app crashes on malformed data

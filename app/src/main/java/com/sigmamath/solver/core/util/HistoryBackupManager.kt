@@ -71,6 +71,7 @@ object HistoryBackupManager {
                         put("isFavorite", p.isFavorite)
                         put("language", p.language)
                         put("difficulty", p.difficulty)
+                        put("engineConfig", p.engineConfig)
                     }
                 )
             }
@@ -192,7 +193,8 @@ object HistoryBackupManager {
                     timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                     isFavorite = obj.optBoolean("isFavorite", false),
                     language = obj.optString("language", "hi").take(16),
-                    difficulty = obj.optString("difficulty", "MEDIUM").take(32)
+                    difficulty = obj.optString("difficulty", "MEDIUM").take(32),
+                    engineConfig = obj.optString("engineConfig", "DEG|4|FRACTION").ifBlank { "DEG|4|FRACTION" }.take(32)
                 )
             )
         }

@@ -12,14 +12,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 
 /**
  * Manages Hi Translate-style Magnifier drag interactions:
  * - FloatingDragHudTooltipView positioning & lifecycle
- * - 60fps throttled Accessibility context scanning
+ * - Background-offloaded Accessibility context scanning & live math preview (zero UI jank)
  * - 520ms Dwell-to-Preview cropped OCR for PDFs / images
- * - Drop resolution into Mini Answer Pill or Text Preview Pill
+ * - Clean Drop-OCR (hides bubble before capture + epoch-guarded callbacks)
  */
 internal class FloatingMagnifierDragController(
     private val context: Context,
@@ -39,7 +40,6 @@ internal class FloatingMagnifierDragController(
     private val nextOcrEpoch: () -> Long,
     private val currentOcrEpoch: () -> Long
 ) {
-    private val frameDiffEngine = InputIntelligenceManager.FrameDiffEngine()
     private val throttlingCoordinator = InputIntelligenceManager.ThrottlingCoordinator(500L)
 
     private var dragHudTooltipView: FloatingDragHudTooltipView? = null
@@ -57,14 +57,22 @@ internal class FloatingMagnifierDragController(
     private var dwellAnchorY: Float = -1f
     private var lastDwellOcrTimestampMs: Long = 0L
     private var hoverDwellOcrJob: Job? = null
+    private var dragScanJob: Job? = null
+    private var dropCaptureJob: Job? = null
 
     fun cancelHoverDwellOcr() {
         hoverDwellOcrJob?.cancel()
         hoverDwellOcrJob = null
+        dragScanJob?.cancel()
+        dragScanJob = null
+        dropCaptureJob?.cancel()
+        dropCaptureJob = null
     }
 
     fun resetMemoryBuffers() {
-        frameDiffEngine.reset()
+        lastHoverDetectedText = null
+        lastHoverDetectedContext = null
+        lastHoverFromOcr = false
     }
 
     fun showDragHudTooltip(x: Int, y: Int) {
@@ -128,6 +136,7 @@ internal class FloatingMagnifierDragController(
 
     fun onDragStarted() {
         cancelHoverDwellOcr()
+        nextOcrEpoch()
         onHideMiniPillForDrag()
         lastHoverDetectedText = null
         lastHoverDetectedContext = null
@@ -172,7 +181,8 @@ internal class FloatingMagnifierDragController(
         val isNearEdge = targetX <= overlayWindowManager.cutoutInsetLeft + edgeBand ||
             targetX >= overlayWindowManager.screenWidth - overlayWindowManager.cutoutInsetRight - edgeBand
         if (isNearEdge) {
-            cancelHoverDwellOcr()
+            hoverDwellOcrJob?.cancel()
+            hoverDwellOcrJob = null
             return
         }
 
@@ -193,7 +203,7 @@ internal class FloatingMagnifierDragController(
 
         dwellAnchorX = targetX
         dwellAnchorY = targetY
-        cancelHoverDwellOcr()
+        hoverDwellOcrJob?.cancel()
 
         val myEpoch = nextOcrEpoch()
         hoverDwellOcrJob = serviceScope.launch(Dispatchers.Main) {
@@ -289,31 +299,43 @@ internal class FloatingMagnifierDragController(
         lastDragScanX = rawX
         lastDragScanY = rawY
 
-        val contextResult = SmartLensAccessibilityService.instance?.scanContextNearPoint(rawX, rawY)
-        if (contextResult != null && contextResult.text.isNotBlank()) {
-            cancelHoverDwellOcr()
-            lastHoverFromOcr = false
-            lastHoverDetectedContext = contextResult
-            lastHoverDetectedText = contextResult.text
-            val previewAns = if (contextResult.isMath) computeInstantPreviewAnswer(contextResult.text) else null
-            updateDragHudContext(contextResult.text, contextResult.scope, previewAns, rawX.toInt(), rawY.toInt())
-            hoverLensViewProvider()?.setLockState(
-                if (contextResult.isMath) HoverLensView.LensLockState.MATH_LOCKED
-                else HoverLensView.LensLockState.TEXT_LOCKED
-            )
-        } else {
-            val dwellSlopPx = overlayWindowManager.dpToPx(24f).toFloat()
-            val keepLockedOcr = lastHoverFromOcr && lastHoverDetectedContext != null &&
-                hypot((rawX - lastHoverOcrX).toDouble(), (rawY - lastHoverOcrY).toDouble()) <= dwellSlopPx
-            if (keepLockedOcr) {
-                overlayWindowManager.updateHudPosition(dragHudTooltipView, rawX.toInt(), rawY.toInt())
-            } else {
-                lastHoverDetectedContext = null
-                lastHoverDetectedText = null
-                lastHoverFromOcr = false
-                updateDragHudContext(null, null, null, rawX.toInt(), rawY.toInt())
-                hoverLensViewProvider()?.setLockState(HoverLensView.LensLockState.SEARCHING)
-                scheduleHoverDwellOcrPreview(rawX, rawY)
+        // Offload Accessibility tree inspection + preview solve off the Main Thread to keep 60fps dragging smooth
+        val accessibility = SmartLensAccessibilityService.instance
+        dragScanJob?.cancel()
+        dragScanJob = serviceScope.launch(Dispatchers.Default) {
+            val contextResult = accessibility?.scanContextNearPoint(rawX, rawY)
+            val previewAns = if (contextResult != null && contextResult.text.isNotBlank() && contextResult.isMath) {
+                computeInstantPreviewAnswer(contextResult.text)
+            } else null
+
+            withContext(Dispatchers.Main) {
+                if (!isDraggingProvider() || !isActiveAllowed()) return@withContext
+                if (contextResult != null && contextResult.text.isNotBlank()) {
+                    hoverDwellOcrJob?.cancel()
+                    hoverDwellOcrJob = null
+                    lastHoverFromOcr = false
+                    lastHoverDetectedContext = contextResult
+                    lastHoverDetectedText = contextResult.text
+                    updateDragHudContext(contextResult.text, contextResult.scope, previewAns, rawX.toInt(), rawY.toInt())
+                    hoverLensViewProvider()?.setLockState(
+                        if (contextResult.isMath) HoverLensView.LensLockState.MATH_LOCKED
+                        else HoverLensView.LensLockState.TEXT_LOCKED
+                    )
+                } else {
+                    val dwellSlopPx = overlayWindowManager.dpToPx(24f).toFloat()
+                    val keepLockedOcr = lastHoverFromOcr && lastHoverDetectedContext != null &&
+                        hypot((rawX - lastHoverOcrX).toDouble(), (rawY - lastHoverOcrY).toDouble()) <= dwellSlopPx
+                    if (keepLockedOcr) {
+                        overlayWindowManager.updateHudPosition(dragHudTooltipView, rawX.toInt(), rawY.toInt())
+                    } else {
+                        lastHoverDetectedContext = null
+                        lastHoverDetectedText = null
+                        lastHoverFromOcr = false
+                        updateDragHudContext(null, null, null, rawX.toInt(), rawY.toInt())
+                        hoverLensViewProvider()?.setLockState(HoverLensView.LensLockState.SEARCHING)
+                        scheduleHoverDwellOcrPreview(rawX, rawY)
+                    }
+                }
             }
         }
     }
@@ -353,57 +375,94 @@ internal class FloatingMagnifierDragController(
             return
         }
 
-        val detectedCtx = accessibility?.scanContextNearPoint(dropX.toFloat(), dropY.toFloat())
-        if (detectedCtx != null && detectedCtx.text.isNotBlank()) {
-            onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
-            if (detectedCtx.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedCtx.text)) {
-                val normalized = EquationNormalizer.normalize(detectedCtx.text).ifBlank { detectedCtx.text }
-                onPresentMathPill(normalized)
-            } else {
-                onPresentTextPill(detectedCtx.text, detectedCtx.scope)
-            }
-            return
-        }
-
-        if (accessibility != null) {
-            val screenW = overlayWindowManager.screenWidth
-            val screenH = overlayWindowManager.screenHeight
-            val isLandscape = screenW > screenH
-            val boxWidth = if (isLandscape) overlayWindowManager.dpToPx(400f).coerceAtMost(screenW - 32) else overlayWindowManager.dpToPx(320f).coerceAtMost(screenW - 24)
-            val boxHeight = if (isLandscape) overlayWindowManager.dpToPx(150f).coerceAtMost(screenH - 40) else overlayWindowManager.dpToPx(160f).coerceAtMost(screenH - 80)
-            accessibility.extractContextWithOcrAtPosition(dropX, dropY, boxWidth, boxHeight) { ocrCtx, croppedBitmap ->
-                try {
-                    if (croppedBitmap != null && !frameDiffEngine.shouldTriggerOCR(croppedBitmap) && ocrCtx == null) {
-                        return@extractContextWithOcrAtPosition
-                    }
-                    serviceScope.launch(Dispatchers.Main) {
-                        if (!isActiveAllowed()) return@launch
-                        if (ocrCtx != null && ocrCtx.text.isNotBlank()) {
-                            onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
-                            if (ocrCtx.isMath) onPresentMathPill(ocrCtx.text)
-                            else onPresentTextPill(ocrCtx.text, ocrCtx.scope)
-                        } else {
-                            Toast.makeText(
-                                context,
-                                if (isHi) "कोई टेक्स्ट या गणितीय सवाल नहीं मिला" else "No text or math detected at target",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                } finally {
-                    try {
-                        if (croppedBitmap != null && !croppedBitmap.isRecycled) croppedBitmap.recycle()
-                    } catch (_: Exception) {}
-                }
-            }
-        } else {
+        if (accessibility == null) {
             Toast.makeText(
                 context,
                 if (isHi) "कृपया सेटिंग्स से एक्सेसिबिलिटी सेवा चालू करें" else "Please enable Accessibility Service in Settings",
                 Toast.LENGTH_LONG
             ).show()
+            onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
+            return
         }
 
-        onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
+        val myEpoch = nextOcrEpoch()
+        dropCaptureJob?.cancel()
+        dropCaptureJob = serviceScope.launch(Dispatchers.Main) {
+            // 1. Check Accessibility text nodes off the Main Thread first
+            val detectedCtx = withContext(Dispatchers.Default) {
+                accessibility.scanContextNearPoint(dropX.toFloat(), dropY.toFloat())
+            }
+            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) return@launch
+
+            if (detectedCtx != null && detectedCtx.text.isNotBlank()) {
+                onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
+                if (detectedCtx.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedCtx.text)) {
+                    val normalized = EquationNormalizer.normalize(detectedCtx.text).ifBlank { detectedCtx.text }
+                    onPresentMathPill(normalized)
+                } else {
+                    onPresentTextPill(detectedCtx.text, detectedCtx.scope)
+                }
+                return@launch
+            }
+
+            // 2. Fallback to cropped OCR: hide bubble & HUD for 1 clean compositor frame BEFORE capture
+            val screenW = overlayWindowManager.screenWidth
+            val screenH = overlayWindowManager.screenHeight
+            val isLandscape = screenW > screenH
+            val boxWidth = if (isLandscape) overlayWindowManager.dpToPx(400f).coerceAtMost(screenW - 32) else overlayWindowManager.dpToPx(320f).coerceAtMost(screenW - 24)
+            val boxHeight = if (isLandscape) overlayWindowManager.dpToPx(150f).coerceAtMost(screenH - 40) else overlayWindowManager.dpToPx(160f).coerceAtMost(screenH - 80)
+
+            val bubble = bubbleViewProvider()
+            bubble?.visibility = View.INVISIBLE
+            dragHudTooltipView?.visibility = View.INVISIBLE
+            shieldController.awaitCleanCompositorFrames(frameCount = 1)
+
+            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) {
+                if (isActiveAllowed()) {
+                    bubble?.visibility = View.VISIBLE
+                    onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
+                }
+                return@launch
+            }
+
+            accessibility.extractContextWithOcrAtPosition(
+                screenX = dropX,
+                screenY = dropY,
+                boxWidthPx = boxWidth,
+                boxHeightPx = boxHeight,
+                onBitmapCaptured = {
+                    serviceScope.launch(Dispatchers.Main) {
+                        if (isActiveAllowed() && currentOcrEpoch() == myEpoch) {
+                            bubbleViewProvider()?.visibility = View.VISIBLE
+                            onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
+                        }
+                    }
+                },
+                onResult = { ocrCtx, croppedBitmap ->
+                    try {
+                        serviceScope.launch(Dispatchers.Main) {
+                            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) return@launch
+                            if (ocrCtx != null && ocrCtx.text.isNotBlank()) {
+                                onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
+                                if (ocrCtx.isMath) onPresentMathPill(ocrCtx.text)
+                                else onPresentTextPill(ocrCtx.text, ocrCtx.scope)
+                            } else {
+                                bubbleViewProvider()?.visibility = View.VISIBLE
+                                onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
+                                Toast.makeText(
+                                    context,
+                                    if (isHi) "कोई टेक्स्ट या गणितीय सवाल नहीं मिला" else "No text or math detected at target",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    } finally {
+                        try {
+                            if (croppedBitmap != null && !croppedBitmap.isRecycled) croppedBitmap.recycle()
+                        } catch (_: Exception) {}
+                    }
+                }
+            )
+        }
     }
 }

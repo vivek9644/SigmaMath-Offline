@@ -261,9 +261,13 @@ fun ScientificSmartKeypad(
                             activeSubSymbols = null
                             activeSubSymbolKey = null
                         },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isHindi) "बंद करें" else "Close",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }

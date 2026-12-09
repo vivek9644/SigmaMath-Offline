@@ -125,7 +125,11 @@ fun StepItemCardView(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    contentDescription = if (expanded) {
+                        if (isHindi) "छोटा करें" else "Collapse"
+                    } else {
+                        if (isHindi) "विस्तार करें" else "Expand"
+                    },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -257,8 +261,8 @@ fun TutorFluidStepsCard(
                     ) {
                         Icon(
                             Icons.Default.Bolt,
-                            contentDescription = "SigmaMath Tutor",
-                            tint = Color.White,
+                            contentDescription = if (isHindi) "सिग्मा मैथ्स ट्यूटर" else "SigmaMath Tutor",
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -274,13 +278,13 @@ fun TutorFluidStepsCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFF10B981).copy(alpha = 0.15f)
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
                             ) {
                                 Text(
                                     text = if (isHindi) "100% ऑफ़लाइन" else "100% Offline",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF047857),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -606,20 +610,20 @@ fun CommonMistakesAndTipsCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFFF59E0B).copy(alpha = 0.15f),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.WarningAmber,
                             contentDescription = null,
-                            tint = Color(0xFFF59E0B),
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -636,7 +640,7 @@ fun CommonMistakesAndTipsCard(
             if (!mistakes.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFF59E0B).copy(alpha = 0.08f),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(modifier = Modifier.padding(12.dp)) {
@@ -688,8 +692,8 @@ fun VerificationSelfCheckCard(
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF10B981).copy(alpha = 0.08f)),
-        border = BorderStroke(1.2.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)),
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("step_verification_card")
@@ -700,14 +704,14 @@ fun VerificationSelfCheckCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color(0xFF10B981).copy(alpha = 0.2f),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
                 modifier = Modifier.size(32.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Default.CheckCircle,
                         contentDescription = if (isHindi) "सत्यापित" else "Verified",
-                        tint = Color(0xFF10B981),
+                        tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -723,17 +727,17 @@ fun VerificationSelfCheckCard(
                         text = if (isHindi) "सत्यापन एवं स्व-जाँच" else "Step Verification",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF047857)
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF10B981).copy(alpha = 0.2f)
+                        color = MaterialTheme.colorScheme.tertiaryContainer
                     ) {
                         Text(
                             text = if (isHindi) "100% सत्यापित" else "Verified",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF047857),
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }

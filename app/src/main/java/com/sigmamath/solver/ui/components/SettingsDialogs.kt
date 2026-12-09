@@ -172,12 +172,12 @@ fun SettingsDialogsHost(
                     ) {
                         Text(
                             text = if (isHindi)
-                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: SigmaMath में इंटरनेट की अनुमति ही नहीं है। सभी गणितीय हल, कैमरा OCR और हस्तलेखन पूरी तरह आपके फ़ोन पर ही चलते हैं।\n\n" +
+                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: SigmaMath में इंटरनेट की अनुमति ही नहीं है। सभी गणितीय हल, कैमरा OCR और वॉइस सॉल्विंग पूरी तरह आपके फ़ोन पर ही चलते हैं।\n\n" +
                                 "• केवल फ़ोन में स्टोरेज: आपके सभी हल, बुकमार्क और रिविज़न प्रगति केवल आपके डिवाइस में ही सुरक्षित रहते हैं।\n\n" +
                                 "• कोई विज्ञापन या ट्रैकिंग नहीं: ऐप में कोई विज्ञापन, ट्रैकर या बाहरी डेटा साझाकरण नहीं है।\n\n" +
                                 "• सहायता संपर्क: vbhcustomer.support@gmail.com"
                             else
-                                "• 100% Offline • Zero Internet Permission: SigmaMath does not request internet permission at all. Every math calculation, camera OCR scan, and handwriting recognition runs locally on your phone.\n\n" +
+                                "• 100% Offline • Zero Internet Permission: SigmaMath does not request internet permission at all. Every math calculation, camera OCR scan, and voice solve runs locally on your phone.\n\n" +
                                 "• Local-Only Storage: All solved history, saved formulas, and revision progress remain exclusively on your phone.\n\n" +
                                 "• Zero Ads or Tracking: No ads, no analytics trackers, and no external data sharing.\n\n" +
                                 "• Support: vbhcustomer.support@gmail.com",

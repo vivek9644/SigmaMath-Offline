@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import com.sigmamath.solver.SigmaMathApplication
 import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.data.engine.SmartMathEngine
-import com.sigmamath.solver.data.local.ProblemEntity
 import com.sigmamath.solver.data.model.MathSolution
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,9 +15,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * OverlayStateCoordinator: Centralizes state, single-collector history syncing,
- * persisted language preferences, and cancellable offline math operations
- * for the floating mini-OS overlay surfaces.
+ * OverlayStateCoordinator: Centralizes state, persisted language preferences,
+ * config-aware deduplication, and cancellable offline math operations
+ * for the floating overlay surfaces.
  */
 class OverlayStateCoordinator(
     private val context: Context,
@@ -35,31 +34,17 @@ class OverlayStateCoordinator(
     val solution = mutableStateOf<MathSolution?>(null)
     val isLoading = mutableStateOf(false)
     val errorMessage = mutableStateOf<String?>(null)
-    val recentProblems = mutableStateOf<List<ProblemEntity>>(emptyList())
     val isHindiState = mutableStateOf(getLanguage() == "hi")
     val clipboardMathSuggestion = mutableStateOf<String?>(null)
 
-    private var recentProblemsJob: Job? = null
     private var activeSolveJob: Job? = null
     private var lastSolvedCanonical: String = ""
     private var lastSolvedLang: String = ""
+    private var lastSolvedEngineConfig: String = ""
 
     fun getLanguage(): String {
         val app = context.applicationContext as? SigmaMathApplication
         return app?.container?.preferencesManager?.language?.value ?: "en"
-    }
-
-    fun setLanguage(lang: String) {
-        val normalized = if (lang.equals("hi", ignoreCase = true)) "hi" else "en"
-        val app = context.applicationContext as? SigmaMathApplication
-        app?.container?.preferencesManager?.setLanguage(normalized)
-        isHindiState.value = (normalized == "hi")
-
-        // Immediately re-solve active equation in the newly selected language when viewing a solution
-        val activeEq = equation.value.trim()
-        if (overlayMode.value == FloatingOverlayMode.SOLUTION_DIALOG && activeEq.isNotBlank()) {
-            executeSolve(activeEq, saveToHistory = false, forceRefresh = true)
-        }
     }
 
     fun refreshLanguageFromPreferences() {
@@ -79,22 +64,6 @@ class OverlayStateCoordinator(
         )
     }
 
-    fun loadRecentProblems() {
-        if (recentProblemsJob?.isActive == true) return
-        recentProblemsJob = serviceScope.launch(Dispatchers.IO) {
-            try {
-                val app = context.applicationContext as? SigmaMathApplication
-                app?.container?.mathRepository?.allProblems?.collect { list ->
-                    withContext(Dispatchers.Main) {
-                        recentProblems.value = list.take(40)
-                    }
-                }
-            } catch (e: Exception) {
-                Logger.e("Failed to load history for workspace", e, TAG)
-            }
-        }
-    }
-
     fun cancelActiveSolve() {
         activeSolveJob?.cancel()
         activeSolveJob = null
@@ -102,8 +71,6 @@ class OverlayStateCoordinator(
     }
 
     fun destroy() {
-        recentProblemsJob?.cancel()
-        recentProblemsJob = null
         cancelActiveSolve()
     }
 
@@ -121,15 +88,6 @@ class OverlayStateCoordinator(
             }
         } catch (_: Exception) {
             null
-        }
-    }
-
-    fun checkClipboardForMath() {
-        val detected = refreshClipboardSuggestion()
-        if (!detected.isNullOrBlank() && (equation.value.isBlank() || equation.value == "2x + 5 = 15")) {
-            if (EquationNormalizer.isLikelyMathExpression(detected)) {
-                equation.value = detected
-            }
         }
     }
 
@@ -151,6 +109,7 @@ class OverlayStateCoordinator(
 
         val app = context.applicationContext as? SigmaMathApplication
         syncMathEngineFromPreferences(app)
+        val currentEngineConfig = SmartMathEngine.currentConfigKey()
 
         val prefSolLang = app?.container?.preferencesManager?.userPreferences?.value?.solutionLanguage ?: "auto"
         val uiLang = getLanguage()
@@ -163,13 +122,14 @@ class OverlayStateCoordinator(
             else -> "en"
         }
 
-        // Deduplicate: if we already hold a fresh, valid solution for this exact normalized equation & language, reuse it without double-saving to history
+        // Deduplicate ONLY when equation, language, AND engine config (DEG/RAD, precision, format) match
         val existingSol = solution.value
         if (!forceRefresh &&
             existingSol != null &&
             !SmartMathEngine.isOfflineLimited(existingSol) &&
             lastSolvedCanonical == cleaned &&
-            lastSolvedLang == targetLang
+            lastSolvedLang == targetLang &&
+            lastSolvedEngineConfig == currentEngineConfig
         ) {
             equation.value = cleaned
             isLoading.value = false
@@ -196,6 +156,7 @@ class OverlayStateCoordinator(
             solution.value = localFast
             lastSolvedCanonical = cleaned
             lastSolvedLang = targetLang
+            lastSolvedEngineConfig = currentEngineConfig
             isLoading.value = false
             onResult?.invoke(localFast)
 
@@ -230,6 +191,7 @@ class OverlayStateCoordinator(
                     solution.value = finalSol
                     lastSolvedCanonical = cleaned
                     lastSolvedLang = targetLang
+                    lastSolvedEngineConfig = currentEngineConfig
                     isLoading.value = false
                     onResult?.invoke(finalSol)
                 }
@@ -243,6 +205,7 @@ class OverlayStateCoordinator(
                     solution.value = fallback
                     lastSolvedCanonical = cleaned
                     lastSolvedLang = targetLang
+                    lastSolvedEngineConfig = currentEngineConfig
                     onResult?.invoke(fallback)
                 }
             }

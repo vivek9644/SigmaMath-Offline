@@ -39,8 +39,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         )
         var instance: SmartLensAccessibilityService? = null
             private set
-        var latestDetectedMath: String? = null
-            private set
 
         // Advanced Math Recognition Patterns
         private val DATE_PATTERN = Pattern.compile("""\b\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}\b""")
@@ -53,72 +51,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         private val MATH_OPERATOR_PATTERN = Pattern.compile("""[\+\-\*\/×÷=\^√π∫%±≈≠≤≥∑∂∆]|d\/dx|lim|sin|cos|tan|log|ln|det\(""")
         private val EQUATION_STRUCTURE_PATTERN = Pattern.compile("""[-+]?([0-9a-zA-Z\(\)\.\s]+)\s*(=|<|>|≤|≥|≈)\s*([0-9a-zA-Z\(\)\.\s]+)""")
         private val ARITHMETIC_EXPRESSION_PATTERN = Pattern.compile("""[-+]?\(?[-+]?\d+(\.\d+)?\)?\s*[\+\-\*\/×÷\^]\s*\(?[-+]?\d+(\.\d+)?\)?""")
-
-        private val SEARCH_OR_URL_TOKENS = listOf(
-            "search", "url_bar", "omnibox", "address", "location_bar",
-            "search_box", "search_src_text", "search_plate", "search_bar",
-            "find_in_page", "query", "खोज", "खोजें", "सर्च", "web address", "type url"
-        )
-        private val BROWSER_PACKAGES = setOf(
-            "com.android.chrome", "com.chrome.beta", "com.chrome.dev",
-            "org.mozilla.firefox", "com.sec.android.app.sbrowser",
-            "com.microsoft.emmx", "com.opera.browser", "com.brave.browser",
-            "com.duckduckgo.mobile.android"
-        )
-        private val ANSWER_FIELD_TOKENS = listOf(
-            "answer", "ans", "result", "solution", "value", "input", "captcha",
-            "reply", "message", "comment", "उत्तर", "जवाब", "मान"
-        )
-
-        /**
-         * Pure testable guard that identifies search bars, browser URL/omnibox fields,
-         * and top chrome filter inputs so Auto-Fill never dumps answers into the wrong box.
-         */
-        fun isSearchOrAddressField(
-            viewIdResourceName: String?,
-            hintText: String?,
-            contentDescription: String?,
-            currentText: String?,
-            inputType: Int,
-            topPx: Int,
-            screenHeightPx: Int,
-            packageName: String?,
-            isExplicitlyFocused: Boolean = false
-        ): Boolean {
-            val idLower = viewIdResourceName?.lowercase().orEmpty()
-            val hintLower = hintText?.lowercase().orEmpty()
-            val descLower = contentDescription?.lowercase().orEmpty()
-            val pkgLower = packageName?.lowercase().orEmpty()
-
-            // Always block browser URL/address bars even if accidentally focused
-            if (idLower.contains("url_bar") || idLower.contains("omnibox") || idLower.contains("location_bar")) {
-                return true
-            }
-            if (isExplicitlyFocused) {
-                return false
-            }
-
-            // When not explicitly focused, strictly reject any search/query/URL input
-            val combinedMeta = "$idLower $hintLower $descLower"
-            if (SEARCH_OR_URL_TOKENS.any { token -> combinedMeta.contains(token) }) {
-                return true
-            }
-
-            val variation = inputType and android.text.InputType.TYPE_MASK_VARIATION
-            if (variation == android.text.InputType.TYPE_TEXT_VARIATION_URI) {
-                return true
-            }
-
-            // Reject top toolbar fields (top 14% of screen) in browsers/search apps when unfocused
-            if (screenHeightPx > 0 && topPx < (screenHeightPx * 0.14f).toInt()) {
-                val isBrowser = BROWSER_PACKAGES.any { pkgLower.contains(it) }
-                val looksLikeUrl = currentText?.let { it.startsWith("http") || it.contains(".com") || it.contains(".org") } == true
-                if (isBrowser || looksLikeUrl) {
-                    return true
-                }
-            }
-            return false
-        }
 
         private fun isLikelyHeadingLine(line: String): Boolean {
             val t = line.trim()
@@ -243,7 +175,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             currentForegroundPackage = pkg
 
             if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(pkg)) {
-                latestDetectedMath = null
                 FloatingSmartLensService.setOverlayHiddenBySensitiveApp(true)
                 return
             }
@@ -486,7 +417,6 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         resetSensitiveOverlayLock()
-        latestDetectedMath = null
         try { ocrExecutor.shutdown() } catch (_: Exception) {}
         if (instance == this) {
             instance = null

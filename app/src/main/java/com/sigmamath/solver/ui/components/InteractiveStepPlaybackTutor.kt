@@ -131,7 +131,7 @@ fun InteractiveStepPlaybackTutor(
                 )
             }
 
-            // Toggle Playback vs List Mode
+            // Toggle Playback vs List Mode (48dp touch target)
             FilledTonalIconToggleButton(
                 checked = isPlaybackMode,
                 onCheckedChange = {
@@ -141,12 +141,12 @@ fun InteractiveStepPlaybackTutor(
                         onStopAudio()
                     }
                 },
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     if (isPlaybackMode) Icons.Default.ViewCarousel else Icons.Default.ViewAgenda,
-                    contentDescription = "Toggle view",
-                    modifier = Modifier.size(18.dp)
+                    contentDescription = if (isHindi) "चरण व्यू बदलें" else "Toggle step view",
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -193,7 +193,7 @@ fun InteractiveStepPlaybackTutor(
                             )
                         }
 
-                        // Playback Controls (Prev, Play/Pause, Next)
+                        // Playback Controls (Prev, Play/Pause, Next — 48dp touch targets)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
@@ -203,9 +203,13 @@ fun InteractiveStepPlaybackTutor(
                                     }
                                 },
                                 enabled = safeStepIndex > 0,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous Step", modifier = Modifier.size(20.dp))
+                                Icon(
+                                    Icons.Default.SkipPrevious,
+                                    contentDescription = if (isHindi) "पिछला चरण" else "Previous Step",
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
 
                             FilledIconButton(
@@ -219,12 +223,16 @@ fun InteractiveStepPlaybackTutor(
                                 colors = IconButtonDefaults.filledIconButtonColors(
                                     containerColor = if (isAutoPlaying) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                 ),
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     if (isAutoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isAutoPlaying) "Pause" else "Play",
-                                    modifier = Modifier.size(20.dp)
+                                    contentDescription = if (isAutoPlaying) {
+                                        if (isHindi) "रोकें" else "Pause"
+                                    } else {
+                                        if (isHindi) "चलाएँ" else "Play"
+                                    },
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
 
@@ -236,9 +244,13 @@ fun InteractiveStepPlaybackTutor(
                                     }
                                 },
                                 enabled = safeStepIndex < steps.lastIndex,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Default.SkipNext, contentDescription = "Next Step", modifier = Modifier.size(20.dp))
+                                Icon(
+                                    Icons.Default.SkipNext,
+                                    contentDescription = if (isHindi) "अगला चरण" else "Next Step",
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }

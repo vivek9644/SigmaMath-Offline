@@ -286,7 +286,7 @@ class ComprehensiveEngineAndLensAuditTest {
             context = context,
             isHindi = true,
             onOpenSteps = {},
-            onAutoFill = {},
+            onCopyAnswer = {},
             onExplain = {},
             onDismiss = {}
         )

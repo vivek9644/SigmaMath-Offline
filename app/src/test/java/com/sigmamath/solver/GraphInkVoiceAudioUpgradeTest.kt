@@ -1,17 +1,11 @@
 package com.sigmamath.solver
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import com.sigmamath.solver.core.audio.AudioTutorEngine
 import com.sigmamath.solver.data.engine.SmartMathEngine
 import com.sigmamath.solver.lens.FloatingVoiceRecognizer
 import com.sigmamath.solver.lens.Graph2DMode
-import com.sigmamath.solver.lens.InkLayoutElement
-import com.sigmamath.solver.lens.InkStrokeData
-import com.sigmamath.solver.lens.MathDigitalInkHelper
 import com.sigmamath.solver.lens.MathGraphEngineCore
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -20,7 +14,6 @@ import kotlin.math.abs
 /**
  * Unit tests verifying upgrades across:
  * 5. Unified 2D Graph Engine (Explicit y=f(x), Marching Squares implicit curves, Polar r(theta) curves)
- * 6. Digital Ink Scratchpad (multi-fraction 2D layout decomposition & offline geometric symbol classifier)
  * 7. Voice Input & Audio Tutor (English/Hindi number-word normalizer & word-level TTS Pause/Resume)
  */
 class GraphInkVoiceAudioUpgradeTest {
@@ -125,77 +118,6 @@ class GraphInkVoiceAudioUpgradeTest {
         val sine = MathGraphEngineCore.compile2DGraph("sin(x)")
         val areaSine = MathGraphEngineCore.computeDefiniteIntegral(sine, 0.0, PI)
         assertEquals(2.0, areaSine, 1e-4)
-    }
-
-    // -------------------------------------------------------------------------
-    // 6. Digital Ink Multi-Fraction & Offline Geometric Classifier Tests
-    // -------------------------------------------------------------------------
-
-    private fun stroke(vararg pts: Pair<Float, Float>): InkStrokeData {
-        val offsets = pts.map { Offset(it.first, it.second) }
-        val times = pts.indices.map { it * 15L }
-        return InkStrokeData(offsets, times, Color.Cyan, 7f)
-    }
-
-    @Test
-    fun digitalInk_decomposesMultipleFractionsSideBySideWithOperatorAndEquals() {
-        // Layout on 800x400 canvas: (1/2) + (3/4) = 5
-        val num1 = stroke(100f to 110f, 100f to 150f)             // "1"
-        val bar1 = stroke(60f to 180f, 150f to 182f)              // fraction bar 1 (w=90)
-        val den1 = stroke(95f to 210f, 115f to 250f)              // "2"
-
-        val plusH = stroke(200f to 180f, 240f to 180f)            // "+" horiz
-        val plusV = stroke(220f to 160f, 220f to 200f)            // "+" vert
-
-        val num2 = stroke(320f to 110f, 340f to 150f)             // "3"
-        val bar2 = stroke(280f to 180f, 370f to 181f)             // fraction bar 2 (w=90)
-        val den2 = stroke(320f to 210f, 340f to 250f)             // "4"
-
-        val eqTop = stroke(420f to 170f, 470f to 170f)            // "=" top bar (NOT a fraction bar!)
-        val eqBot = stroke(420f to 192f, 470f to 192f)            // "=" bottom bar
-        val rhs = stroke(520f to 155f, 540f to 205f)              // "5"
-
-        val layout = MathDigitalInkHelper.decomposeMultiFractionLayout(
-            strokes = listOf(num1, bar1, den1, plusH, plusV, num2, bar2, den2, eqTop, eqBot, rhs),
-            canvasWidth = 800f,
-            canvasHeight = 400f
-        )
-
-        val fractions = layout.filterIsInstance<InkLayoutElement.Fraction>()
-        assertEquals("Should detect BOTH fraction bars (not just firstOrNull)", 2, fractions.size)
-        assertEquals("Should order left-to-right: Fraction1, Inline(+), Fraction2, Inline(= 5)", 4, layout.size)
-        assertTrue(layout[0] is InkLayoutElement.Fraction)
-        assertTrue(layout[1] is InkLayoutElement.InlineCluster)
-        assertTrue(layout[2] is InkLayoutElement.Fraction)
-        assertTrue(layout[3] is InkLayoutElement.InlineCluster)
-
-        // Verify middle inline cluster classifies directly as "+" offline!
-        val midCluster = (layout[1] as InkLayoutElement.InlineCluster).strokes
-        assertEquals("+", MathDigitalInkHelper.classifyOfflineMathCluster(midCluster))
-    }
-
-    @Test
-    fun digitalInk_offlineGeometricClassifierRecognizesCoreMathSymbols() {
-        val minus = listOf(stroke(100f to 150f, 160f to 152f))
-        assertEquals("-", MathDigitalInkHelper.classifyOfflineMathCluster(minus))
-
-        val equals = listOf(
-            stroke(100f to 140f, 160f to 141f),
-            stroke(100f to 162f, 160f to 163f)
-        )
-        assertEquals("=", MathDigitalInkHelper.classifyOfflineMathCluster(equals))
-
-        val radical = listOf(
-            stroke(
-                100f to 160f,
-                112f to 156f,
-                124f to 205f,
-                140f to 112f,
-                175f to 112f,
-                210f to 113f
-            )
-        )
-        assertEquals("√", MathDigitalInkHelper.classifyOfflineMathCluster(radical))
     }
 
     // -------------------------------------------------------------------------

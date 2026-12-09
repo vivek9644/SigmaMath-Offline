@@ -53,7 +53,7 @@ npx vercel --prod
   > • 2D & 3D Interactive Graphing: Plot curves, inspect roots, and explore tangent slopes.
   > • Floating Smart Lens: Solve equations over study PDFs and notes with rough scratchpad, voice input, history sheet, and formula revision.
   > • Local History & PDF Export: Save favorites in on-device storage and export formatted solution sheets locally.
-  > • Privacy First: Offline-first computation, zero ads, zero tracking, network permission used solely for optional on-device handwriting model download, and automatic shielding on banking/payment apps.
+  > • Privacy First: 100% offline computation with zero internet permission, zero ads, zero tracking, and automatic shielding on banking/payment apps.
 
 ---
 
@@ -61,12 +61,12 @@ npx vercel --prod
 
 ### A. Data Safety Form
 - **Does your app collect or share any of the required user data types?** → **No**
-- **Reason:** All on-device OCR, speech normalization, math solving, and local history stay strictly on the user's device; `INTERNET` is declared solely so optional handwriting recognition packs can download when requested, with zero personal data transmitted or shared.
+- **Reason:** All on-device OCR, speech normalization, math solving, and local history stay strictly on the user's device; SigmaMath declares zero `INTERNET` permission and transmits or shares 0 bytes of user data.
 
 ### B. AccessibilityService Declaration (`SmartLensAccessibilityService`)
-- **Core Purpose:** Assists users with visual/motor convenience and study workflows by reading visible mathematical equations under the user-positioned Smart Math Lens, performing on-demand ephemeral OCR cropping in RAM, and offering optional 1-tap AutoFill of the solved answer into active input fields.
-- **Safety Guarantees:** Prominent disclosure shown inside the app prior to enabling; financial, banking, and UPI apps are automatically shielded; no data leaves the device.
-- *(Play Console में एक छोटा अनलिस्टेड YouTube वीडियो डेमो अपलोड करना ज़रूरी होता है जिसमें दिखे कि यूज़र सेटिंग्स से Accessibility चालू करके समीकरण स्कैन और AutoFill कर रहा है।)*
+- **Core Purpose:** Strictly read-only Screen & Audio Math Reader assisting students and users with visual/motor convenience by reading visible mathematical equations under the user-positioned Smart Math Lens, performing on-demand ephemeral OCR cropping in RAM, explaining steps with Audio Tutor, and allowing safe 1-tap Clipboard Copy of results. Never injects text, never auto-fills fields, and never performs automated clicks.
+- **Safety Guarantees:** Prominent disclosure shown inside the app prior to enabling; financial, banking, and UPI apps are automatically shielded; zero internet permission—no data leaves the device.
+- *(Play Console में एक छोटा अनलिस्टेड YouTube वीडियो डेमो अपलोड करना ज़रूरी होता है जिसमें दिखे कि यूज़र सेटिंग्स से Accessibility चालू करके स्क्रीन पर समीकरण स्कैन कर रहा है, चरणबद्ध हल/ऑडियो सुन रहा है और 1-टैप Copy कर रहा है।)*
 
 ### C. Foreground Service (`specialUse` — `FloatingSmartLensService`)
-- **Justification:** Displays a persistent, user-controlled floating math assistant bubble (`SYSTEM_ALERT_WINDOW`) with a visible ongoing notification and one-tap Stop button so users can quickly solve math equations while reading PDFs or study materials without switching apps.
+- **Justification:** Displays a persistent, user-controlled floating math assistant bubble (`SYSTEM_ALERT_WINDOW`) with a visible ongoing notification and one-tap Pause/Stop controls so users can quickly solve math equations while reading PDFs or study materials without switching apps.

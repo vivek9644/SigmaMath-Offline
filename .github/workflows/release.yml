@@ -57,10 +57,11 @@ jobs:
 
           echo "Java environment verified successfully: Major version $MAJOR_VER (>= 21)."
 
-      - name: Set up Gradle 9.9.3
+      - name: Set up Gradle Wrapper (Pinned Version)
         uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.9.3'
+
+      - name: Ensure Gradle Wrapper is Executable
+        run: chmod +x ./gradlew
 
       - name: Set up Release and Debug Signing Keystores
         env:
@@ -140,6 +141,20 @@ jobs:
             fi
           done
 
+          # Enforce strictly offline zero-internet and zero-MediaProjection guarantees
+          for forbidden_net in "android.permission.INTERNET" "android.permission.ACCESS_NETWORK_STATE" "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"; do
+            if grep -q "$forbidden_net" "$MANIFEST"; then
+              echo "::error::Unexpected permission $forbidden_net found in AndroidManifest.xml."
+              exit 1
+            fi
+          done
+
+          # Verify web disclosures match Read-Only Accessibility (no ACTION_SET_TEXT claim)
+          if grep -rnI "ACTION_SET_TEXT" backend/ >/dev/null 2>&1; then
+            echo "::error::Play Store policy mismatch: backend/ disclosures still reference ACTION_SET_TEXT!"
+            exit 1
+          fi
+
           # Verify required Play-compliant service & backup declarations
           for req in "FOREGROUND_SERVICE_SPECIAL_USE" "BIND_ACCESSIBILITY_SERVICE" 'android:allowBackup="false"'; do
             if ! grep -q "$req" "$MANIFEST"; then
@@ -148,17 +163,17 @@ jobs:
             fi
           done
 
-          echo "Verified: Policy-compliant manifest (no VIBRATE, no ACCESS_NETWORK_STATE, no MEDIA_PROJECTION, no restricted storage/location permissions, valid specialUse FGS & Accessibility declarations)."
+          echo "Verified: Policy-compliant manifest & aligned web disclosures (zero INTERNET, zero VIBRATE, zero MEDIA_PROJECTION, Read-Only Accessibility)."
 
       - name: Run Unit Tests Prior to Artifact Creation
         run: |
-          echo "Running Robolectric and JUnit unit tests..."
-          gradle :app:testDebugUnitTest --no-daemon
+          echo "Running Robolectric and JUnit unit tests via pinned Gradle Wrapper..."
+          ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build Debug & Release Binaries (APK & AAB)
         run: |
-          echo "Building debug APK, release APK, and release AAB bundle..."
-          gradle :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace --no-daemon
+          echo "Building debug APK, release APK, and release AAB bundle via pinned Gradle Wrapper..."
+          ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace --no-daemon
 
       - name: Sign and Align Release APK & AAB
         env:
@@ -314,7 +329,7 @@ jobs:
           - **Commit:** `${{ github.sha }}`
           - **🚀 Release APK (Recommended for Android Devices):** `${{ steps.prep_asset.outputs.release_apk_name }}`
             - Signed production binary, minified and shrunk with R8/ProGuard.
-            - **Offline-First & Private:** 100% on-device math solving, zero cloud/AI APIs, zero ad SDKs or trackers (`INTERNET` used only for OS/service module updates and optional legal links).
+            - **Offline-First & Private:** 100% on-device math solving, zero internet permission, zero cloud/AI APIs, zero ad SDKs or trackers.
             - **Core Features:** On-device `SmartMathEngine`, 2D Graphing, Floating Smart Lens & Area Snip, CameraX + ML Kit On-Device OCR, Bilingual Hindi/English Step-by-Step Solutions, Offline TTS Audio Tutor, and Room Local Database.
           - **📦 Release AAB (For Google Play Store):** `${{ steps.prep_asset.outputs.release_aab_name }}`
             - Signed Android App Bundle ready to upload to Google Play Console (`targetSdk 36`, `minSdk 26`).

@@ -55,16 +55,16 @@
       </h2>
       <ul>
         <li>
-          <span data-lang="en"><strong>On-Screen Math Detection:</strong> Reads visible text nodes strictly when the user drags or activates the floating Smart Lens viewfinder over an equation.</span>
-          <span data-lang="hi"><strong>स्क्रीन पर गणित पहचान:</strong> केवल तभी स्क्रीन टेक्स्ट देखता है जब उपयोगकर्ता फ़्लोटिंग लेंस को किसी समीकरण पर ले जाता या स्कैन करता है।</span>
+          <span data-lang="en"><strong>Read-Only On-Screen Detection:</strong> Reads visible text nodes strictly on-demand when the user drags or activates the floating Smart Lens magnifier over a math question or study text.</span>
+          <span data-lang="hi"><strong>रीड-ओनली स्क्रीन पहचान:</strong> केवल तभी स्क्रीन टेक्स्ट पढ़ता है जब उपयोगकर्ता फ़्लोटिंग स्मार्ट लेंस मैग्नीफ़ायर को किसी सवाल या टेक्स्ट पर ले जाता या स्कैन करता है।</span>
         </li>
         <li>
-          <span data-lang="en"><strong>On-Demand Ephemeral Area Snip OCR:</strong> Uses <code>takeScreenshot</code> only when the user manually triggers <em>Screen Scan</em> or <em>Area Snip</em>. The bitmap is cropped in RAM, scanned locally using on-device ML Kit Text Recognition, and recycled immediately—never saved or transmitted.</span>
-          <span data-lang="hi"><strong>ऑन-डिमांड एरिया स्निप OCR:</strong> केवल उपयोगकर्ता द्वारा <em>Screen Scan</em> या <em>Area Snip</em> दबाने पर क्षणिक स्क्रीनशॉट लिया जाता है, RAM में ML Kit से टेक्स्ट पढ़कर तुरंत नष्ट कर दिया जाता है।</span>
+          <span data-lang="en"><strong>On-Demand Ephemeral Area Snip &amp; Magnifier OCR (Android 11+):</strong> Uses <code>takeScreenshot</code> only when the user manually triggers <em>Screen Scan</em>, <em>Area Snip</em>, or <em>Magnifier OCR</em>. The bitmap is cropped in RAM, scanned locally using on-device ML Kit Text Recognition, and recycled immediately—never saved or transmitted. On Android 8–10, it uses Accessibility text reading without requiring MediaProjection.</span>
+          <span data-lang="hi"><strong>ऑन-डिमांड एरिया स्निप व मैग्नीफ़ायर OCR (Android 11+):</strong> केवल उपयोगकर्ता द्वारा <em>Screen Scan</em>, <em>Area Snip</em> या <em>मैग्नीफ़ायर OCR</em> ट्रिगर करने पर क्षणिक स्क्रीनशॉट लिया जाता है, RAM में ऑन-डिवाइस ML Kit से पढ़कर तुरंत नष्ट कर दिया जाता है। Android 8–10 पर यह बिना MediaProjection के एक्सेसिबिलिटी टेक्स्ट पठन का उपयोग करता है।</span>
         </li>
         <li>
-          <span data-lang="en"><strong>1-Tap AutoFill:</strong> Allows users to insert the calculated answer back into the active math input box via <code>ACTION_SET_TEXT</code> when the user explicitly taps the AutoFill button.</span>
-          <span data-lang="hi"><strong>1-टैप AutoFill:</strong> जब उपयोगकर्ता स्वयं AutoFill बटन दबाता है, तब गणना किया गया उत्तर सक्रिय इनपुट बॉक्स में भरता है।</span>
+          <span data-lang="en"><strong>Strictly Read-Only — 1-Tap Clipboard Copy Only (Zero Text Injection):</strong> SigmaMath <strong>never</strong> injects text, auto-fills input fields, or performs automated clicks in third-party apps. When you want to reuse a solved answer or scanned text, you simply tap the <em>Copy</em> button to copy it safely to your clipboard.</span>
+          <span data-lang="hi"><strong>पूर्णतः रीड-ओनली — केवल 1-टैप कॉपी (शून्य ऑटो-फ़िल):</strong> SigmaMath किसी भी अन्य ऐप में टेक्स्ट <strong>नहीं</strong> लिखता, ऑटो-फ़िल नहीं करता और न ही कोई स्वचालित क्लिक करता है। उत्तर या टेक्स्ट उपयोग करने के लिए आप सुरक्षित रूप से <em>कॉपी (Copy)</em> बटन दबा सकते हैं।</span>
         </li>
       </ul>
 
@@ -101,8 +101,8 @@
           <span data-lang="hi">सक्रिय रहने के दौरान फ़्लोटिंग सर्विस एक स्पष्ट नोटिफिकेशन और <em>बंद करें (Stop)</em> बटन के साथ चलती है।</span>
         </li>
         <li>
-          <span data-lang="en">Zero passive background caching: <code>onAccessibilityEvent</code> only checks active package names to auto-hide over banking/sensitive apps and never logs or stores background app text.</span>
-          <span data-lang="hi">शून्य बैकग्राउंड कैशिंग: <code>onAccessibilityEvent</code> केवल बैंकिंग/संवेदनशील ऐप्स की पहचान कर ओवरले छिपाने के लिए पैकेज नाम जाँचता है और कभी भी अन्य ऐप्स का टेक्स्ट सहेजता या लॉग नहीं करता।</span>
+          <span data-lang="en">Zero internet permission &amp; zero passive background caching: SigmaMath declares <strong>no <code>INTERNET</code> permission</strong> in its Android manifest. <code>onAccessibilityEvent</code> only checks active package names to auto-hide over banking/sensitive apps and never logs or stores background app text.</span>
+          <span data-lang="hi">शून्य इंटरनेट अनुमति और शून्य बैकग्राउंड कैशिंग: SigmaMath ऐप में <strong><code>INTERNET</code> अनुमति ही नहीं है</strong>। <code>onAccessibilityEvent</code> केवल बैंकिंग/संवेदनशील ऐप्स की पहचान कर ओवरले छिपाने के लिए पैकेज नाम जाँचता है और कभी भी अन्य ऐप्स का टेक्स्ट सहेजता या लॉग नहीं करता।</span>
         </li>
       </ul>
 

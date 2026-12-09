@@ -47,16 +47,14 @@
           <span data-lang="hi">शून्य डेटा संग्रह और ऑफ़लाइन-फ़र्स्ट गारंटी:</span>
         </strong>
         <span data-lang="en">
-          All math calculations, camera/gallery OCR, and history storage run locally on your device.
-          <code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code> permissions are declared solely so Android system modules
-          (such as ML Kit models, offline speech packs, or Google Play service components) can receive updates or check connectivity when needed.
-          SigmaMath does <strong>not</strong> upload your equations, images, voice audio, or screen content to developer servers,
+          All math calculations, camera/gallery OCR, handwriting recognition, and history storage run 100% locally on your device.
+          SigmaMath declares <strong>zero <code>INTERNET</code> or <code>ACCESS_NETWORK_STATE</code> permissions</strong> in its Android manifest.
+          SigmaMath cannot and does <strong>not</strong> upload your equations, images, voice audio, or screen content to any server,
           and contains zero advertising or analytics tracking SDKs.
         </span>
         <span data-lang="hi">
-          सभी गणितीय गणनाएँ, कैमरा/गैलरी OCR और इतिहास संग्रहण आपके डिवाइस पर ही होते हैं।
-          <code>INTERNET</code> और <code>ACCESS_NETWORK_STATE</code> अनुमतियाँ केवल इसलिए दी गई हैं ताकि Android सिस्टम या ऑन-डिवाइस सर्विस मॉड्यूल
-          (जैसे ML Kit मॉडल, स्पीच पैक या नेटवर्क-लिंक्ड सिस्टम घटक) आवश्यकता पड़ने पर अपडेट हो सकें।
+          सभी गणितीय गणनाएँ, कैमरा/गैलरी OCR, हस्तलेखन पहचान और इतिहास संग्रहण 100% आपके डिवाइस पर ही ऑफ़लाइन होते हैं।
+          SigmaMath ऐप में <strong><code>INTERNET</code> या <code>ACCESS_NETWORK_STATE</code> की कोई अनुमति ही नहीं है</strong>।
           SigmaMath आपके समीकरण, फ़ोटो, आवाज़ या स्क्रीन डेटा को किसी सर्वर पर <strong>नहीं</strong> भेजता और इसमें कोई विज्ञापन या ट्रैकिंग SDK नहीं है।
         </span>
       </div>
@@ -148,24 +146,24 @@
             </td>
           </tr>
           <tr>
-            <td><code>FOREGROUND_SERVICE_SPECIAL_USE</code>, <code>FOREGROUND_SERVICE_MEDIA_PROJECTION</code> &amp; <code>POST_NOTIFICATIONS</code></td>
+            <td><code>FOREGROUND_SERVICE_SPECIAL_USE</code> &amp; <code>POST_NOTIFICATIONS</code></td>
             <td>
-              <span data-lang="en">Keeps the active Smart Lens floating bubble responsive with a persistent notification containing a one-tap Stop action. On older Android 8–10 devices without Accessibility screenshot support, <code>MEDIA_PROJECTION</code> is requested strictly on-demand (with Android's system consent dialog) to crop a single math equation in RAM and discard it immediately.</span>
-              <span data-lang="hi">फ़्लोटिंग लेंस सक्रिय रहने के दौरान एक स्थायी नोटिफिकेशन और तुरंत बंद करने का बटन दिखाने के लिए। पुराने Android 8–10 उपकरणों में केवल आपके द्वारा स्क्रीन स्कैन चुनने पर (सिस्टम सहमति डायलॉग के साथ) <code>MEDIA_PROJECTION</code> का उपयोग कर RAM में समीकरण पढ़कर इमेज तुरंत नष्ट कर दी जाती है।</span>
+              <span data-lang="en">Keeps the active Smart Lens floating bubble responsive with a persistent notification containing one-tap Pause and Stop actions. SigmaMath does <strong>not</strong> request <code>MEDIA_PROJECTION</code>.</span>
+              <span data-lang="hi">फ़्लोटिंग लेंस सक्रिय रहने के दौरान एक स्थायी नोटिफिकेशन और 1-टैप रोकें/बंद करें (Pause/Stop) बटन दिखाने के लिए। SigmaMath <code>MEDIA_PROJECTION</code> अनुमति <strong>नहीं</strong> माँगता।</span>
             </td>
           </tr>
           <tr>
             <td><code>AccessibilityService</code> (<a href="/accessibility-disclosure">Full Disclosure</a>)</td>
             <td>
-              <span data-lang="en">Optional feature enabled manually by the user to read math equations strictly on-demand when you aim the Smart Lens or tap Screen Scan, capture ephemeral Area Snips in RAM via ML Kit OCR, and AutoFill answers into input fields. Never passively reads or caches background app content.</span>
-              <span data-lang="hi">उपयोगकर्ता द्वारा सेटिंग्स में मैन्युअल रूप से चालू की जाने वाली वैकल्पिक सुविधा, जो केवल आपके द्वारा लेंस ले जाने या स्क्रीन स्कैन दबाने पर ही गणित पहचानती है, RAM में क्षणिक एरिया स्निप OCR करती है और AutoFill में मदद करती है। यह बैकग्राउंड में अन्य ऐप्स का टेक्स्ट कभी सेव या रिकॉर्ड नहीं करती।</span>
+              <span data-lang="en">Optional read-only feature enabled manually by the user to read visible math equations or study text strictly on-demand when you aim the Smart Lens or tap Screen Scan/Area Snip, process ephemeral crops in RAM via on-device ML Kit OCR, and let you safely 1-tap Copy results to your clipboard. It <strong>never</strong> injects text, auto-fills fields, or clicks in other apps, and never passively caches background app content.</span>
+              <span data-lang="hi">उपयोगकर्ता द्वारा सेटिंग्स में मैन्युअल रूप से चालू की जाने वाली वैकल्पिक रीड-ओनली सुविधा, जो केवल आपके द्वारा लेंस ले जाने या स्क्रीन स्कैन/एरिया स्निप दबाने पर ही टेक्स्ट या गणित पहचानती है, RAM में क्षणिक ऑन-डिवाइस OCR करती है और सुरक्षित 1-टैप कॉपी प्रदान करती है। यह अन्य ऐप्स में कभी भी टेक्स्ट नहीं भरती (कोई ऑटो-फ़िल नहीं) और न ही बैकग्राउंड डेटा सेव करती है।</span>
             </td>
           </tr>
           <tr>
-            <td><code>INTERNET</code> &amp; <code>ACCESS_NETWORK_STATE</code></td>
+            <td><span data-lang="en">Network / Internet Permission</span><span data-lang="hi">नेटवर्क / इंटरनेट अनुमति</span></td>
             <td>
-              <span data-lang="en">Permitted solely for downloading or updating on-device ML Kit models (such as Digital Ink handwriting recognition models for English/Hindi on first use) and system speech/service components. Zero personal user data, equations, or images are collected or uploaded by SigmaMath.</span>
-              <span data-lang="hi">केवल ऑन-डिवाइस ML Kit मॉडल (जैसे पहली बार हैंडराइटिंग उपयोग करने पर English/Hindi Digital Ink मॉडल) और सिस्टम सर्विस मॉड्यूल डाउनलोड/अपडेट करने के लिए अनुमत। SigmaMath द्वारा कोई भी व्यक्तिगत डेटा, समीकरण या इमेज बाहर नहीं भेजी जाती।</span>
+              <span data-lang="en"><strong>Not requested (None).</strong> SigmaMath is built strictly offline with zero <code>INTERNET</code> permission declared in <code>AndroidManifest.xml</code>.</span>
+              <span data-lang="hi"><strong>कोई अनुमति नहीं।</strong> SigmaMath पूरी तरह ऑफ़लाइन है और इसके <code>AndroidManifest.xml</code> में <code>INTERNET</code> अनुमति शामिल नहीं है।</span>
             </td>
           </tr>
         </tbody>
@@ -177,16 +175,17 @@
       </h2>
       <p>
         <span data-lang="en">
-          SigmaMath uses Android's <code>AccessibilityService</code> API strictly to assist users in solving on-screen math expressions and
-          auto-filling calculated results when requested. It is <strong>never</strong> used to monitor user keystrokes, harvest passwords,
-          modify device settings without consent, record calls, or bypass Android privacy controls.
-          When banking, payment, UPI, or financial apps are active on screen, the Smart Lens automatically hides itself and suspends reading.
+          SigmaMath uses Android's <code>AccessibilityService</code> API strictly as a read-only Screen &amp; Audio Math Reader to assist users
+          in understanding on-screen math expressions and safely copying results with 1 tap. It is <strong>never</strong> used to inject text,
+          auto-fill third-party fields, perform automated clicks, monitor keystrokes, harvest passwords, modify device settings without consent,
+          record calls, or bypass Android privacy controls.
+          When banking, payment, UPI, or financial apps are active on screen, the Smart Lens automatically detaches itself and suspends reading.
           See our dedicated <a href="/accessibility-disclosure">Accessibility Disclosure page</a> for full details.
         </span>
         <span data-lang="hi">
-          SigmaMath <code>AccessibilityService</code> API का उपयोग केवल स्क्रीन पर दिख रहे गणित के प्रश्नों को पहचानने और उपयोगकर्ता के अनुरोध पर उत्तर भरने (AutoFill) के लिए करता है।
-          इसका उपयोग कभी भी पासवर्ड पढ़ने, कीस्ट्रोक रिकॉर्ड करने, कॉल रिकॉर्डिंग या बिना अनुमति सेटिंग बदलने के लिए नहीं किया जाता।
-          बैंकिंग, पेमेंट या UPI ऐप्स खुलने पर स्मार्ट लेंस स्वतः छिप जाता है। विस्तृत जानकारी के लिए <a href="/accessibility-disclosure">एक्सेसिबिलिटी प्रकटीकरण पृष्ठ</a> देखें।
+          SigmaMath <code>AccessibilityService</code> API का उपयोग केवल एक रीड-ओनली स्क्रीन व ऑडियो गणित रीडर के रूप में करता है ताकि उपयोगकर्ता स्क्रीन पर दिख रहे गणित के प्रश्नों का समाधान समझ सकें और सुरक्षित रूप से 1-टैप में उत्तर कॉपी कर सकें।
+          इसका उपयोग कभी भी अन्य ऐप्स में टेक्स्ट भरने (ऑटो-फ़िल), स्वचालित क्लिक करने, पासवर्ड पढ़ने, कीस्ट्रोक रिकॉर्ड करने, कॉल रिकॉर्डिंग या बिना अनुमति सेटिंग बदलने के लिए नहीं किया जाता।
+          बैंकिंग, पेमेंट या UPI ऐप्स खुलने पर स्मार्ट लेंस स्वतः हट जाता है। विस्तृत जानकारी के लिए <a href="/accessibility-disclosure">एक्सेसिबिलिटी प्रकटीकरण पृष्ठ</a> देखें।
         </span>
       </p>
 

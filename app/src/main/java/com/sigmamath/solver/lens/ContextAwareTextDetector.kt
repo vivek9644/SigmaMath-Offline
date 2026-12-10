@@ -58,6 +58,14 @@ object ContextAwareTextDetector {
     private val STANDALONE_EQUATION_REGEX = Regex(
         """^\s*(?:[a-zA-Z0-9\s\+\-\*\/×÷\^√π()\[\]{}.,=<>≤≥≈%]+|(?i)(?:det|inv|trace|transpose|sin|cos|tan|log|ln|lim|sum|nCr|nPr)\s*\(.*\))\s*$"""
     )
+    private val QUESTION_START_MARKER_REGEX = Regex(
+        """^\s*(?:q\.?\s*\d{1,3}|question\s*\d{1,3}|ex(?:ercise)?\.?\s*\d{1,3}|प्रश्न\s*\d{1,3}|प्र\.?\s*\d{1,3}|\d{1,3}\s*[\.\)]|\([0-9a-zA-Z]{1,3}\)|[a-zA-Z]\))\s+""",
+        RegexOption.IGNORE_CASE
+    )
+    private val PROMPT_HEADER_ONLY_REGEX = Regex(
+        """^\s*(?:q\.?\s*\d{1,3}|question\s*\d{1,3}|प्रश्न\s*\d{1,3}|solve(?:\s+for\s+[a-zA-Z])?|find(?:\s+the\s+value\s+of)?|evaluate|calculate|simplify|हल\s*करें|मान\s*ज्ञात\s*करें)\s*[:.\-]?\s*$""",
+        RegexOption.IGNORE_CASE
+    )
 
     private data class ClusteredLine(
         val blocks: List<TextBoundingBlock>,
@@ -82,15 +90,12 @@ object ContextAwareTextDetector {
         val anchorText = normalizeWhitespace(anchor.text)
         if (anchorText.isBlank()) return null
 
-        // If the single anchor block contains blank-line-separated paragraphs, isolate the targeted paragraph
-        if (anchor.text.contains(Regex("""\n\s*\n"""))) {
-            val focusedSection = selectSubParagraphByVerticalRatio(anchor.text, anchor.bounds, y)
-            if (focusedSection.isNotBlank()) {
-                return buildClassificationResult(
-                    text = focusedSection,
-                    bounds = Rect(anchor.bounds),
-                    clusteredLineCount = focusedSection.lines().count { it.isNotBlank() }.coerceAtLeast(1)
-                )
+        // If the single anchor block contains multiple lines (\n or \n\s*\n), isolate the exact
+        // targeted sub-paragraph or targeted math/question line under reticle y instead of dumping the whole screen.
+        if (anchor.text.contains('\n')) {
+            val multiLineResult = isolateFromMultiLineAnchor(anchor.text, anchor.bounds, y)
+            if (multiLineResult != null) {
+                return multiLineResult
             }
         }
 
@@ -106,11 +111,13 @@ object ContextAwareTextDetector {
 
         val anchorLine = lines[anchorLineIndex]
 
-        // 1. Standalone symbolic math line (e.g., "2x + 5 = 15" in a list of equations):
-        // Keep exact targeted equation rather than merging adjacent list equations.
+        // 1. Standalone symbolic math line (e.g., "2x + 5 = 15" or "Q2. 4x - 8 = 12" in a list of equations):
+        // Keep exact targeted equation cleanly stripped of numbering rather than merging adjacent list equations.
         if (isStandaloneSymbolicEquation(anchorLine.text)) {
+            val cleanEq = EquationNormalizer.extractCleanMathFromLine(anchorLine.text)
+                ?: EquationNormalizer.normalize(anchorLine.text).ifBlank { anchorLine.text }
             return ContextTextDetectionResult(
-                text = anchorLine.text,
+                text = cleanEq,
                 scope = TextRecognitionScope.MATH,
                 isMath = true,
                 targetX = anchorLine.bounds.centerX(),
@@ -120,17 +127,18 @@ object ContextAwareTextDetector {
             )
         }
 
-        // 2. Expand vertically to adjacent paragraph lines obeying line-spacing & column boundaries
+        // 2. Expand vertically to adjacent paragraph lines obeying line-spacing, column, & question boundaries
         val paragraphLines = expandParagraphLines(lines, anchorLineIndex)
         val mergedParagraphText = joinLinesSmartly(paragraphLines)
         val mergedBounds = unionRects(paragraphLines.map { it.bounds })
 
-        // 3. Check if merged multi-line block is a solvable Math Word Problem
+        // 3. Check if merged multi-line block is a solvable Math Word Problem (without multiple independent equations)
+        val independentMathLinesCount = paragraphLines.count { hasIndependentMathExpression(it.text) }
         val normalizedMerged = EquationNormalizer.normalize(mergedParagraphText).ifBlank { mergedParagraphText }
-        val isMultiLineWordProblem = paragraphLines.size >= 2 && (
-            WordProblemSolver.looksLikeWordProblem(normalizedMerged) ||
-                WordProblemSolver.canSolve(normalizedMerged)
-            )
+        val isMultiLineWordProblem = paragraphLines.size >= 2 &&
+            independentMathLinesCount <= 1 &&
+            (WordProblemSolver.canSolve(normalizedMerged) ||
+                (WordProblemSolver.looksLikeWordProblem(normalizedMerged) && independentMathLinesCount == 0))
         if (isMultiLineWordProblem) {
             return ContextTextDetectionResult(
                 text = mergedParagraphText,
@@ -143,8 +151,23 @@ object ContextAwareTextDetector {
             )
         }
 
-        // 4. If anchor line itself is a clean math expression (and paragraph expansion wasn't a word problem),
-        // prefer the targeted math line cleanly.
+        // 4. Smart Math Line Isolation: if the anchor line itself contains a clean math expression
+        // (e.g., "Q1. Solve 2x + 5 = 15 for x" or "यदि 3x - 7 = 14 है तो x का मान"),
+        // isolate THAT clean math expression instead of merging surrounding worksheet headings/lines!
+        val anchorCleanMath = EquationNormalizer.extractCleanMathFromLine(anchorLine.text)
+        if (!anchorCleanMath.isNullOrBlank()) {
+            return ContextTextDetectionResult(
+                text = anchorCleanMath,
+                scope = TextRecognitionScope.MATH,
+                isMath = true,
+                targetX = anchorLine.bounds.centerX(),
+                targetY = anchorLine.bounds.centerY(),
+                bounds = Rect(anchorLine.bounds),
+                lineCount = 1
+            )
+        }
+
+        // 5. If anchor line itself is a single-line math expression / word problem, keep it focused
         if (EquationNormalizer.isLikelyMathExpression(anchorLine.text) && paragraphLines.size == 1) {
             return ContextTextDetectionResult(
                 text = anchorLine.text,
@@ -223,20 +246,37 @@ object ContextAwareTextDetector {
         }
         if (cleaned.size <= 1) return cleaned
 
-        // Drop coarse ViewGroup container wrappers that enclose tighter child text blocks
+        // Drop coarse container wrappers (ViewGroup, Layout, WebView, ScrollView, CardView,
+        // Compose semantics android.view.View, or any parent strictly enclosing multiple tighter leaf blocks)
         return cleaned.filter { candidate ->
-            val isContainer = candidate.className.contains("ViewGroup", ignoreCase = true) ||
-                candidate.className.contains("Layout", ignoreCase = true)
-            if (!isContainer) {
-                true
-            } else {
-                val enclosesTighterChild = cleaned.any { other ->
-                    other !== candidate &&
-                        candidate.bounds.contains(other.bounds) &&
-                        other.bounds.width().toLong() * other.bounds.height().toLong() <
-                        candidate.bounds.width().toLong() * candidate.bounds.height().toLong()
+            val candArea = candidate.bounds.width().toLong() * candidate.bounds.height().toLong()
+            val isKnownContainer = candidate.className.contains("ViewGroup", ignoreCase = true) ||
+                candidate.className.contains("Layout", ignoreCase = true) ||
+                candidate.className.contains("WebView", ignoreCase = true) ||
+                candidate.className.contains("ScrollView", ignoreCase = true) ||
+                candidate.className.contains("RecyclerView", ignoreCase = true) ||
+                candidate.className.contains("ListView", ignoreCase = true) ||
+                candidate.className.contains("CardView", ignoreCase = true) ||
+                candidate.className.contains("ViewPager", ignoreCase = true) ||
+                candidate.className.equals("android.view.View", ignoreCase = true)
+
+            val strictlyTighterChildren = cleaned.count { other ->
+                if (other === candidate) return@count false
+                val otherArea = other.bounds.width().toLong() * other.bounds.height().toLong()
+                candidate.bounds.contains(other.bounds) && otherArea < candArea
+            }
+
+            when {
+                isKnownContainer && strictlyTighterChildren >= 1 -> false
+                strictlyTighterChildren >= 2 -> {
+                    val significantlySmaller = cleaned.count { other ->
+                        if (other === candidate) return@count false
+                        val otherArea = other.bounds.width().toLong() * other.bounds.height().toLong()
+                        candidate.bounds.contains(other.bounds) && otherArea <= (candArea * 7L) / 10L
+                    }
+                    significantlySmaller < 2
                 }
-                !enclosesTighterChild
+                else -> true
             }
         }
     }
@@ -383,8 +423,28 @@ object ContextAwareTextDetector {
             return false
         }
 
-        // Never merge separate standalone symbolic equations (like a numbered math exercise list)
+        // Never merge MCQ option lines (e.g., "• A) 19", "(B) ₹1,800") into a math question
+        if (EquationNormalizer.isMcqOptionLine(lower.text) || EquationNormalizer.isMcqOptionLine(upper.text)) {
+            return false
+        }
+
+        // Never merge lines below a completed math question ending with '?'
+        if (upper.text.trim().endsWith("?") &&
+            (hasIndependentMathExpression(upper.text) || EquationNormalizer.isLikelyMathExpression(upper.text))
+        ) {
+            return false
+        }
+
+        // Never merge separate standalone symbolic equations or independent worksheet math lines
         if (isStandaloneSymbolicEquation(upper.text) || isStandaloneSymbolicEquation(lower.text)) {
+            return false
+        }
+        if (startsWithQuestionMarker(lower.text)) {
+            return false
+        }
+        val upperHasMath = hasIndependentMathExpression(upper.text)
+        val lowerHasMath = hasIndependentMathExpression(lower.text)
+        if ((upperHasMath && lowerHasMath) || (startsWithQuestionMarker(upper.text) && upperHasMath)) {
             return false
         }
 
@@ -454,22 +514,192 @@ object ContextAwareTextDetector {
         return sb.toString().trim()
     }
 
-    private fun selectSubParagraphByVerticalRatio(rawText: String, bounds: Rect, y: Int): String {
+    /**
+     * Isolates the targeted sub-paragraph or specific targeted line inside a multi-line node
+     * (e.g., a WebView, Notes editor, WhatsApp message, or worksheet TextView containing `\n`).
+     */
+    private fun isolateFromMultiLineAnchor(
+        rawText: String,
+        bounds: Rect,
+        y: Int
+    ): ContextTextDetectionResult? {
+        // 1. If there are blank-line-separated paragraphs, pick the paragraph slice under reticle y first
+        if (rawText.contains(Regex("""\n\s*\n"""))) {
+            val (focusedSection, sectionBounds) = selectSubParagraphWithBounds(rawText, bounds, y)
+            if (focusedSection.isNotBlank()) {
+                // If that chosen paragraph itself contains multiple single-newline math/question lines, drill down!
+                if (focusedSection.contains('\n')) {
+                    val targetedLineResult = isolateSingleNewlineTarget(focusedSection, sectionBounds, y)
+                    if (targetedLineResult != null) return targetedLineResult
+                }
+                val cleanMath = EquationNormalizer.extractCleanMathFromLine(focusedSection)
+                if (!cleanMath.isNullOrBlank() && focusedSection.lines().count { it.isNotBlank() } <= 1) {
+                    return ContextTextDetectionResult(
+                        text = cleanMath,
+                        scope = TextRecognitionScope.MATH,
+                        isMath = true,
+                        targetX = sectionBounds.centerX(),
+                        targetY = sectionBounds.centerY(),
+                        bounds = sectionBounds,
+                        lineCount = 1
+                    )
+                }
+                return buildClassificationResult(
+                    text = focusedSection,
+                    bounds = sectionBounds,
+                    clusteredLineCount = focusedSection.lines().count { it.isNotBlank() }.coerceAtLeast(1)
+                )
+            }
+        }
+
+        // 2. Single-newline multi-line block: isolate targeted math / numbered line cleanly
+        return isolateSingleNewlineTarget(rawText, bounds, y)
+    }
+
+    private fun isolateSingleNewlineTarget(
+        rawText: String,
+        bounds: Rect,
+        y: Int
+    ): ContextTextDetectionResult? {
+        val rawLines = rawText.lines()
+        val nonBlankIndices = rawLines.indices.filter { rawLines[it].isNotBlank() }
+        if (nonBlankIndices.size < 2) return null
+
+        // Count how many distinct numbered/math/MCQ lines exist inside this single TextView
+        val nonBlankLines = nonBlankIndices.map { rawLines[it].trim() }
+        val nonMcqLines = nonBlankLines.filterNot { EquationNormalizer.isMcqOptionLine(it) }
+        val numberedLinesCount = nonMcqLines.count { startsWithQuestionMarker(it) }
+        val mathLinesCount = nonMcqLines.count { hasIndependentMathExpression(it) }
+
+        // If the entire block (excluding any MCQ option lines) is a single coherent word problem
+        // without multiple numbered questions or multiple equations, preserve it cleanly without MCQ noise!
+        if (numberedLinesCount <= 1 && mathLinesCount <= 1 && nonMcqLines.isNotEmpty()) {
+            val joinedNonMcq = nonMcqLines.joinToString(" ")
+            val normAll = EquationNormalizer.normalize(joinedNonMcq)
+            if (WordProblemSolver.canSolve(normAll)) {
+                return ContextTextDetectionResult(
+                    text = normalizeWhitespace(joinedNonMcq),
+                    scope = TextRecognitionScope.MATH,
+                    isMath = true,
+                    targetX = bounds.centerX(),
+                    targetY = bounds.centerY(),
+                    bounds = Rect(bounds),
+                    lineCount = nonMcqLines.size
+                )
+            }
+        }
+
+        // Map reticle Y to the exact visual line index inside bounds
+        val relY = ((y - bounds.top).toFloat() / bounds.height().coerceAtLeast(1).toFloat())
+            .coerceIn(0f, 0.999f)
+        val visualIdx = (relY * rawLines.size).toInt().coerceIn(0, rawLines.lastIndex)
+        val pickedIdx = if (rawLines[visualIdx].isNotBlank()) {
+            visualIdx
+        } else {
+            nonBlankIndices.minByOrNull { abs(it - visualIdx) } ?: return null
+        }
+
+        val lineHeight = (bounds.height().toFloat() / rawLines.size.coerceAtLeast(1)).coerceAtLeast(1f)
+        fun sliceBoundsFor(idx: Int): Rect {
+            val top = (bounds.top + idx * lineHeight).toInt().coerceIn(bounds.top, bounds.bottom)
+            val bottom = (bounds.top + (idx + 1) * lineHeight).toInt().coerceIn(top + 1, bounds.bottom.coerceAtLeast(top + 1))
+            return Rect(bounds.left, top, bounds.right, bottom)
+        }
+
+        val targetLine = rawLines[pickedIdx].trim()
+        val targetSlice = sliceBoundsFor(pickedIdx)
+
+        // A. Direct math line (either standalone equation or line with embedded equation like "Q2. Solve 3x - 4 = 11")
+        val targetCleanMath = EquationNormalizer.extractCleanMathFromLine(targetLine)
+        if (!targetCleanMath.isNullOrBlank()) {
+            return ContextTextDetectionResult(
+                text = targetCleanMath,
+                scope = TextRecognitionScope.MATH,
+                isMath = true,
+                targetX = targetSlice.centerX(),
+                targetY = targetSlice.centerY(),
+                bounds = targetSlice,
+                lineCount = 1
+            )
+        }
+
+        // B. Prompt header right above an equation (e.g., "Solve for x:" -> next line "2x + 5 = 15")
+        if (PROMPT_HEADER_ONLY_REGEX.matches(targetLine)) {
+            val nextNonBlankIdx = nonBlankIndices.firstOrNull { it > pickedIdx && it <= pickedIdx + 2 }
+            if (nextNonBlankIdx != null) {
+                val nextLine = rawLines[nextNonBlankIdx].trim()
+                val nextCleanMath = EquationNormalizer.extractCleanMathFromLine(nextLine)
+                if (!nextCleanMath.isNullOrBlank()) {
+                    val nextSlice = sliceBoundsFor(nextNonBlankIdx)
+                    return ContextTextDetectionResult(
+                        text = nextCleanMath,
+                        scope = TextRecognitionScope.MATH,
+                        isMath = true,
+                        targetX = nextSlice.centerX(),
+                        targetY = nextSlice.centerY(),
+                        bounds = nextSlice,
+                        lineCount = 1
+                    )
+                }
+            }
+        }
+
+        // C. Single-line word problem inside a multi-question list (e.g., "Q1. ...\nQ2. ...")
+        if (numberedLinesCount >= 2 || mathLinesCount >= 1) {
+            if (EquationNormalizer.isLikelyMathExpression(targetLine)) {
+                return ContextTextDetectionResult(
+                    text = targetLine,
+                    scope = TextRecognitionScope.MATH,
+                    isMath = true,
+                    targetX = targetSlice.centerX(),
+                    targetY = targetSlice.centerY(),
+                    bounds = targetSlice,
+                    lineCount = 1
+                )
+            }
+            // Even for a non-math numbered list item, isolate the targeted item rather than dumping the whole list
+            if (numberedLinesCount >= 2) {
+                return buildClassificationResult(
+                    text = targetLine,
+                    bounds = targetSlice,
+                    clusteredLineCount = 1
+                )
+            }
+        }
+
+        return null
+    }
+
+    private fun selectSubParagraphWithBounds(rawText: String, bounds: Rect, y: Int): Pair<String, Rect> {
         val sections = rawText.split(Regex("""\n\s*\n+"""))
             .map { it.trim() }
             .filter { it.isNotBlank() }
-        if (sections.size <= 1) return rawText.trim()
+        if (sections.size <= 1) return rawText.trim() to Rect(bounds)
 
         val relY = ((y - bounds.top).toFloat() / bounds.height().coerceAtLeast(1).toFloat())
             .coerceIn(0f, 0.999f)
         val totalWeights = sections.sumOf { it.length.coerceAtLeast(12) }.toFloat()
         var running = 0f
         for (sec in sections) {
-            val next = running + (sec.length.coerceAtLeast(12) / totalWeights)
-            if (relY <= next) return sec
+            val weight = sec.length.coerceAtLeast(12) / totalWeights
+            val next = running + weight
+            if (relY <= next) {
+                val top = (bounds.top + running * bounds.height()).toInt().coerceIn(bounds.top, bounds.bottom)
+                val bottom = (bounds.top + next * bounds.height()).toInt().coerceIn(top + 1, bounds.bottom.coerceAtLeast(top + 1))
+                return sec to Rect(bounds.left, top, bounds.right, bottom)
+            }
             running = next
         }
-        return sections.last()
+        return sections.last() to Rect(bounds)
+    }
+
+    private fun startsWithQuestionMarker(text: String): Boolean {
+        return QUESTION_START_MARKER_REGEX.containsMatchIn(text)
+    }
+
+    private fun hasIndependentMathExpression(text: String): Boolean {
+        return isStandaloneSymbolicEquation(text) ||
+            EquationNormalizer.extractCleanMathFromLine(text) != null
     }
 
     private fun isStandaloneSymbolicEquation(text: String): Boolean {

@@ -1,10 +1,13 @@
 package com.sigmamath.solver.lens
 
 import android.Manifest
+import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -20,7 +23,7 @@ sealed class VoiceState {
     object Starting : VoiceState()
     object Listening : VoiceState()
     data class Success(val recognizedText: String) : VoiceState()
-    data class Error(val message: String) : VoiceState()
+    data class Error(val message: String, val isOfflinePackIssue: Boolean = false) : VoiceState()
 }
 
 /**
@@ -56,6 +59,39 @@ class FloatingVoiceRecognizer(private val context: Context) {
                 context,
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        /**
+         * Opens Android's Offline Speech Recognition / Voice Input settings screen directly
+         * with graceful fallbacks across OEMs so users can download Hindi/English offline packs.
+         */
+        fun openOfflineSpeechSettings(context: Context): Boolean {
+            val candidates = listOf(
+                Intent().apply {
+                    component = ComponentName(
+                        "com.google.android.googlequicksearchbox",
+                        "com.google.android.voicesearch.greco3.languagepack.InstallActivity"
+                    )
+                },
+                Intent("android.settings.VOICE_INPUT_SETTINGS"),
+                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
+                Intent(Settings.ACTION_LOCALE_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            for (intent in candidates) {
+                try {
+                    if (context !is Activity) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (intent.resolveActivity(context.packageManager) != null) {
+                        context.startActivity(intent)
+                        return true
+                    }
+                } catch (_: Exception) {
+                    // Try next fallback settings screen
+                }
+            }
+            return false
         }
 
         private val ENGLISH_UNITS = mapOf(
@@ -307,48 +343,90 @@ class FloatingVoiceRecognizer(private val context: Context) {
                 .replace(Regex("""(?U)(?<=^|\s)(जेड|ज़ेड)(?=\s|$)"""), "z")
 
             // 1. Multi-word phrases and roots first (prevents partial word collisions)
-            res = res.replace(Regex("""\b(square\s+root\s+of|square\s+root|स्क्वायर\s*रूट|वर्गमूल)\b""", RegexOption.IGNORE_CASE), "sqrt")
-                .replace(Regex("""\b(cube\s+root\s+of|cube\s+root|क्यूब\s*रूट|घनमूल)\b""", RegexOption.IGNORE_CASE), "cbrt")
+            // Tag "square root of" / "cube root of" with temporary markers so we can wrap their arguments in (...)
+            res = res.replace(Regex("""\b(square\s+root\s+of|स्क्वायर\s*रूट\s+ऑफ)\b""", RegexOption.IGNORE_CASE), " __SQRT_OF__ ")
+                .replace(Regex("""\b(square\s+root|स्क्वायर\s*रूट|वर्गमूल)\b""", RegexOption.IGNORE_CASE), " __SQRT__ ")
+                .replace(Regex("""\b(cube\s+root\s+of|क्यूब\s*रूट\s+ऑफ)\b""", RegexOption.IGNORE_CASE), " __CBRT_OF__ ")
+                .replace(Regex("""\b(cube\s+root|क्यूब\s*रूट|घनमूल)\b""", RegexOption.IGNORE_CASE), " __CBRT__ ")
                 .replace(Regex("""\b(percent\s+of|प्रतिशत\s+का)\b""", RegexOption.IGNORE_CASE), "% *")
                 .replace(Regex("""\b(multiplied\s+by)\b""", RegexOption.IGNORE_CASE), "*")
                 .replace(Regex("""\b(divided\s+by)\b""", RegexOption.IGNORE_CASE), "/")
                 .replace(Regex("""\b(equal\s+to|is\s+equal\s+to)\b""", RegexOption.IGNORE_CASE), "=")
                 .replace(Regex("""\b(to\s+the\s+power\s+of|to\s+the\s+power|raised\s+to|की\s+घात)\b""", RegexOption.IGNORE_CASE), "^")
 
-            // 2. High-priority exponents ("squared" and "cubed" BEFORE "square" and "cube")
+            // 2. Convert spoken English/Hindi/Hinglish number words -> digits BEFORE context-aware math rules
+            res = convertSpokenNumbersToDigits(res)
+
+            // 3. Context-aware exponents:
+            // - "squared" and "cubed" are unambiguous exponents.
+            // - Bare "square" / "cube" become ^2 / ^3 ONLY when immediately preceded by a number, single variable, or ')'
+            //   and NOT followed by geometry/word-problem nouns (e.g. "area of square side 5" stays intact!).
             res = res.replace(Regex("""\b(squared)\b""", RegexOption.IGNORE_CASE), "^2")
                 .replace(Regex("""\b(cubed)\b""", RegexOption.IGNORE_CASE), "^3")
-                .replace(Regex("""\b(square)\b""", RegexOption.IGNORE_CASE), "^2")
-                .replace(Regex("""\b(cube)\b""", RegexOption.IGNORE_CASE), "^3")
-                .replace(Regex("""(?U)(?<=^|\s)(स्क्वायर|वर्ग)(?=\s|$)"""), "^2")
-                .replace(Regex("""(?U)(?<=^|\s)(क्यूब|घन)(?=\s|$)"""), "^3")
+                .replace(
+                    Regex("""(?<=\d|\b[a-zA-Z]|\))\s+\b(square)\b(?!\s+(?:side|of|with|has|whose|area|perimeter|feet|ft|meter|meters|m|cm|mm|km|inch|inches|unit|units)\b)""", RegexOption.IGNORE_CASE),
+                    " ^2"
+                )
+                .replace(
+                    Regex("""(?<=\d|\b[a-zA-Z]|\))\s+\b(cube)\b(?!\s+(?:side|of|with|has|whose|area|volume|edge|feet|ft|meter|meters|m|cm|mm|km|inch|inches|unit|units)\b)""", RegexOption.IGNORE_CASE),
+                    " ^3"
+                )
+                .replace(Regex("""(?U)(?<=\d|\)|[a-zA-Z])\s+(स्क्वायर|वर्ग)(?=\s|$)"""), " ^2")
+                .replace(Regex("""(?U)(?<=\d|\)|[a-zA-Z])\s+(क्यूब|घन)(?=\s|$)"""), " ^3")
 
-            // 3. Mathematical operators with strict word boundaries
+            // 4. Mathematical operators with strict word boundaries
+            // Context-aware "over" / "by": only convert to "/" when between numeric/variable math tokens
+            // so phrases like "increased by 20 percent" or "decreased by 10" are preserved intact!
             res = res.replace(Regex("""\b(plus)\b""", RegexOption.IGNORE_CASE), "+")
                 .replace(Regex("""\b(minus)\b""", RegexOption.IGNORE_CASE), "-")
                 .replace(Regex("""\b(times|into)\b""", RegexOption.IGNORE_CASE), "*")
-                .replace(Regex("""\b(over|by)\b""", RegexOption.IGNORE_CASE), "/")
+                .replace(Regex("""(?<=\d|\b[a-zA-Z]|\))\s+\b(over)\b\s+(?=\d|\(|[a-zA-Z]\b)""", RegexOption.IGNORE_CASE), " / ")
+                .replace(Regex("""(?<=\d|\b[a-zA-Z]|\))\s+\b(by)\b\s+(?=\d|\(|[a-zA-Z]\b)""", RegexOption.IGNORE_CASE), " / ")
                 .replace(Regex("""\b(equals)\b""", RegexOption.IGNORE_CASE), "=")
 
-            // 4. Hindi math operator terms (Devanagari Unicode-aware)
+            // 5. Hindi math operator terms (Devanagari Unicode-aware)
             res = res.replace(Regex("""(?U)\b(प्लस|धन|जोड़)\b"""), "+")
                 .replace(Regex("""(?U)\b(माइनस|ऋण|घटा|घटाव)\b"""), "-")
                 .replace(Regex("""(?U)\b(गुणा|गुना)\b"""), "*")
                 .replace(Regex("""(?U)\b(भाग|बटा|बटे)\b"""), "/")
                 .replace(Regex("""(?U)\b(बराबर)\b"""), "=")
 
-            // 5. Convert spoken English/Hindi/Hinglish number words -> digits (e.g., "two x + five = fifteen" -> "2 x + 5 = 15")
-            res = convertSpokenNumbersToDigits(res)
-
             // 6. Hindi math context "का" or "ka" (meaning 'of', e.g. 50 का 20% or 10 ka 5)
-            // Strictly matched only as an isolated word or between numeric/variable tokens to prevent altering words like "विकास"
-            res = res.replace(Regex("""\bka\b""", RegexOption.IGNORE_CASE), "*")
-                .replace(Regex("""(?U)(?<=\d|\)|[a-z])\s*का\s*(?=\d|\(|[a-z])"""), " * ")
-                .replace(Regex("""(?U)(?<=^|\s)का(?=\s|$)"""), "*")
+            // Strictly matched only between numeric/variable tokens to preserve Hindi prose words
+            res = res.replace(Regex("""(?<=\d|%|\)|\b[a-zA-Z])\s*\bka\b\s*(?=\d|\(|[a-zA-Z]\b)""", RegexOption.IGNORE_CASE), " * ")
+                .replace(Regex("""(?U)(?<=\d|%|\)|[a-z])\s*का\s*(?=\d|\(|[a-z])"""), " * ")
+
+            // 7. Restore root markers with clean parentheses:
+            //    "__SQRT_OF__ 16 + 9" -> "sqrt(16 + 9)"
+            //    "__SQRT__ 16" -> "sqrt(16)"
+            res = res.replace(Regex("""\s+"""), " ").trim()
+            res = wrapRootMarker(res, "__SQRT_OF__", "sqrt", captureCompound = true)
+            res = wrapRootMarker(res, "__CBRT_OF__", "cbrt", captureCompound = true)
+            res = wrapRootMarker(res, "__SQRT__", "sqrt", captureCompound = false)
+            res = wrapRootMarker(res, "__CBRT__", "cbrt", captureCompound = false)
 
             // Clean up repeated spaces
             res = res.replace(Regex("""\s+"""), " ").trim()
             return res
+        }
+
+        private fun wrapRootMarker(
+            input: String,
+            marker: String,
+            fnName: String,
+            captureCompound: Boolean
+        ): String {
+            val pattern = if (captureCompound) {
+                // Captures the math expression after "square root of" up to '=' / '<' / '>' / another root marker / end
+                Regex("""${Regex.escape(marker)}\s+([^=<>]+?)(?=\s*(?:[=<>]|__SQRT|__CBRT|$))""")
+            } else {
+                // Captures a single term (parenthesized group, number, variable with optional exponent)
+                Regex("""${Regex.escape(marker)}\s+(\([^)]+\)|[0-9a-zA-Z.]+(?:\^[0-9a-zA-Z.]+)?)""")
+            }
+            return input.replace(pattern) { mr ->
+                val inner = mr.groupValues[1].trim()
+                if (inner.startsWith("(") && inner.endsWith(")")) "$fnName$inner" else "$fnName($inner)"
+            }.replace(marker, fnName)
         }
     }
 
@@ -364,8 +442,9 @@ class FloatingVoiceRecognizer(private val context: Context) {
 
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _voiceState.value = VoiceState.Error(
-                if (isHindi) "इस डिवाइस पर ऑफ़लाइन वॉइस पहचान उपलब्ध नहीं है"
-                else "Speech recognition not available on device"
+                message = if (isHindi) "इस डिवाइस पर ऑफ़लाइन वॉइस पहचान उपलब्ध नहीं है। सेटिंग्स से वॉइस पैक जांचें।"
+                else "Offline speech recognition is not available. Check voice input settings.",
+                isOfflinePackIssue = true
             )
             return
         }
@@ -405,6 +484,11 @@ class FloatingVoiceRecognizer(private val context: Context) {
                     override fun onError(error: Int) {
                         if (sessionId != currentSessionId) return
                         val hi = activeIsHindi
+                        val isOfflinePackIssue = error == SpeechRecognizer.ERROR_NETWORK ||
+                            error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                            error == SpeechRecognizer.ERROR_SERVER ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
                         val message = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH ->
                                 if (hi) "कोई आवाज़ स्पष्ट नहीं सुनी गई। कृपया फिर से बोलें!" else "No speech detected. Try again!"
@@ -419,12 +503,12 @@ class FloatingVoiceRecognizer(private val context: Context) {
                             SpeechRecognizer.ERROR_SERVER,
                             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
                             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
-                                if (hi) "ऑफ़लाइन वॉइस पैक उपलब्ध नहीं है। डिवाइस सेटिंग्स में ऑफ़लाइन स्पीच पैक डाउनलोड करें या टाइप करें।"
-                                else "Offline voice pack unavailable. Download offline speech data in device settings or type your equation."
+                                if (hi) "ऑफ़लाइन वॉइस पैक उपलब्ध नहीं है। नीचे दिए बटन से ऑफ़लाइन स्पीच पैक डाउनलोड करें या टाइप करें।"
+                                else "Offline voice pack unavailable. Download offline speech data in settings below or type your equation."
                             else ->
                                 if (hi) "वॉइस पहचान रुक गई। कृपया पुनः प्रयास करें।" else "Voice recognition stopped."
                         }
-                        _voiceState.value = VoiceState.Error(message)
+                        _voiceState.value = VoiceState.Error(message = message, isOfflinePackIssue = isOfflinePackIssue)
                         destroy()
                     }
 

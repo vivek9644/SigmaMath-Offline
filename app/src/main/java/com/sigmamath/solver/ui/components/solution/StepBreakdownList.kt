@@ -215,9 +215,7 @@ fun StepItemCardView(
 @Composable
 fun TutorFluidStepsCard(
     solution: MathSolution,
-    isHindi: Boolean = true,
-    isSpeaking: Boolean = false,
-    onToggleAudio: () -> Unit = {}
+    isHindi: Boolean = true
 ) {
     val context = LocalContext.current
 
@@ -297,33 +295,18 @@ fun TutorFluidStepsCard(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleAudio,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("btn_tutor_audio_toggle")
-                    ) {
-                        Icon(
-                            imageVector = if (isSpeaking) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (isHindi) "ऑडियो ट्यूटर" else "Audio Tutor",
-                            tint = if (isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { copyFullSolutionWithToast(context, solution, isHindi) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("btn_tutor_copy_full")
-                    ) {
-                        Icon(
-                            Icons.Default.ContentCopy,
-                            contentDescription = if (isHindi) "संपूर्ण हल कॉपी करें" else "Copy Full Solution",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                IconButton(
+                    onClick = { copyFullSolutionWithToast(context, solution, isHindi) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("btn_tutor_copy_full")
+                ) {
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = if (isHindi) "संपूर्ण हल कॉपी करें" else "Copy Full Solution",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 

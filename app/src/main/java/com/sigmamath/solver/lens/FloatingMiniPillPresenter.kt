@@ -30,30 +30,34 @@ internal class FloatingMiniPillPresenter(
     fun presentMathAnswer(detectedMath: String) {
         if (!isActiveAllowed()) return
         val isHi = stateCoordinator.getLanguage() == "hi"
-        val normalized = EquationNormalizer.normalize(detectedMath)
-        val cleanEq = if (normalized.isNotBlank()) normalized else detectedMath.trim()
-        if (cleanEq.isBlank()) return
-
+        val lang = if (isHi) "hi" else "en"
         val myPillEpoch = ++miniPillRequestEpoch
         stateCoordinator.syncMathEngineNow()
 
-        val localSolution = try {
-            val candidate = SmartMathEngine.solveOrNull(cleanEq, if (isHi) "hi" else "en")
+        // First try SmartLensMathExtractor to isolate & verify solvable math even from noisy strings
+        val verifiedMatch = SmartLensMathExtractor.extractBestSolvable(detectedMath, lang)
+        val cleanEq = verifiedMatch?.expression
+            ?: EquationNormalizer.extractCleanMathFromLine(detectedMath)
+            ?: EquationNormalizer.normalize(detectedMath).ifBlank { detectedMath.trim() }
+        if (cleanEq.isBlank()) return
+
+        val instantAnswer = verifiedMatch?.finalAnswer ?: try {
+            val candidate = SmartMathEngine.solveOrNull(cleanEq, lang)
             if (candidate != null &&
                 !SmartMathEngine.isOfflineLimited(candidate) &&
                 SolveMathUseCase.isMathematicallyValid(candidate, cleanEq)
-            ) candidate else null
+            ) candidate.finalAnswer.takeIf { it.isNotBlank() } else null
         } catch (_: Exception) {
             null
         }
 
-        if (localSolution != null && localSolution.finalAnswer.isNotBlank()) {
-            showMiniAnswerPill(cleanEq, localSolution.finalAnswer, isCalculating = false, isError = false)
+        if (!instantAnswer.isNullOrBlank()) {
+            showMiniAnswerPill(cleanEq, instantAnswer, isCalculating = false, isError = false)
             stateCoordinator.executeSolve(cleanEq) { sol ->
                 if (miniPillRequestEpoch == myPillEpoch && isActiveAllowed() && sol != null &&
                     !SmartMathEngine.isOfflineLimited(sol) &&
                     SolveMathUseCase.isMathematicallyValid(sol, cleanEq) &&
-                    sol.finalAnswer.isNotBlank() && sol.finalAnswer != localSolution.finalAnswer
+                    sol.finalAnswer.isNotBlank() && sol.finalAnswer != instantAnswer
                 ) {
                     miniAnswerPillView?.setSolution(cleanEq, sol.finalAnswer, isCalculating = false, isError = false)
                 }

@@ -603,7 +603,33 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         val (w, h) = overlayWindowManager.getDimensionsForMode(mode)
         p.width = w
         p.height = h
+        applyHubFocusabilityFlags(p, mode)
         overlayWindowManager.updateViewLayoutSafe(v, p)
+    }
+
+    private fun applyHubFocusabilityFlags(
+        p: android.view.WindowManager.LayoutParams,
+        mode: FloatingOverlayMode
+    ) {
+        // QUICK_MENU needs IME keyboard focus even when the hub is pinned so users can type/edit equations.
+        val needsKeyboardFocus = mode == FloatingOverlayMode.QUICK_MENU
+        if (isHubPinned && !needsKeyboardFocus) {
+            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()) or
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            p.dimAmount = 0f
+        } else if (isHubPinned && needsKeyboardFocus) {
+            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) and
+                android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+            p.dimAmount = 0f
+            p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        } else {
+            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
+                android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            p.dimAmount = 0.25f
+            if (needsKeyboardFocus) {
+                p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+        }
     }
 
     fun closeHub() {
@@ -668,15 +694,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     pinnedState = nextPinned
                     isHubPinned = nextPinned
                     overlayWindowManager.hubParams?.let { p ->
-                        if (nextPinned) {
-                            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()) or
-                                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            p.dimAmount = 0f
-                        } else {
-                            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
-                                android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
-                            p.dimAmount = 0.25f
-                        }
+                        applyHubFocusabilityFlags(p, stateCoordinator.overlayMode.value)
                         overlayWindowManager.updateViewLayoutSafe(hubView, p)
                     }
                 },
@@ -758,36 +776,71 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         val isHi = stateCoordinator.getLanguage() == "hi"
         val acc = SmartLensAccessibilityService.instance
         if (acc != null) {
-            serviceScope.launch(Dispatchers.Default) {
-                val detected = acc.extractMathEquationsFromScreen().firstOrNull()
-                withContext(Dispatchers.Main) {
-                    if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) return@withContext
-                    if (!detected.isNullOrBlank()) {
-                        openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                        stateCoordinator.executeSolve(detected)
-                        return@withContext
-                    }
-                    acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
-                        try {
-                            val bestMath = SmartLensAccessibilityService.selectBestOcrMathCandidate(recognizedLines.joinToString("\n"))
-                                ?: recognizedLines.firstOrNull { it.isNotBlank() && EquationNormalizer.isLikelyMathExpression(it) }
-                            serviceScope.launch(Dispatchers.Main) {
-                                if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) return@launch
-                                if (!bestMath.isNullOrBlank()) {
-                                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                                    stateCoordinator.executeSolve(EquationNormalizer.normalize(bestMath).ifBlank { bestMath })
-                                } else {
-                                    Toast.makeText(
-                                        this@FloatingSmartLensService,
-                                        if (isHi) "स्क्रीन पर कोई गणित समीकरण नहीं मिला" else "No math detected on screen",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    openHub(FloatingOverlayMode.QUICK_MENU)
-                                }
+            dragController.forceRemoveDragHudTooltip()
+            miniPillPresenter.hide(restoreBubble = false)
+            val prevBubbleVisibility = bubbleView?.visibility ?: View.VISIBLE
+            bubbleView?.visibility = View.GONE
+
+            fun restoreBubbleIfAllowed() {
+                if (isOverlayAllowed() && !lensGestureController.isHiddenForPill) {
+                    bubbleView?.visibility = if (prevBubbleVisibility == View.GONE) View.VISIBLE else prevBubbleVisibility
+                }
+            }
+
+            serviceScope.launch(Dispatchers.Main) {
+                shieldController.awaitCleanCompositorFrames(frameCount = 2)
+                if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) {
+                    restoreBubbleIfAllowed()
+                    return@launch
+                }
+
+                val accCandidates = withContext(Dispatchers.Default) {
+                    acc.extractMathEquationsFromScreen()
+                }
+                if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) {
+                    restoreBubbleIfAllowed()
+                    return@launch
+                }
+
+                val rankedAcc = if (accCandidates.isNotEmpty()) {
+                    SmartLensAccessibilityService.selectBestOcrMathCandidate(accCandidates.joinToString("\n"))
+                        ?: accCandidates
+                            .filter { it.isNotBlank() && EquationNormalizer.isLikelyMathExpression(it) }
+                            .maxByOrNull { candidate ->
+                                val hasEq = if (candidate.contains("=")) 20 else 0
+                                val hasOp = if (Regex("""[+\-*/×÷^√]""").containsMatchIn(candidate)) 10 else 0
+                                hasEq + hasOp + candidate.length.coerceAtMost(40)
                             }
-                        } finally {
-                            try { if (bitmap != null && !bitmap.isRecycled) bitmap.recycle() } catch (_: Exception) {}
+                } else null
+
+                if (!rankedAcc.isNullOrBlank()) {
+                    restoreBubbleIfAllowed()
+                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                    stateCoordinator.executeSolve(rankedAcc)
+                    return@launch
+                }
+
+                acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
+                    try {
+                        val bestMath = SmartLensAccessibilityService.selectBestOcrMathCandidate(recognizedLines.joinToString("\n"))
+                            ?: recognizedLines.firstOrNull { it.isNotBlank() && EquationNormalizer.isLikelyMathExpression(it) }
+                        serviceScope.launch(Dispatchers.Main) {
+                            restoreBubbleIfAllowed()
+                            if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) return@launch
+                            if (!bestMath.isNullOrBlank()) {
+                                openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                                stateCoordinator.executeSolve(EquationNormalizer.normalize(bestMath).ifBlank { bestMath })
+                            } else {
+                                Toast.makeText(
+                                    this@FloatingSmartLensService,
+                                    if (isHi) "स्क्रीन पर कोई गणित समीकरण नहीं मिला" else "No math detected on screen",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                openHub(FloatingOverlayMode.QUICK_MENU)
+                            }
                         }
+                    } finally {
+                        try { if (bitmap != null && !bitmap.isRecycled) bitmap.recycle() } catch (_: Exception) {}
                     }
                 }
             }

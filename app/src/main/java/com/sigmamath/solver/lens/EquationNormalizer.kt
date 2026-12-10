@@ -22,13 +22,61 @@ object EquationNormalizer {
 
     // Question prefix cleanup regexes (English & Hindi)
     private val QUESTION_PREFIXES = Regex(
-        """^(what\s+is\s+(the\s+)?(value|result)\s+of(\s+the\s+(expression|equation))?|evaluate(\s+the\s+expression)?|find(\s+the\s+value\s+of)?|solve(\s+for\s+[a-zA-Z]|\s+the\s+equation)?|calculate|simplify|determine|example|ex\.?|उदाहरण|सत्यापन|कैप्चा|captcha|verification|मान\s*ज्ञात\s*कीजिए|हल\s*कीजिए|सरल\s*कीजिए|समीकरण|का\s*मान\s*क्या\s*है|उत्तर\s*बताएं)\s*[:=\-]?\s*""",
+        """^(what\s+is\s+(the\s+)?(value|result)\s+of(\s+the\s+(expression|equation))?|evaluate(\s+the\s+(expression|equation|value\s+of))?|find(\s+the\s+(value|solution|root|roots)\s+of|\s+[a-zA-Z]\s+(?:if|when|from))?|solve(\s+for\s+[a-zA-Z]|\s+the\s+(equation|expression|following))?|calculate(\s+the\s+(value|result)\s+of)?|simplify(\s+the\s+expression)?|determine(\s+the\s+value\s+of)?|compute|given\s+that|if|example|ex\.?|ans(?:wer)?|उदाहरण|सत्यापन|कैप्चा|captcha|verification|यदि|अगर|मान\s*ज्ञात\s*(?:कीजिए|करें|करो)|हल\s*(?:कीजिए|करें|करो)|सरल\s*(?:कीजिए|करें|करो)|समीकरण|का\s*मान\s*क्या\s*है|उत्तर\s*बताएं)\s*[:=\-,]?\s*""",
         RegexOption.IGNORE_CASE
     )
 
     private val LEADING_NUMBERING = Regex(
-        """^\s*(q(\.|uestion)?\s*\d{1,3}|exercise\s*\d{1,3}|\d{1,3}\.|\d{1,3}\)|\([0-9a-zA-Z]+\)|[a-zA-Z][\.\)])\s*[:\-]?\s*""",
+        """^\s*(q(?:\.|uestion)?\s*\d{1,3}[\.\)]?|प्रश्न\s*\d{1,3}[\.\)]?|प्र\.?\s*\d{1,3}[\.\)]?|exercise\s*\d{1,3}[\.\)]?|ex\.?\s*\d{1,3}[\.\)]?|\d{1,3}\.|\d{1,3}\)|\([0-9a-zA-Z]{1,3}\)|[a-zA-Z][\.\)])\s*[:\-]?\s*""",
         RegexOption.IGNORE_CASE
+    )
+
+    private val TRAILING_INSTRUCTION_NOISE = Regex(
+        """\s*(?:(?:,\s*)?(?:for\s+[a-zA-Z](?:\s*,\s*[a-zA-Z])*|where\s+.*|when\s+.*|find\s+[a-zA-Z].*)|(?:हो\s*तो|है\s*तो|तो)\s*.*|(?:का\s*मान\s*(?:ज्ञात|बताइए|निकालें|क्या\s*है).*|(?:को\s*)?(?:हल|सरल)\s*(?:करें|कीजिए|करो).*)|(?:\((?:cbse|ncert|icse|ssc|rrb|jee|neet|class|board|marks?|exam)[^)]*\))|(?:\[\s*\d+\s*(?:marks?|अंक)\s*\]))\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // MCQ option line detector (e.g., "• A) 19", "A) ₹1,750", "(B) 13", "c. 10", "Option A: 19")
+    private val MCQ_OPTION_LINE_REGEX = Regex(
+        """^\s*(?:[•●○▪▫◦\-–—\*]\s*)?(?:\([A-Ea-e]\)|[A-Ea-e][\)\.]|option\s+[A-Ea-e]\s*[:\.\-]?)\s+\S+.*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Trailing MCQ option block glued onto the end of a question line (e.g., "... - 5? • A) 19 • B) 13" or "... - 5? * A) 19")
+    private val TRAILING_MCQ_AFTER_QUESTION_REGEX = Regex(
+        """(?<=[?।!])\s*(?:[•●○▪▫◦\-–—\*]\s*)?(?:\([A-Ea-e]\)|[A-Ea-e][\)\.]|option\s+[A-Ea-e]\s*[:\.\-]?)\s+.*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val TRAILING_BULLET_MCQ_REGEX = Regex(
+        """\s+[•●○▪▫◦]\s*(?:\([A-Ea-e]\)|[A-Ea-e][\)\.]|option\s+[A-Ea-e]\s*[:\.\-]?)\s+.*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val TRAILING_MULTI_MCQ_REGEX = Regex(
+        """\s+(?:\([A-Ea-e]\)|[A-Ea-e]\))\s+[^\n]{1,40}\s+(?:\([B-Eb-e]\)|[B-Eb-e]\))\s+.*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val EMBEDDED_EQUATION_REGEX = Regex(
+        """(?:(?<![a-zA-Z0-9])[-+]?\s*(?:(?:sin|cos|tan|log\d*|ln|sqrt|abs)\s*\([^)]+\)|[0-9a-zA-Z√π()\[\].\s]+(?:[+\-*/×÷^]\s*[0-9a-zA-Z√π()\[\].\s]+)*)\s*(?:=|<=|>=|≤|≥)\s*[-+]?\s*(?:(?:sin|cos|tan|log\d*|ln|sqrt|abs)\s*\([^)]+\)|[0-9a-zA-Z√π()\[\].\s]+(?:[+\-*/×÷^]\s*[0-9a-zA-Z√π()\[\].\s]+)*))""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val EMBEDDED_FUNCTION_CALL_REGEX = Regex(
+        """(?i)\b(?:det|inv|trace|transpose|rref|d/dx|integrate|lim|sum|product|ncr|npr|gcd|lcm|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|log\d*|ln|sqrt|abs)\s*\([^)]+\)(?:\s*[+\-*/×÷^]\s*(?:(?:sin|cos|tan|log\d*|ln|sqrt|abs)\s*\([^)]+\)|[0-9a-zA-Z√π().]+))*"""
+    )
+
+    private val EMBEDDED_ARITHMETIC_REGEX = Regex(
+        """(?<![a-zA-Z0-9.])[-+]?(?:\(\s*[-+]?\d+(?:\.\d+)?(?:\s*[+\-*/×÷^]\s*[-+]?\d+(?:\.\d+)?)+\s*\)|√\s*\(?\s*\d+(?:\.\d+)?\s*\)?|\d+(?:\.\d+)?)(?:\s*[+\-*/×÷^]\s*(?:\(\s*[-+]?\d+(?:\.\d+)?(?:\s*[+\-*/×÷^]\s*[-+]?\d+(?:\.\d+)?)+\s*\)|√\s*\(?\s*\d+(?:\.\d+)?\s*\)?|\d+(?:\.\d+)?))+"""
+    )
+
+    private val EMBEDDED_PERCENT_REGEX = Regex(
+        """(?i)\b\d+(?:\.\d+)?\s*%\s*(?:of|का)\s*\d+(?:\.\d+)?\b"""
+    )
+
+    private val PURE_MATH_SPAN_ALLOWED_WORDS = setOf(
+        "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+        "log", "ln", "sqrt", "det", "inv", "trace", "transpose", "rref",
+        "lim", "sum", "product", "integrate", "ncr", "npr", "gcd", "lcm", "abs", "mod", "pi", "inf", "of"
     )
 
     private val WORD_PROBLEM_KEYWORDS = listOf(
@@ -174,6 +222,26 @@ object EquationNormalizer {
     }
 
     /**
+     * Detects whether a single line is a Multiple-Choice Quiz option (e.g. `"• A) 19"`, `"(B) ₹1,800"`).
+     */
+    fun isMcqOptionLine(line: String): Boolean {
+        val t = line.trim()
+        if (t.isBlank() || t.length > 90) return false
+        return MCQ_OPTION_LINE_REGEX.matches(t)
+    }
+
+    /**
+     * Strips trailing MCQ option noise glued onto a question (e.g. `"12 + 24 ÷ 4 × 2 - 5? • A) 19"` -> `"12 + 24 ÷ 4 × 2 - 5?"`).
+     */
+    fun stripTrailingMcqOptions(raw: String): String {
+        var text = raw.trim()
+        text = text.replace(TRAILING_MCQ_AFTER_QUESTION_REGEX, "").trim()
+        text = text.replace(TRAILING_BULLET_MCQ_REGEX, "").trim()
+        text = text.replace(TRAILING_MULTI_MCQ_REGEX, "").trim()
+        return text
+    }
+
+    /**
      * Normalizes and cleans raw OCR or Accessibility text into a standardized math formula string.
      */
     fun normalize(raw: String): String {
@@ -181,16 +249,28 @@ object EquationNormalizer {
             .replace(Regex("""\s+"""), " ")
             .trim()
 
-        // 1. Strip leading numbering and labels (e.g. "Q1. ", "12) ", "(a) ")
+        // 0. Strip trailing MCQ options BEFORE any bullet-to-multiply conversion (fixes "? • A) 19" -> "? * A) 19")
+        text = stripTrailingMcqOptions(text)
+
+        // 0b. Strip stray leading list bullets (•, ●, ○, ▪, ▫)
+        text = text.replace(Regex("""^[•●○▪▫◦]+\s*"""), "").trim()
+
+        // 1. Strip leading numbering and labels (e.g. "Q1. ", "12) ", "(a) ", "प्रश्न 1: ")
         text = text.replace(LEADING_NUMBERING, "")
 
-        // 2. Strip leading conversational/question prefixes
-        text = text.replace(QUESTION_PREFIXES, "")
+        // 2. Strip leading conversational/question prefixes (loop up to 2x for "Q1. Solve for x: ...")
+        repeat(2) {
+            val stripped = text.replace(QUESTION_PREFIXES, "").trim()
+            if (stripped.isNotBlank() && stripped != text) {
+                text = stripped
+            }
+        }
 
         // 3. Normalize Multilingual / Indic Numerals (Bengali, Hindi/Devanagari, Tamil, Urdu/Arabic)
         text = normalizeIndicNumerals(text)
 
         // 4. Normalize Unicode math symbols (preserve square brackets for matrix notation like det([1,2;3,4]))
+        //    Only convert '•'/'·' to '*' when sandwiched between real math operands (NEVER list bullets!).
         val isMatrixSyntax = Regex("""(?i)\b(det|inv|trace|transpose|rref)\s*\(|\[[^\]]*;[^\]]*\]""").containsMatchIn(text)
         text = text
             .replace("×", "*")
@@ -198,8 +278,9 @@ object EquationNormalizer {
             .replace("−", "-")
             .replace("—", "-")
             .replace("–", "-")
-            .replace("•", "*")
-            .replace("·", "*")
+            .replace(Regex("""(?<=[\d\)a-zA-Z])\s*[•·]\s*(?=[\d\(a-zA-Z](?!\)))"""), "*")
+            .replace(Regex("""[•●○▪▫◦]"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .let { if (isMatrixSyntax) it else it.replace("[", "(").replace("]", ")") }
             .replace("{", "(")
             .replace("}", ")")
@@ -228,6 +309,160 @@ object EquationNormalizer {
         }
 
         return text.trim()
+    }
+
+    /**
+     * Extracts a clean, standalone mathematical equation or expression embedded inside a noisy line
+     * (e.g., `"Q1. Solve 2x + 5 = 15 for x"` -> `"2x + 5 = 15"`,
+     * `"यदि 3x - 7 = 14 है तो x का मान ज्ञात करें"` -> `"3x - 7 = 14"`,
+     * `"25 × 4 + 10 = ? (CBSE 2024)"` -> `"25 * 4 + 10"`).
+     * Returns `null` for plain prose sentences without a genuine symbolic math expression.
+     */
+    fun extractCleanMathFromLine(raw: String): String? {
+        return extractCandidateMathSpans(raw).firstOrNull()
+    }
+
+    /**
+     * Returns an ordered list of clean symbolic math candidates extracted from [raw]
+     * (highest-confidence equations first, followed by math function calls, arithmetic, and percentages).
+     * Strictly rejects dates, times, phone numbers, URLs, and plain non-math prose.
+     */
+    fun extractCandidateMathSpans(raw: String): List<String> {
+        val trimmed = raw.replace("\n", " ").replace(Regex("""\s+"""), " ").trim()
+        if (trimmed.length < 2 || trimmed.length > 600) return emptyList()
+        if (DATE_PATTERN.matcher(trimmed).matches() ||
+            TIME_PATTERN.matcher(trimmed).matches() ||
+            PHONE_PATTERN.matcher(trimmed).matches() ||
+            SIMPLE_BULLET.matcher(trimmed).matches()
+        ) {
+            return emptyList()
+        }
+
+        val results = LinkedHashSet<String>()
+
+        // 1. Strip both leading & trailing prompt noise from normalized text
+        val normalized = normalize(trimmed)
+        val stripped = stripTrailingInstructionNoise(normalized)
+        if (isCleanSymbolicMathCandidate(stripped)) {
+            results.add(stripped)
+        }
+        if (isCleanSymbolicMathCandidate(normalized)) {
+            results.add(normalized)
+        }
+
+        // Normalize Indic digits & math symbols on the full string for span scanning
+        val scanBase = normalizeIndicNumerals(trimmed)
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace("−", "-")
+            .replace("—", "-")
+            .replace("–", "-")
+            .replace("²", "^2")
+            .replace("³", "^3")
+            .replace("⁴", "^4")
+            .replace("⁵", "^5")
+
+        // 2. Embedded algebraic / numeric equations (`LHS = RHS`)
+        EMBEDDED_EQUATION_REGEX.findAll(scanBase)
+            .map { cleanExtractedSpan(it.value) }
+            .filter { isCleanSymbolicMathCandidate(it) }
+            .sortedByDescending { it.length }
+            .forEach { results.add(it) }
+
+        // 3. Embedded math function calls (`sin(30) + cos(60)`, `det([1,2;3,4])`, `sqrt(144)`)
+        EMBEDDED_FUNCTION_CALL_REGEX.findAll(scanBase)
+            .map { cleanExtractedSpan(it.value) }
+            .filter { isCleanSymbolicMathCandidate(it) }
+            .sortedByDescending { it.length }
+            .forEach { results.add(it) }
+
+        // 4. Embedded percentage expressions (`15% of 240`)
+        EMBEDDED_PERCENT_REGEX.findAll(scanBase)
+            .map { it.value.trim() }
+            .filter { it.isNotBlank() }
+            .forEach { results.add(it) }
+
+        // 5. Embedded arithmetic expressions (`(25 + 15) * 4`, `12^2 - 44`)
+        EMBEDDED_ARITHMETIC_REGEX.findAll(scanBase)
+            .map { cleanExtractedSpan(it.value) }
+            .filter { candidate ->
+                !DATE_PATTERN.matcher(candidate).matches() &&
+                    !PHONE_PATTERN.matcher(candidate).matches() &&
+                    isCleanSymbolicMathCandidate(candidate)
+            }
+            .sortedByDescending { it.length }
+            .forEach { results.add(it) }
+
+        return results.toList()
+    }
+
+    private fun stripTrailingInstructionNoise(input: String): String {
+        var cur = input.trim()
+        repeat(2) {
+            val next = cur.replace(TRAILING_INSTRUCTION_NOISE, "").trim()
+                .replace(Regex("""=\s*[\?_]+$"""), "").trim()
+                .replace(Regex("""[,\.\?\:\;]+$"""), "").trim()
+            if (next.isNotBlank() && next != cur) {
+                cur = next
+            }
+        }
+        return cur
+    }
+
+    private fun cleanExtractedSpan(span: String): String {
+        var s = span.trim()
+            .replace(Regex("""=\s*[\?_]+$"""), "").trim()
+            .replace(Regex("""^[,.;:]+|[,.;:?]+$"""), "").trim()
+        // Balance unmatched outer parentheses/brackets left over from surrounding prose like "(2x + 5 = 15)"
+        while (s.startsWith("(") && s.endsWith(")") && hasBalancedParens(s.substring(1, s.length - 1))) {
+            s = s.substring(1, s.length - 1).trim()
+        }
+        val openCount = s.count { it == '(' }
+        val closeCount = s.count { it == ')' }
+        if (closeCount > openCount && s.endsWith(")")) {
+            s = s.dropLast(closeCount - openCount).trim()
+        } else if (openCount > closeCount && s.startsWith("(")) {
+            s = s.drop(openCount - closeCount).trim()
+        }
+        return normalize(s)
+    }
+
+    private fun hasBalancedParens(s: String): Boolean {
+        var depth = 0
+        for (ch in s) {
+            if (ch == '(') depth++
+            else if (ch == ')') {
+                depth--
+                if (depth < 0) return false
+            }
+        }
+        return depth == 0
+    }
+
+    private fun isCleanSymbolicMathCandidate(candidate: String): Boolean {
+        val s = candidate.trim()
+        if (s.length < 2 || s.length > 180) return false
+        if (s.contains('?')) return false
+        if (!hasBalancedParens(s)) return false
+        if (DATE_PATTERN.matcher(s).matches() ||
+            TIME_PATTERN.matcher(s).matches() ||
+            PHONE_PATTERN.matcher(s).matches()
+        ) return false
+        // Reject Devanagari prose mixed into a symbolic span
+        if (s.any { it in '\u0900'..'\u0965' || it in '\u0970'..'\u097F' }) return false
+
+        // Must contain at least one digit or math constant/variable AND a real math operator or function call
+        val hasDigits = s.any { it.isDigit() }
+        val hasMathFunc = Regex("""(?i)\b(?:sin|cos|tan|cot|sec|csc|log\d*|ln|sqrt|det|inv|trace|transpose|rref|d/dx|integrate|lim|sum|product|ncr|npr|gcd|lcm|abs)\s*\(""").containsMatchIn(s)
+        val hasOp = Regex("""[+*×÷^=√π∫≤≥<>]|(?<=[\d\)\]])\s*[-/]\s*(?=[\d\(\[a-zA-Z])|(?<![a-zA-Z])[xyzXYZ]\s*[-/]\s*(?=[\d\(\[xyzXYZ](?![a-zA-Z]))""").containsMatchIn(s)
+        if (!hasOp && !hasMathFunc) return false
+        if (!hasDigits && !hasMathFunc) return false
+
+        // Reject if it contains regular English prose words (2+ letter words outside math functions)
+        val nonMathWords = Regex("""[a-zA-Z]{2,}""").findAll(s).count { match ->
+            match.value.lowercase() !in PURE_MATH_SPAN_ALLOWED_WORDS
+        }
+        return nonMathWords == 0
     }
 
     /**

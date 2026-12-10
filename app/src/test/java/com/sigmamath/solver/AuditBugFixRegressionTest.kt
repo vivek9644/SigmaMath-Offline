@@ -154,4 +154,68 @@ class AuditBugFixRegressionTest {
         receiver.onReceive(context, forgedIntent)
         assertEquals(0, widgetPrefs.getInt("formula_offset", 0))
     }
+
+    @Test
+    fun smartMathEngine_rejectsMalformedMcqAndQuestionMarkExpressionsInsteadOfFabricatingAnswer() {
+        val mcqGarbage = SmartMathEngine.solve("12 + 24 / 4 * 2 - 5? * A) 19", "en")
+        assertEquals(
+            "Malformed MCQ fragment must return OFFLINE_UNSOLVABLE_CATEGORY, never a fabricated answer like 'a + 56'",
+            SmartMathEngine.OFFLINE_UNSOLVABLE_CATEGORY,
+            mcqGarbage.category
+        )
+        assertFalse(mcqGarbage.finalAnswer.contains("a + 56", ignoreCase = true))
+
+        val questionMarkEq = SmartMathEngine.solve("2x + ? = 10", "en")
+        assertEquals(
+            "Equation with '?' must not fabricate a linear solution",
+            SmartMathEngine.OFFLINE_UNSOLVABLE_CATEGORY,
+            questionMarkEq.category
+        )
+
+        // Valid linear algebra, equations, and inequalities with division must still solve accurately via AST
+        val validSimplify = SmartMathEngine.solve("3(y - 4) + 2(2y + 1)", "en")
+        assertNotEquals(SmartMathEngine.OFFLINE_UNSOLVABLE_CATEGORY, validSimplify.category)
+        assertTrue(
+            "Expected 7y - 10, got ${validSimplify.finalAnswer}",
+            validSimplify.finalAnswer.replace(" ", "").contains("7y-10")
+        )
+
+        val validInequality = SmartMathEngine.solve("2x / 3 < 6", "en")
+        assertNotEquals(SmartMathEngine.OFFLINE_UNSOLVABLE_CATEGORY, validInequality.category)
+        assertTrue(
+            "Expected x < 9, got ${validInequality.finalAnswer}",
+            validInequality.finalAnswer.replace(" ", "").contains("x<9")
+        )
+    }
+
+    @Test
+    fun voiceNormalizer_preservesWordProblemsAndWrapsRootsAndConvertsMultiDigitTokens() {
+        val wordProblemBy = com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput("increased by 20 percent")
+        assertFalse("'increased by 20 percent' must not turn 'by' into '/': $wordProblemBy", wordProblemBy.contains("/"))
+
+        val wordProblemSquare = com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput("area of square side 5")
+        assertFalse("'area of square side 5' must not turn 'square' into '^2': $wordProblemSquare", wordProblemSquare.contains("^2"))
+
+        assertEquals(
+            "sqrt(16 + 9)",
+            com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput("square root of 16 plus 9")
+        )
+        assertEquals(
+            "10 / 2",
+            com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput("ten over two")
+        )
+        assertEquals(
+            "12 ^2",
+            com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput("twelve square")
+        )
+    }
+
+    @Test
+    fun audioTutor_formatsFractionWithVariableCleanlyInEnglishAndHindi() {
+        val en = com.sigmamath.solver.core.audio.AudioTutorEngine.formatSpeechText("x / 2", isHi = false)
+        assertTrue("Expected 'over' in English speech output, got: $en", en.contains("over"))
+
+        val hi = com.sigmamath.solver.core.audio.AudioTutorEngine.formatSpeechText("x / 2", isHi = true)
+        assertTrue("Expected 'बटा' in Hindi speech output, got: $hi", hi.contains("बटा"))
+    }
 }

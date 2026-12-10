@@ -408,9 +408,9 @@ class OverlayWindowManager(private val context: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val maxHudW = (screenWidth - cutoutInsetLeft - cutoutInsetRight - dpToPx(16f)).coerceAtLeast(dpToPx(180f))
-        val hudW = dpToPx(260f).coerceAtMost(maxHudW)
-        val estimatedHudH = dpToPx(78f)
+        val maxHudW = (screenWidth - cutoutInsetLeft - cutoutInsetRight - dpToPx(16f)).coerceAtLeast(dpToPx(200f))
+        val hudW = dpToPx(284f).coerceAtMost(maxHudW)
+        val estimatedHudH = dpToPx(84f)
         val minX = cutoutInsetLeft + dpToPx(8f)
         val maxX = (screenWidth - cutoutInsetRight - hudW - dpToPx(8f)).coerceAtLeast(minX)
         val hudX = (bubbleX - hudW / 2).coerceIn(minX, maxX)
@@ -426,7 +426,7 @@ class OverlayWindowManager(private val context: Context) {
         val hudY = preferredY.coerceIn(minY, maxY)
 
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            hudW,
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -449,9 +449,9 @@ class OverlayWindowManager(private val context: Context) {
     ) {
         val p = hudParams ?: return
         val v = hudView ?: return
-        val maxHudW = (screenWidth - cutoutInsetLeft - cutoutInsetRight - dpToPx(16f)).coerceAtLeast(dpToPx(180f))
-        val hudW = (v.width.takeIf { it > 0 } ?: dpToPx(260f)).coerceAtMost(maxHudW)
-        val hudH = v.height.takeIf { it > 0 } ?: dpToPx(78f)
+        val maxHudW = (screenWidth - cutoutInsetLeft - cutoutInsetRight - dpToPx(16f)).coerceAtLeast(dpToPx(200f))
+        val hudW = (p.width.takeIf { it > 0 } ?: v.width.takeIf { it > 0 } ?: dpToPx(284f)).coerceAtMost(maxHudW)
+        val hudH = v.height.takeIf { it > 0 } ?: dpToPx(84f)
 
         val minX = cutoutInsetLeft + dpToPx(8f)
         val maxX = (screenWidth - cutoutInsetRight - hudW - dpToPx(8f)).coerceAtLeast(minX)

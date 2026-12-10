@@ -202,9 +202,7 @@ fun SolutionCard(
             0 -> {
                 TutorFluidStepsCard(
                     solution = displaySolution,
-                    isHindi = isHindi,
-                    isSpeaking = isSpeaking || isAudioPaused,
-                    onToggleAudio = { onToggleAudio(displaySolution) }
+                    isHindi = isHindi
                 )
             }
             2 -> {
@@ -217,9 +215,7 @@ fun SolutionCard(
                 AnswerHeroCard(
                     solution = displaySolution,
                     activeMethodName = activeMethodName,
-                    isHindi = isHindi,
-                    isSpeaking = isSpeaking || isAudioPaused,
-                    onToggleAudio = { onToggleAudio(displaySolution) }
+                    isHindi = isHindi
                 )
                 InteractiveStepPlaybackTutor(
                     steps = activeSteps,

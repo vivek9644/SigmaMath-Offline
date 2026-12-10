@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -417,15 +418,30 @@ internal fun QuickSolverInputSurface(
         }
     }
 
+    var offlineVoiceError by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(voiceState) {
         when (val st = voiceState) {
+            is VoiceState.Starting,
+            is VoiceState.Listening -> {
+                offlineVoiceError = null
+            }
             is VoiceState.Success -> {
+                offlineVoiceError = null
                 inputEquation = st.recognizedText
                 voiceRecognizer.resetState()
-                onSolveEquation(st.recognizedText)
+                Toast.makeText(
+                    context,
+                    if (isHindi) "सुना गया — जांचें और 'हल करें' दबाएँ" else "Heard — review and tap Solve",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             is VoiceState.Error -> {
-                Toast.makeText(context, st.message, Toast.LENGTH_SHORT).show()
+                if (st.isOfflinePackIssue) {
+                    offlineVoiceError = st.message
+                } else {
+                    Toast.makeText(context, st.message, Toast.LENGTH_SHORT).show()
+                }
                 voiceRecognizer.resetState()
             }
             else -> Unit
@@ -454,6 +470,45 @@ internal fun QuickSolverInputSurface(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
+            }
+        }
+
+        if (offlineVoiceError != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = cs.secondaryContainer.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, cs.secondary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = offlineVoiceError.orEmpty(),
+                        color = cs.onSecondaryContainer,
+                        fontSize = 11.sp
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            offlineVoiceError = null
+                            FloatingVoiceRecognizer.openOfflineSpeechSettings(context)
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("floating_voice_offline_pack_btn")
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isHindi) "ऑफ़लाइन वॉइस पैक सेटिंग्स" else "Offline Voice Pack Settings",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
 

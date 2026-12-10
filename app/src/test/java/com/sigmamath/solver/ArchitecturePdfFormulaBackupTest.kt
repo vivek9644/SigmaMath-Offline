@@ -263,8 +263,11 @@ class ArchitecturePdfFormulaBackupTest {
         assertEquals(0, dupImport.importedProblems)
         assertEquals(1, dupImport.skippedDuplicates)
 
-        // Clear history, then restore from backup -> should restore 1 problem
+        // Default clearHistory protects favorites; includeFavorites = true wipes everything before restore
         repository.clearHistory()
+        assertEquals(1, db.problemDao().getAllProblemsSnapshot().size)
+
+        repository.clearHistory(includeFavorites = true)
         assertEquals(0, db.problemDao().getAllProblemsSnapshot().size)
 
         val restored = repository.importHistoryFromJson(exportedJson)

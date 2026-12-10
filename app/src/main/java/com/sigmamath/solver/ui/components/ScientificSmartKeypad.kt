@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,11 +40,20 @@ fun ScientificSmartKeypad(
     isHindi: Boolean = true,
     angleUnit: String = "DEG",
     onToggleAngleUnit: (() -> Unit)? = null,
-    onReplaceAndSolve: ((String) -> Unit)? = null
+    onReplaceEquation: ((String) -> Unit)? = null,
+    onReplaceAndSolve: ((String) -> Unit)? = null,
+    onOpenMatrixBuilder: (() -> Unit)? = null
 ) {
+    val replacePreset: (String) -> Unit = { expr ->
+        if (onReplaceEquation != null) {
+            onReplaceEquation(expr)
+        } else {
+            onClear()
+            onKeyPress(expr)
+        }
+    }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showMatrixBuilder by remember { mutableStateOf(false) }
-    var showFractionBuilder by remember { mutableStateOf(false) }
+    var showLocalMatrixBuilder by remember { mutableStateOf(false) }
 
     val tabTitles = if (isHindi) {
         listOf("अंक", "बीजगणित", "कलन", "त्रिकोणमिति", "स्थिरांक")
@@ -145,80 +153,6 @@ fun ScientificSmartKeypad(
             }
         }
 
-        // 1.5 Visual Builders Strip (1-tap Fraction □/□ & Matrix 2×2 / 3×3 popups)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Surface(
-                onClick = { showFractionBuilder = true },
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .testTag("keypad_open_fraction_builder")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                ) {
-                    Text(
-                        text = "□/□",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isHindi) "भिन्न टेम्पलेट" else "Fraction Builder",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Surface(
-                onClick = { showMatrixBuilder = true },
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
-                    .testTag("keypad_open_matrix_builder")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.GridOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = if (isHindi) "आव्यूह 2×2 / 3×3" else "Matrix 2×2 / 3×3",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
         // Sub-symbol mini popup bar if active
         if (activeSubSymbols != null) {
             Surface(
@@ -279,15 +213,15 @@ fun ScientificSmartKeypad(
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
             }
-            1 -> TabAlgebra(onKeyPress, onBackspace, onClear) { key, subs ->
+            1 -> TabAlgebra(onKeyPress, replacePreset, onBackspace, onClear) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
             }
-            2 -> TabCalculus(onKeyPress, onBackspace, onClear) { key, subs ->
+            2 -> TabCalculus(onKeyPress, replacePreset, onBackspace, onClear) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
             }
-            3 -> TabTrigonometry(onKeyPress, onBackspace, onClear) { key, subs ->
+            3 -> TabTrigonometry(onKeyPress, replacePreset, onBackspace, onClear) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
             }
@@ -295,7 +229,13 @@ fun ScientificSmartKeypad(
                 onKeyPress = onKeyPress,
                 onBackspace = onBackspace,
                 onClear = onClear,
-                onOpenMatrixBuilder = { showMatrixBuilder = true }
+                onOpenMatrixBuilder = {
+                    if (onOpenMatrixBuilder != null) {
+                        onOpenMatrixBuilder()
+                    } else {
+                        showLocalMatrixBuilder = true
+                    }
+                }
             ) { key, subs ->
                 activeSubSymbolKey = key
                 activeSubSymbols = subs
@@ -303,37 +243,16 @@ fun ScientificSmartKeypad(
         }
     }
 
-    if (showMatrixBuilder) {
+    if (showLocalMatrixBuilder) {
         VisualMatrixBuilderDialog(
             isHindi = isHindi,
-            onDismiss = { showMatrixBuilder = false },
+            onDismiss = { showLocalMatrixBuilder = false },
             onInsert = { expr ->
-                showMatrixBuilder = false
+                showLocalMatrixBuilder = false
                 onKeyPress(expr)
             },
             onInsertAndSolve = { expr ->
-                showMatrixBuilder = false
-                if (onReplaceAndSolve != null) {
-                    onReplaceAndSolve(expr)
-                } else {
-                    onClear()
-                    onKeyPress(expr)
-                    onSolve()
-                }
-            }
-        )
-    }
-
-    if (showFractionBuilder) {
-        VisualFractionBuilderDialog(
-            isHindi = isHindi,
-            onDismiss = { showFractionBuilder = false },
-            onInsert = { expr ->
-                showFractionBuilder = false
-                onKeyPress(expr)
-            },
-            onInsertAndSolve = { expr ->
-                showFractionBuilder = false
+                showLocalMatrixBuilder = false
                 if (onReplaceAndSolve != null) {
                     onReplaceAndSolve(expr)
                 } else {
@@ -456,6 +375,7 @@ private fun TabBasic(
 @Composable
 private fun TabAlgebra(
     onKeyPress: (String) -> Unit,
+    onReplacePreset: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onShowSub: (String, List<String>) -> Unit
@@ -485,8 +405,8 @@ private fun TabAlgebra(
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
             SmartKey("= 0", Modifier.weight(1f), onClick = { onKeyPress(" = 0") })
             SmartKey("f(x)=", Modifier.weight(1.2f), isFunction = true, onClick = { onKeyPress("f(x) = ") })
-            SmartKey("(x+2)³", Modifier.weight(1.3f), onClick = { onKeyPress("(x + 2)^3") })
-            SmartKey("2x+5=15", Modifier.weight(1.5f), onClick = { onKeyPress("2x + 5 = 15") })
+            SmartKey("(x+2)³", Modifier.weight(1.3f), onClick = { onReplacePreset("(x + 2)^3") })
+            SmartKey("2x+5=15", Modifier.weight(1.5f), onClick = { onReplacePreset("2x + 5 = 15") })
         }
     }
 }
@@ -497,6 +417,7 @@ private fun TabAlgebra(
 @Composable
 private fun TabCalculus(
     onKeyPress: (String) -> Unit,
+    onReplacePreset: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onShowSub: (String, List<String>) -> Unit
@@ -517,9 +438,9 @@ private fun TabCalculus(
             SmartKey("∞", Modifier.weight(1f), isFunction = true, onClick = { onKeyPress("infinity") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("d/dx(x·sinx)", Modifier.weight(1.7f), onClick = { onKeyPress("d/dx(x * sin(x))") })
-            SmartKey("∫₀² x²dx", Modifier.weight(1.4f), onClick = { onKeyPress("∫_0^2 (x^2) dx") })
-            SmartKey("lim sinx/x", Modifier.weight(1.6f), onClick = { onKeyPress("lim x->0 (sin(x)/x)") })
+            SmartKey("d/dx(x·sinx)", Modifier.weight(1.7f), onClick = { onReplacePreset("d/dx(x * sin(x))") })
+            SmartKey("∫₀² x²dx", Modifier.weight(1.4f), onClick = { onReplacePreset("∫_0^2 (x^2) dx") })
+            SmartKey("lim sinx/x", Modifier.weight(1.6f), onClick = { onReplacePreset("lim x->0 (sin(x)/x)") })
         }
     }
 }
@@ -530,6 +451,7 @@ private fun TabCalculus(
 @Composable
 private fun TabTrigonometry(
     onKeyPress: (String) -> Unit,
+    onReplacePreset: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onShowSub: (String, List<String>) -> Unit
@@ -557,8 +479,8 @@ private fun TabTrigonometry(
             SmartKey("rad", Modifier.weight(1f), onClick = { onKeyPress(" rad") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(KeypadSpacing), modifier = Modifier.fillMaxWidth()) {
-            SmartKey("sin²45+cos²45", Modifier.weight(1f), onClick = { onKeyPress("sin(45)^2 + cos(45)^2") })
-            SmartKey("sin²x+cos²x=1", Modifier.weight(1f), onClick = { onKeyPress("sin(x)^2 + cos(x)^2 = 1") })
+            SmartKey("sin²45+cos²45", Modifier.weight(1f), onClick = { onReplacePreset("sin(45)^2 + cos(45)^2") })
+            SmartKey("sin²x+cos²x=1", Modifier.weight(1f), onClick = { onReplacePreset("sin(x)^2 + cos(x)^2 = 1") })
         }
     }
 }

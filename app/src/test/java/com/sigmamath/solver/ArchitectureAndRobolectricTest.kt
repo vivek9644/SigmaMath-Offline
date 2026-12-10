@@ -132,11 +132,11 @@ class ArchitectureAndRobolectricTest {
         )
         dao.insertProblem(entity)
 
-        val cached = dao.findLatestByEquation("2x + 10 = 20")
-        assertNotNull("Problem should be retrievable by equation", cached)
+        val cached = dao.findLatestByEquationAndConfig("2x + 10 = 20", entity.engineConfig)
+        assertNotNull("Problem should be retrievable by equation and config", cached)
         assertEquals("x = 5", cached?.finalAnswer)
 
-        val cachedInsensitive = dao.findLatestByEquation("  2X + 10 = 20  ")
+        val cachedInsensitive = dao.findLatestByEquationAndConfig("  2X + 10 = 20  ", entity.engineConfig)
         assertNotNull("Lookup must be case-insensitive and whitespace-trimmed", cachedInsensitive)
     }
 

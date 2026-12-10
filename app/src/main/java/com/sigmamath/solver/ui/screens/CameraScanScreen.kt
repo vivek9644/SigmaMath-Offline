@@ -95,6 +95,7 @@ fun CameraScanScreen(
     viewModel: MathViewModel,
     onNavigateBack: () -> Unit = {},
     onSolveEquation: (equation: String) -> Unit,
+    onGalleryImagePicked: ((android.net.Uri) -> Unit)? = null,
     showTopBar: Boolean = true
 ) {
     val context = LocalContext.current
@@ -160,11 +161,15 @@ fun CameraScanScreen(
         }
     }
 
-    // Gallery Picker Launcher (On-Device Dual-Script ML Kit OCR)
+    // Gallery Picker Launcher: routes to GalleryCropScreen when callback is supplied
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null && !latestIsProcessing && !isDisposed.get()) {
+            if (onGalleryImagePicked != null) {
+                onGalleryImagePicked(uri)
+                return@rememberLauncherForActivityResult
+            }
             scanState = CameraScanState.Processing(context.getString(R.string.camera_processing_vision))
             val activeFilter = latestSelectedFilter
             val activeScript = latestScriptMode

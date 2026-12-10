@@ -70,27 +70,6 @@ class PreferencesManager(
     }
 
     @Synchronized
-    fun updatePreferences(preferences: UserPreferences) {
-        prefs.edit().apply {
-            putString("app_language", preferences.appLanguage)
-            putString("solution_language", preferences.solutionLanguage)
-            putString("theme_mode", preferences.themeMode)
-            putBoolean("use_dynamic_color", preferences.useDynamicColor)
-            putBoolean("terms_privacy_accepted", preferences.hasAcceptedTermsAndPrivacy)
-            putString("math_angle_unit", preferences.angleUnit)
-            putInt("math_decimal_precision", preferences.decimalPrecision)
-            putString("math_answer_format", preferences.answerFormat)
-            putBoolean("auto_delete_history_enabled", preferences.autoDeleteHistoryEnabled)
-            putInt("auto_delete_history_days", preferences.autoDeleteHistoryDays)
-            putBoolean("is_advanced_math_mode", preferences.isAdvancedMathMode)
-            putString("floating_hub_theme", preferences.floatingHubTheme)
-        }.apply()
-        _userPreferences.value = preferences
-        _language.value = preferences.appLanguage
-        syncMathEngineConfig(preferences)
-    }
-
-    @Synchronized
     fun setTermsAndPrivacyAccepted(accepted: Boolean) {
         prefs.edit().putBoolean("terms_privacy_accepted", accepted).apply()
         _userPreferences.value = _userPreferences.value.copy(hasAcceptedTermsAndPrivacy = accepted)

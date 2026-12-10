@@ -168,20 +168,59 @@ fun FormulasScreen(
                     }
                 }
 
-                FilledTonalIconButton(
-                    onClick = { showAddDialog = true },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("add_custom_formula_btn"),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = if (isHindi) "कस्टम सूत्र जोड़ें" else "Add Custom Formula"
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { viewModel.setLanguage(if (isHindi) "en" else "hi") }
+                            .testTag("language_toggle_formulas")
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Translate,
+                                    contentDescription = if (isHindi) "भाषा बदलें" else "Switch Language",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isHindi) "हिंदी" else "EN",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = { showAddDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("add_custom_formula_btn"),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = if (isHindi) "कस्टम सूत्र जोड़ें" else "Add Custom Formula"
+                        )
+                    }
                 }
             }
 
@@ -562,9 +601,12 @@ fun FormulasScreen(
                                 { pendingDeleteFormula = formula }
                             } else null,
                             onUseInSolver = {
-                                val targetExpr = formula.example.ifBlank { formula.formula }
-                                viewModel.setEquation(targetExpr)
-                                viewModel.solve()
+                                if (formula.example.isNotBlank()) {
+                                    viewModel.setEquation(formula.example)
+                                    viewModel.solve()
+                                } else {
+                                    viewModel.setEquation(formula.formula)
+                                }
                                 onUseFormula()
                             }
                         )
@@ -578,10 +620,10 @@ fun FormulasScreen(
         AddCustomFormulaDialog(
             isHindi = isHindi,
             onDismiss = { showAddDialog = false },
-            onSave = { title, category, expr, description, example ->
+            onSave = { title, titleHi, category, expr, description, example ->
                 viewModel.addCustomFormula(
                     title = title,
-                    titleHi = title,
+                    titleHi = titleHi.ifBlank { title },
                     category = category,
                     formula = expr,
                     description = description,
@@ -851,6 +893,7 @@ fun FormulaCard(
                         )
                     }
 
+                    val hasExample = formula.example.isNotBlank()
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -863,38 +906,61 @@ fun FormulaCard(
                                 .padding(end = 8.dp)
                         ) {
                             Text(
-                                text = if (isHindi) "उदाहरण प्रश्न:" else "Example Problem:",
+                                text = if (hasExample) {
+                                    if (isHindi) "उदाहरण प्रश्न:" else "Example Problem:"
+                                } else {
+                                    if (isHindi) "मान भरने हेतु सूत्र:" else "Formula Template:"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             PrettyMathText(
-                                expression = formula.example.ifBlank { formula.formula },
+                                expression = if (hasExample) formula.example else formula.formula,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textColor = MaterialTheme.colorScheme.onSurface
                             )
                         }
 
-                        Button(
-                            onClick = onUseInSolver,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("use_formula_${formula.id}")
-                        ) {
-                            Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                if (isHindi) "हल करके देखें" else "Try Example",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (hasExample) {
+                            Button(
+                                onClick = onUseInSolver,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("use_formula_${formula.id}")
+                            ) {
+                                Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (isHindi) "हल करके देखें" else "Try Example",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onUseInSolver,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("use_formula_${formula.id}")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (isHindi) "सॉल्वर में लिखें" else "Load in Solver",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -907,9 +973,10 @@ fun FormulaCard(
 private fun AddCustomFormulaDialog(
     isHindi: Boolean,
     onDismiss: () -> Unit,
-    onSave: (title: String, category: String, formula: String, description: String, example: String) -> Unit
+    onSave: (title: String, titleHi: String, category: String, formula: String, description: String, example: String) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
+    var titleHi by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(FormulaRepository.editableCategories.first()) }
     var formulaExpr by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -943,12 +1010,25 @@ private fun AddCustomFormulaDialog(
                     onValueChange = { title = it },
                     label = { Text(if (isHindi) "सूत्र का नाम *" else "Formula Title *") },
                     placeholder = {
-                        Text(if (isHindi) "उदा. वेग का सूत्र / त्रिभुज क्षेत्रफल" else "e.g., Kinematic Equation")
+                        Text(if (isHindi) "उदा. Kinematic Equation" else "e.g., Kinematic Equation")
                     },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("custom_formula_title_input")
+                )
+
+                OutlinedTextField(
+                    value = titleHi,
+                    onValueChange = { titleHi = it },
+                    label = { Text(if (isHindi) "हिंदी नाम (वैकल्पिक)" else "Hindi Title (Optional)") },
+                    placeholder = {
+                        Text(if (isHindi) "उदा. गति का समीकरण" else "e.g., गति का समीकरण")
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_formula_title_hi_input")
                 )
 
                 Text(
@@ -1038,10 +1118,11 @@ private fun AddCustomFormulaDialog(
                 onClick = {
                     onSave(
                         title.trim(),
+                        titleHi.trim(),
                         selectedCategory,
                         formulaExpr.trim(),
                         description.trim(),
-                        example.trim().ifBlank { formulaExpr.trim() }
+                        example.trim()
                     )
                 },
                 enabled = canSave,

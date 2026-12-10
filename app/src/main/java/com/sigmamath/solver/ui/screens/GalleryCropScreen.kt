@@ -9,10 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,7 +18,6 @@ import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CropFree
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,6 +67,10 @@ fun GalleryCropScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val ocrProcessor = remember { MathOcrProcessor() }
+    val bitmapLock = remember { Any() }
+    val isDisposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val isOcrRunning = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var displayBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -85,6 +86,13 @@ fun GalleryCropScreen(
     var cropBottom by remember { mutableFloatStateOf(0.76f) }
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun resetCropBoxForRotation() {
+        cropLeft = 0.08f
+        cropTop = 0.24f
+        cropRight = 0.92f
+        cropBottom = 0.76f
+    }
 
     BackHandler {
         if (!isScanning) onNavigateBack()
@@ -125,37 +133,54 @@ fun GalleryCropScreen(
         val base = sourceBitmap ?: return@LaunchedEffect
         val normalizedDeg = ((rotationDegrees % 360) + 360) % 360
         if (normalizedDeg == 0) {
-            val prev = displayBitmap
-            displayBitmap = base
+            val prev = synchronized(bitmapLock) {
+                val old = displayBitmap
+                displayBitmap = base
+                old
+            }
             if (prev != null && prev !== base && !prev.isRecycled) {
-                runCatching { prev.recycle() }
+                synchronized(bitmapLock) { runCatching { prev.recycle() } }
             }
         } else {
             val rotated = withContext(Dispatchers.Default) {
-                try {
-                    val m = Matrix().apply { postRotate(normalizedDeg.toFloat()) }
-                    Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true)
-                } catch (_: Throwable) {
-                    base
+                synchronized(bitmapLock) {
+                    if (isDisposed.get() || base.isRecycled) return@synchronized null
+                    try {
+                        val m = Matrix().apply { postRotate(normalizedDeg.toFloat()) }
+                        Bitmap.createBitmap(base, 0, 0, base.width, base.height, m, true)
+                    } catch (_: Throwable) {
+                        base
+                    }
                 }
+            } ?: return@LaunchedEffect
+            val prev = synchronized(bitmapLock) {
+                val old = displayBitmap
+                displayBitmap = rotated
+                old
             }
-            val prev = displayBitmap
-            displayBitmap = rotated
             if (prev != null && prev !== base && prev !== rotated && !prev.isRecycled) {
-                runCatching { prev.recycle() }
+                synchronized(bitmapLock) { runCatching { prev.recycle() } }
             }
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            val disp = displayBitmap
-            val src = sourceBitmap
-            if (disp != null && disp !== src && !disp.isRecycled) {
-                runCatching { disp.recycle() }
+            isDisposed.set(true)
+            synchronized(bitmapLock) {
+                val disp = displayBitmap
+                val src = sourceBitmap
+                displayBitmap = null
+                sourceBitmap = null
+                if (disp != null && disp !== src && !disp.isRecycled) {
+                    runCatching { disp.recycle() }
+                }
+                if (src != null && !src.isRecycled) {
+                    runCatching { src.recycle() }
+                }
             }
-            if (src != null && !src.isRecycled) {
-                runCatching { src.recycle() }
+            if (!isOcrRunning.get()) {
+                runCatching { ocrProcessor.close() }
             }
         }
     }
@@ -411,13 +436,16 @@ fun GalleryCropScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = { rotationDegrees = (rotationDegrees - 90 + 360) % 360 },
+                            onClick = {
+                                rotationDegrees = (rotationDegrees - 90 + 360) % 360
+                                resetCropBoxForRotation()
+                            },
                             enabled = !isScanning && displayBitmap != null,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                             modifier = Modifier
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("gallery_rotate_left_btn")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.RotateLeft, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -437,7 +465,7 @@ fun GalleryCropScreen(
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                             modifier = Modifier
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("gallery_crop_full_btn")
                         ) {
                             Icon(Icons.Default.CropFree, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -446,13 +474,16 @@ fun GalleryCropScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { rotationDegrees = (rotationDegrees + 90) % 360 },
+                            onClick = {
+                                rotationDegrees = (rotationDegrees + 90) % 360
+                                resetCropBoxForRotation()
+                            },
                             enabled = !isScanning && displayBitmap != null,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                             modifier = Modifier
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("gallery_rotate_right_btn")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -463,38 +494,56 @@ fun GalleryCropScreen(
 
                     Button(
                         onClick = {
-                            val bmp = displayBitmap ?: return@Button
-                            if (isScanning) return@Button
+                            if (isScanning || isDisposed.get() || displayBitmap == null) return@Button
                             isScanning = true
+                            val snapLeft = cropLeft
+                            val snapTop = cropTop
+                            val snapRight = cropRight
+                            val snapBottom = cropBottom
+                            val snapScript = scriptMode
                             scope.launch {
                                 val detected = withContext(Dispatchers.IO) {
                                     var cropped: Bitmap? = null
-                                    val ocr = MathOcrProcessor()
+                                    isOcrRunning.set(true)
                                     try {
-                                        val pxLeft = (cropLeft * bmp.width).toInt().coerceIn(0, max(0, bmp.width - 2))
-                                        val pxTop = (cropTop * bmp.height).toInt().coerceIn(0, max(0, bmp.height - 2))
-                                        val pxWidth = ((cropRight - cropLeft) * bmp.width).toInt().coerceIn(2, bmp.width - pxLeft)
-                                        val pxHeight = ((cropBottom - cropTop) * bmp.height).toInt().coerceIn(2, bmp.height - pxTop)
-                                        cropped = Bitmap.createBitmap(bmp, pxLeft, pxTop, pxWidth, pxHeight)
+                                        // Copy the cropped region under bitmapLock so onDispose can never recycle mid-copy
+                                        cropped = synchronized(bitmapLock) {
+                                            val bmp = displayBitmap
+                                            if (isDisposed.get() || bmp == null || bmp.isRecycled) {
+                                                null
+                                            } else {
+                                                val pxLeft = (snapLeft * bmp.width).toInt().coerceIn(0, max(0, bmp.width - 2))
+                                                val pxTop = (snapTop * bmp.height).toInt().coerceIn(0, max(0, bmp.height - 2))
+                                                val pxWidth = ((snapRight - snapLeft) * bmp.width).toInt().coerceIn(2, bmp.width - pxLeft)
+                                                val pxHeight = ((snapBottom - snapTop) * bmp.height).toInt().coerceIn(2, bmp.height - pxTop)
+                                                Bitmap.createBitmap(bmp, pxLeft, pxTop, pxWidth, pxHeight)
+                                            }
+                                        }
+                                        val safeCropped = cropped ?: return@withContext ""
+                                        if (isDisposed.get()) return@withContext ""
 
-                                        ocr.recognizeBitmap(
-                                            bitmap = cropped,
+                                        ocrProcessor.recognizeBitmap(
+                                            bitmap = safeCropped,
                                             forceHighContrastFallback = true,
-                                            preferDevanagariIfPresent = scriptMode != OcrScriptMode.ENGLISH_MATH
+                                            preferDevanagariIfPresent = snapScript != OcrScriptMode.ENGLISH_MATH
                                         )
                                     } catch (t: Throwable) {
                                         Logger.e("Gallery cropped OCR failed", t as? Exception ?: Exception(t), "GalleryCropScreen")
                                         ""
                                     } finally {
-                                        runCatching { ocr.close() }
+                                        isOcrRunning.set(false)
                                         runCatching {
-                                            if (cropped != null && cropped !== bmp && !cropped.isRecycled) {
+                                            if (cropped != null && !cropped.isRecycled) {
                                                 cropped.recycle()
                                             }
+                                        }
+                                        if (isDisposed.get()) {
+                                            runCatching { ocrProcessor.close() }
                                         }
                                     }
                                 }
 
+                                if (isDisposed.get()) return@launch
                                 isScanning = false
                                 if (detected.isNotBlank()) {
                                     onSolveEquation(detected)

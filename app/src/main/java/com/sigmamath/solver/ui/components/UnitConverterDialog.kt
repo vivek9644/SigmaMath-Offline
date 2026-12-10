@@ -310,7 +310,8 @@ fun UnitConverterAndConstantsDialog(
                                 FilterChip(
                                     selected = fromIndex == idx,
                                     onClick = { fromIndex = idx },
-                                    label = { Text("${if (isHindi) unit.nameHi else unit.nameEn} (${unit.symbol})", fontSize = 11.sp) }
+                                    label = { Text("${if (isHindi) unit.nameHi else unit.nameEn} (${unit.symbol})", fontSize = 11.sp) },
+                                    modifier = Modifier.testTag("unit_from_$idx")
                                 )
                             }
                         }
@@ -336,7 +337,7 @@ fun UnitConverterAndConstantsDialog(
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 38.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("unit_swap_btn")
                             ) {
                                 Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -355,7 +356,8 @@ fun UnitConverterAndConstantsDialog(
                                 FilterChip(
                                     selected = toIndex == idx,
                                     onClick = { toIndex = idx },
-                                    label = { Text("${if (isHindi) unit.nameHi else unit.nameEn} (${unit.symbol})", fontSize = 11.sp) }
+                                    label = { Text("${if (isHindi) unit.nameHi else unit.nameEn} (${unit.symbol})", fontSize = 11.sp) },
+                                    modifier = Modifier.testTag("unit_to_$idx")
                                 )
                             }
                         }
@@ -400,7 +402,8 @@ fun UnitConverterAndConstantsDialog(
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 44.dp)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("unit_copy_result_btn")
                                         ) {
                                             Icon(Icons.Default.ContentCopy, null, Modifier.size(15.dp))
                                             Spacer(Modifier.width(5.dp))
@@ -411,7 +414,7 @@ fun UnitConverterAndConstantsDialog(
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .weight(1.3f)
-                                                .heightIn(min = 44.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("unit_insert_solver_btn")
                                         ) {
                                             Icon(Icons.Default.Calculate, null, Modifier.size(15.dp))
@@ -432,7 +435,7 @@ fun UnitConverterAndConstantsDialog(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        UnitConversionEngine.examConstants.forEach { constant ->
+                        UnitConversionEngine.examConstants.forEachIndexed { idx, constant ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -475,8 +478,10 @@ fun UnitConverterAndConstantsDialog(
                                     FilledTonalButton(
                                         onClick = { onInsertIntoSolver(constant.insertValue) },
                                         shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.heightIn(min = 40.dp)
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("unit_constant_use_$idx")
                                     ) {
                                         Text(if (isHindi) "जोड़ें" else "Use", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }

@@ -606,19 +606,25 @@ fun SettingsScreen(
                                 label = if (isHindi) "स्वतः (Auto)" else "Auto",
                                 selected = userPrefs.solutionLanguage == "auto",
                                 onClick = { viewModel.setSolutionLanguage("auto") },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_sol_lang_auto")
                             )
                             SettingsChoicePill(
                                 label = "हिंदी",
                                 selected = userPrefs.solutionLanguage == "hi",
                                 onClick = { viewModel.setSolutionLanguage("hi") },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_sol_lang_hi")
                             )
                             SettingsChoicePill(
                                 label = "English",
                                 selected = userPrefs.solutionLanguage == "en",
                                 onClick = { viewModel.setSolutionLanguage("en") },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_sol_lang_en")
                             )
                         }
                     }
@@ -639,7 +645,6 @@ fun SettingsScreen(
                         edgeSnapEnabled = edgeSnapEnabled,
                         onEdgeSnapChange = { edgeSnapEnabled = it },
                         overlayWindowManager = overlayWindowManager,
-                        onOpenWalkthrough = { activeDialog = SettingsDialogState.SMART_LENS_WALKTHROUGH },
                         onOpenBatteryHowTo = { activeDialog = SettingsDialogState.BATTERY_HOW_TO }
                     )
                 }
@@ -678,8 +683,6 @@ fun SettingsScreen(
     SettingsDialogsHost(
         activeDialog = activeDialog,
         isHindi = isHindi,
-        hasOverlay = permissionState.hasOverlay,
-        hasAccessibility = permissionState.hasAccessibility,
         onDismiss = { activeDialog = SettingsDialogState.NONE },
         onConfirmClearAll = {
             viewModel.clearAllLocalData()

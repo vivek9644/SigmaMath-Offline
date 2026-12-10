@@ -27,16 +27,21 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         const val SIGMA_OVERLAY_IGNORE_TAG = "SIGMA_OVERLAY_SELF_IGNORE"
         private val OWN_OVERLAY_TEXT_MARKERS = setOf(
             "Σ", "⚡", "‹", "›",
-            "शब्द", "वाक्य", "पैराग्राफ़", "गणित",
-            "Word", "Sentence", "Paragraph", "Math",
+            "शब्द", "वाक्य", "पैराग्राफ़", "गणित", "Σ गणित",
+            "Word", "Sentence", "Paragraph", "Math", "Σ Math",
             "लक्ष्य खोज रहे हैं...", "Scanning target...",
             "🔍 सवाल पर ले जाएँ • छोड़ने पर OCR", "🔍 Aim at math • Release for OCR",
             "सवाल पर ले जाएँ • छोड़ने पर OCR", "Aim at math • Release for OCR",
             "सवाल पर रोकें या छोड़ें • लाइव OCR", "Hold steady or release • Live OCR",
             "सवाल पर आधा सेकंड रोकें या छोड़ें — तुरंत हल दिखेगा", "Hold 0.5s or drop on a question to scan",
+            "Hold 0.5s or drop on math — live answer",
+            "गणित या सवाल पर ले जाएँ — तुरंत प्रीव्यू व हल दिखेगा", "Aim at math or text — live preview & answer",
             "टेक्स्ट या सवाल पर ले जाएँ", "Aim at text or math",
             "लाइव OCR स्कैन हो रहा है...", "Scanning Live OCR...",
-            "स्कैन हो रहा है...", "Scanning question..."
+            "स्कैन हो रहा है...", "सवाल स्कैन हो रहा है...", "Scanning question...",
+            "तुरंत हल ✓ • छोड़ें", "Solved ✓ • Release",
+            "छोड़ें — हल देखें", "Release to solve",
+            "छोड़ें — कॉपी/हल", "Release to view"
         )
         var instance: SmartLensAccessibilityService? = null
             private set
@@ -72,20 +77,24 @@ open class SmartLensAccessibilityService : AccessibilityService() {
          * 1. Rejects pure card titles / headings (`3×3 सारणिक`, `द्विघात विस्तार`, etc.).
          * 2. Merges multi-line Hindi/English word problems into a single complete question
          *    instead of chopping to Line 1.
-         * 3. For symbolic crops, picks the best solvable math expression closest to the
+         * 3. For symbolic crops, extracts clean embedded equations (stripping question prefixes &
+         *    trailing instructions) and picks the best solvable math expression closest to the
          *    crop center (where the user actually aimed!).
          */
         fun selectBestOcrMathCandidate(rawOcrText: String): String? {
             val lines = rawOcrText.lines().map { it.trim() }.filter { it.isNotBlank() && it !in OWN_OVERLAY_TEXT_MARKERS }
             if (lines.isEmpty()) return null
 
-            val nonHeadingLines = lines.filterNot { isLikelyHeadingLine(it) }
+            val nonHeadingLines = lines.filterNot {
+                isLikelyHeadingLine(it) || EquationNormalizer.isMcqOptionLine(it)
+            }
             if (nonHeadingLines.isEmpty()) return null
 
             // 1. Check if consecutive prose lines form a solvable multi-line Word Problem
             val proseLines = nonHeadingLines.filter { line ->
                 val isPureSymbolic = line.contains("=") || line.contains("∫") ||
-                        Regex("""(?i)\b(det|inv|trace|transpose|d/dx|log\d*|sin|cos|tan)\s*\(""").containsMatchIn(line)
+                        Regex("""(?i)\b(det|inv|trace|transpose|d/dx|log\d*|sin|cos|tan)\s*\(""").containsMatchIn(line) ||
+                        EquationNormalizer.extractCleanMathFromLine(line) != null
                 !isPureSymbolic
             }
             if (proseLines.size >= 2) {
@@ -97,34 +106,39 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             }
 
-            // 2. Score each non-heading candidate line (prefer solvable math closest to vertical center)
+            // 2. Score each non-heading candidate line (prefer solver-verified math closest to vertical center)
             val midIdx = (nonHeadingLines.size - 1) / 2.0
             var bestCandidate: String? = null
             var bestScore = Double.NEGATIVE_INFINITY
 
             for ((idx, line) in nonHeadingLines.withIndex()) {
-                val norm = EquationNormalizer.normalize(line)
-                val looksMath = EquationNormalizer.isLikelyMathExpression(line) ||
-                        EquationNormalizer.isLikelyMathExpression(norm)
-                if (!looksMath) continue
+                val verifiedMatch = SmartLensMathExtractor.extractBestSolvable(line)
+                val extractedClean = verifiedMatch?.expression
+                    ?: EquationNormalizer.extractCleanMathFromLine(line)
+                    ?: EquationNormalizer.normalize(line)
+
+                val looksMath = verifiedMatch != null ||
+                    EquationNormalizer.isLikelyMathExpression(line) ||
+                    EquationNormalizer.isLikelyMathExpression(extractedClean)
+                if (!looksMath || extractedClean.isBlank()) continue
 
                 var score = 0.0
-                if (com.sigmamath.solver.data.engine.SmartMathEngine.canSolve(norm)) {
-                    score += 100.0
+                if (verifiedMatch != null || com.sigmamath.solver.data.engine.SmartMathEngine.canSolve(extractedClean)) {
+                    score += 110.0
                 }
                 // Center proximity (user aimed the bubble crosshair at the middle of the crop)
-                score += (24.0 - kotlin.math.abs(idx - midIdx) * 8.0).coerceAtLeast(0.0)
-                if (norm.contains("=") || norm.contains("∫") || norm.contains("^") ||
-                    Regex("""(?i)\b(det|inv|trace|transpose|d/dx|log\d*|sin|cos|tan|sum|nCr|nPr)\b""").containsMatchIn(norm)
+                score += (28.0 - kotlin.math.abs(idx - midIdx) * 10.0).coerceAtLeast(0.0)
+                if (extractedClean.contains("=") || extractedClean.contains("∫") || extractedClean.contains("^") ||
+                    Regex("""(?i)\b(det|inv|trace|transpose|d/dx|log\d*|sin|cos|tan|sum|nCr|nPr)\b""").containsMatchIn(extractedClean)
                 ) {
                     score += 18.0
                 }
-                if (com.sigmamath.solver.data.engine.WordProblemSolver.canSolve(norm)) {
+                if (com.sigmamath.solver.data.engine.WordProblemSolver.canSolve(extractedClean)) {
                     score += 15.0
                 }
                 if (score > bestScore) {
                     bestScore = score
-                    bestCandidate = norm
+                    bestCandidate = extractedClean
                 }
             }
 
@@ -132,6 +146,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
             // 3. Fallback: join remaining non-heading lines if combined form is valid math/word problem
             val mergedAll = EquationNormalizer.normalize(nonHeadingLines.joinToString(" "))
+            val mergedMatch = SmartLensMathExtractor.extractBestSolvable(mergedAll)
+            if (mergedMatch != null) return mergedMatch.expression
             return if (EquationNormalizer.isLikelyMathExpression(mergedAll) ||
                 com.sigmamath.solver.data.engine.SmartMathEngine.canSolve(mergedAll)
             ) {

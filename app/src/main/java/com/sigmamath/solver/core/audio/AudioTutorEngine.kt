@@ -284,12 +284,36 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         startQueuePlayback(sentences, targetLang, onComplete = null)
     }
 
+    private fun ensureTtsReadyOrRecover(): Boolean {
+        if (tts != null && isInitialized) {
+            if (_state.value == AudioTutorState.ERROR) {
+                _state.value = AudioTutorState.IDLE
+            }
+            return true
+        }
+        // Auto-recover if TTS hit a transient init/playback error earlier
+        if (tts == null || _state.value == AudioTutorState.ERROR) {
+            return try {
+                runCatching { tts?.shutdown() }
+                isInitialized = false
+                tts = TextToSpeech(context.applicationContext, this)
+                _state.value = AudioTutorState.PREPARING
+                true
+            } catch (e: Exception) {
+                Logger.e("Error re-initializing TTS", e, "AudioTutorEngine")
+                _state.value = AudioTutorState.ERROR
+                false
+            }
+        }
+        return tts != null
+    }
+
     fun speakStep(
         rawStepText: String,
         language: String? = null,
         onComplete: (() -> Unit)? = null
     ): Boolean {
-        if (tts == null || _state.value == AudioTutorState.ERROR) {
+        if (!ensureTtsReadyOrRecover()) {
             return false
         }
         val targetLang = language ?: if (rawStepText.any { it in '\u0900'..'\u097F' }) "hi" else "en"
@@ -305,7 +329,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         targetLang: String,
         onComplete: (() -> Unit)?
     ): Boolean {
-        if (tts == null || _state.value == AudioTutorState.ERROR) {
+        if (!ensureTtsReadyOrRecover()) {
             return false
         }
 
@@ -582,7 +606,7 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
                 .replace("·", if (isHi) " गुणा " else " times ")
                 .replace("×", if (isHi) " गुणा " else " multiplied by ")
                 .replace("÷", if (isHi) " भाग " else " divided by ")
-                .replace(Regex("""(\d|\)|[xyzxyzXYZ])\s*/\s*(\d|\(|[xyzXYZ])""")) { mr ->
+                .replace(Regex("""(\d|\)|[xyzXYZ])\s*/\s*(\d|\(|[xyzXYZ])""")) { mr ->
                     val sep = if (isHi) " बटा " else " over "
                     "${mr.groupValues[1]}$sep${mr.groupValues[2]}"
                 }

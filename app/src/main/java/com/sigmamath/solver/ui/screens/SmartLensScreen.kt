@@ -7,23 +7,17 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -34,7 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -415,26 +408,11 @@ fun SmartLensScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp)
             ) {
-                // 1. COMPACT REFINED REACTOR BUTTON (ELEGANT PULSING GLOW)
+                // 1. UNIFIED MASTER SMART LENS HERO CONTROL CARD (Single ON/OFF Control — Zero Redundancy)
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ReactorOrbButton(
-                            isActive = isLensActive,
-                            isHindi = isHindi,
-                            onClick = toggleLensAction
-                        )
-                    }
-                }
-
-                // 2. COMPACT MASTER CONTROLLER CARD
-                item {
-                    MasterAssistantCard(
+                    SmartLensHeroControlCard(
                         isActive = isLensActive,
+                        permissionsReady = permissionState.hasOverlay && permissionState.hasAccessibility,
                         isHindi = isHindi,
                         onToggle = toggleLensAction
                     )
@@ -496,7 +474,125 @@ fun SmartLensScreen(
 }
 
 /**
- * Compact Futuristic Reactor Button with smooth breathing concentric rings.
+ * Unified Master Hero Control Card:
+ * Combines the pulsing Reactor Orb toggle with live status & concise usage guidance
+ * so there is one unmistakable ON/OFF control instead of two stacked toggles.
+ */
+@Composable
+fun SmartLensHeroControlCard(
+    isActive: Boolean,
+    permissionsReady: Boolean,
+    isHindi: Boolean,
+    onToggle: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val accent = if (isActive) cs.tertiary else cs.primary
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.2.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        accent.copy(alpha = if (isActive) 0.7f else 0.35f),
+                        cs.outlineVariant.copy(alpha = 0.5f)
+                    )
+                ),
+                shape = RoundedCornerShape(20.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (isActive) 0.12f else 0.06f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Live Status Pill (Informational only — single action lives on the Orb below)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (isActive) cs.tertiaryContainer else cs.surfaceVariant,
+                border = BorderStroke(
+                    width = 0.8.dp,
+                    color = accent.copy(alpha = if (isActive) 0.55f else 0.25f)
+                )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isActive) cs.tertiary else cs.onSurfaceVariant.copy(alpha = 0.5f))
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            isActive -> if (isHindi) "सक्रिय • फ़्लोटिंग बबल तैयार" else "ACTIVE • BUBBLE READY"
+                            permissionsReady -> if (isHindi) "बंद • शुरू करने के लिए तैयार" else "OFF • READY TO LAUNCH"
+                            else -> if (isHindi) "सेटअप आवश्यक" else "SETUP NEEDED"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isActive) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                        letterSpacing = 0.4.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Single Master Power Orb
+            ReactorOrbButton(
+                isActive = isActive,
+                isHindi = isHindi,
+                onClick = onToggle
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = if (isActive) {
+                    if (isHindi) "स्मार्ट लेंस बंद करने के लिए ऊपर टैप करें" else "Tap Σ above to stop Floating Assistant"
+                } else {
+                    if (isHindi) "फ़्लोटिंग असिस्टेंट शुरू करने के लिए टैप करें" else "Tap Σ above to start Floating Assistant"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = cs.onSurface,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = if (isHindi)
+                    "स्क्रीन पर किसी भी गणित सवाल के ऊपर बबल ले जाकर तुरंत ऑफ़लाइन हल पाएँ"
+                else
+                    "Drag the floating bubble over any math question on screen for instant offline solutions",
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.5.sp,
+                color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/**
+ * Compact Futuristic Reactor Button with smooth breathing concentric rings and ripple feedback.
  */
 @Composable
 fun ReactorOrbButton(
@@ -531,18 +627,16 @@ fun ReactorOrbButton(
 
     Box(
         modifier = Modifier
-            .size(86.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
+            .size(92.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("smart_lens_master_toggle"),
         contentAlignment = Alignment.Center
     ) {
         // Outer glowing ring
         Box(
             modifier = Modifier
-                .size(84.dp)
+                .size(86.dp)
                 .scale(if (isActive) pulseScale else 1.0f)
                 .clip(CircleShape)
                 .background(Color.Transparent)
@@ -552,7 +646,7 @@ fun ReactorOrbButton(
         // Middle ring
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(74.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.2.dp, ringColor.copy(alpha = 0.6f), CircleShape)
@@ -561,7 +655,7 @@ fun ReactorOrbButton(
         // Inner Core
         Box(
             modifier = Modifier
-                .size(58.dp)
+                .size(60.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(colors = listOf(coreStart, coreEnd))
@@ -572,118 +666,21 @@ fun ReactorOrbButton(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "Σ",
-                    fontSize = 20.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Black,
                     color = ringColor
                 )
                 Text(
                     text = if (isActive)
-                        (if (isHindi) "सक्रिय" else "ACTIVE")
+                        (if (isHindi) "चालू" else "ON")
                     else
-                        (if (isHindi) "शुरू करें" else "START"),
-                    fontSize = 8.sp,
+                        (if (isHindi) "शुरू" else "START"),
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = labelColor,
                     letterSpacing = 0.8.sp
                 )
             }
-        }
-    }
-}
-
-/**
- * Compact Master Controller Card
- */
-@Composable
-fun MasterAssistantCard(
-    isActive: Boolean,
-    isHindi: Boolean,
-    onToggle: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.TouchApp,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = if (isHindi) "फ्लोटिंग असिस्टेंट शुरू करें" else "Start Floating Assistant",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (isHindi) "स्क्रीन पर कहीं भी गणित हल करें" else "Solve math anywhere on screen",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onToggle() }
-                        .padding(start = 6.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = if (isActive) (if (isHindi) "चालू" else "ON") else (if (isHindi) "बंद" else "OFF"),
-                            color = if (isActive) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), thickness = 0.8.dp)
-            Spacer(modifier = Modifier.height(5.dp))
-
-            Text(
-                text = if (isHindi)
-                    "💡 फ्लोटिंग लेंस को स्क्रीन पर किसी भी सवाल के ऊपर ले जाकर तुरंत हल करें"
-                else
-                    "💡 Drag floating lens over any math question on screen to solve",
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

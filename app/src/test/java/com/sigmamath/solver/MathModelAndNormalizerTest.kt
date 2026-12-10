@@ -45,7 +45,11 @@ class MathModelAndNormalizerTest {
     fun testVoiceNormalizerRootsAndPhrases() {
         val inputSqrt = "square root of 16"
         val normalizedSqrt = com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput(inputSqrt)
-        assertEquals("sqrt 16", normalizedSqrt)
+        assertEquals("sqrt(16)", normalizedSqrt)
+
+        val inputCompoundSqrt = "square root of 16 plus 9"
+        val normalizedCompoundSqrt = com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput(inputCompoundSqrt)
+        assertEquals("sqrt(16 + 9)", normalizedCompoundSqrt)
 
         val inputPercent = "25 percent of 400"
         val normalizedPercent = com.sigmamath.solver.lens.FloatingVoiceRecognizer.normalizeVoiceMathInput(inputPercent)

@@ -77,7 +77,6 @@ internal fun SmartLensSettingsSection(
     edgeSnapEnabled: Boolean,
     onEdgeSnapChange: (Boolean) -> Unit,
     overlayWindowManager: OverlayWindowManager,
-    onOpenWalkthrough: () -> Unit,
     onOpenBatteryHowTo: () -> Unit
 ) {
     val context = LocalContext.current
@@ -121,25 +120,6 @@ internal fun SmartLensSettingsSection(
         },
         modifier = Modifier.testTag("settings_section_smart_lens")
     ) {
-        FilledTonalButton(
-            onClick = onOpenWalkthrough,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("settings_smart_lens_walkthrough_btn")
-        ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (isHindi) "स्मार्ट लेंस विज़ुअल सेटअप गाइड देखें (4 स्टेप)" else "Open Smart Lens Visual Setup Walkthrough",
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -209,7 +189,9 @@ internal fun SmartLensSettingsSection(
                         overlayWindowManager.saveBubbleSizeDp(dpVal)
                         FloatingSmartLensService.refreshBubbleAppearanceIfRunning()
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_bubble_size_${enLbl.lowercase()}")
                 )
             }
         }

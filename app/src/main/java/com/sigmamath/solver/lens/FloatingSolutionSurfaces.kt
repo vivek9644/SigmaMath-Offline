@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -35,23 +34,23 @@ import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,8 +85,9 @@ internal fun MathSolutionSurface(
             .heightIn(max = 420.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Instant On-Device Response Header Banner (Theme-Aware + 48dp Touch Targets)
+        // Clean Status Header Banner (Zero duplicate controls — actions live in the unified bar below)
         item {
+            val shortCategory = solution.category.substringBefore("(").trim()
             Surface(
                 color = cs.primaryContainer.copy(alpha = 0.72f),
                 shape = RoundedCornerShape(12.dp),
@@ -97,11 +97,14 @@ internal fun MathSolutionSurface(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Surface(
                             shape = CircleShape,
                             color = cs.primary,
@@ -121,35 +124,27 @@ internal fun MathSolutionSurface(
                             text = if (isHindi) "100% ऑफ़लाइन त्वरित हल" else "100% Offline Instant Solution",
                             color = cs.onPrimaryContainer,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onTtsToggle,
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("floating_solution_tts_btn")
+                    if (shortCategory.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = cs.surface.copy(alpha = 0.75f),
+                            border = BorderStroke(0.8.dp, cs.primary.copy(alpha = 0.3f))
                         ) {
-                            Icon(
-                                imageVector = if (isTtsSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (isHindi) "उत्तर सुनें" else "Read Aloud",
-                                tint = if (isTtsSpeaking) cs.error else cs.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onCopyFull,
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("floating_solution_copy_full_btn")
-                        ) {
-                            Icon(
-                                Icons.Default.ContentCopy,
-                                contentDescription = if (isHindi) "पूरा हल कॉपी करें" else "Copy Solution",
-                                tint = cs.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
+                            Text(
+                                text = shortCategory,
+                                color = cs.primary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }
@@ -432,102 +427,58 @@ internal fun MathSolutionSurface(
             }
         }
 
-        // Action Row (48dp touch targets) + Open Full Solution & Graph in Main App
+        // Unified Single-Source Action Toolbar (48dp touch targets, labeled, zero duplicates)
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                FloatingSolutionActionTile(
+                    icon = if (isTtsSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                    label = if (isTtsSpeaking) (if (isHindi) "रोकें" else "Stop") else (if (isHindi) "सुनें" else "Listen"),
+                    containerColor = if (isTtsSpeaking) cs.errorContainer else cs.secondaryContainer,
+                    contentColor = if (isTtsSpeaking) cs.onErrorContainer else cs.onSecondaryContainer,
                     onClick = onTtsToggle,
                     modifier = Modifier
-                        .size(48.dp)
+                        .weight(1f)
                         .testTag("floating_action_tts")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (isTtsSpeaking) cs.error else cs.secondaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            if (isTtsSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (isHindi) "ऑडियो ट्यूटर" else "Audio TTS",
-                            tint = if (isTtsSpeaking) cs.onError else cs.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                )
 
-                IconButton(
+                FloatingSolutionActionTile(
+                    icon = Icons.Default.ContentCopy,
+                    label = if (isHindi) "पूरा कॉपी" else "Copy All",
+                    containerColor = cs.secondaryContainer,
+                    contentColor = cs.onSecondaryContainer,
                     onClick = onCopyFull,
                     modifier = Modifier
-                        .size(48.dp)
+                        .weight(1f)
                         .testTag("floating_action_copy")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(cs.secondaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.ContentCopy,
-                            contentDescription = if (isHindi) "कॉपी करें" else "Copy Solution",
-                            tint = cs.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                )
 
-                IconButton(
+                FloatingSolutionActionTile(
+                    icon = Icons.AutoMirrored.Filled.ShowChart,
+                    label = if (isHindi) "ग्राफ़" else "Graph",
+                    containerColor = cs.primaryContainer,
+                    contentColor = cs.onPrimaryContainer,
                     onClick = onOpenGraph,
                     modifier = Modifier
-                        .size(48.dp)
+                        .weight(1f)
                         .testTag("floating_action_graph")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(cs.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ShowChart,
-                            contentDescription = if (isHindi) "2D ग्राफ़" else "2D Graph",
-                            tint = cs.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                )
 
-                IconButton(
+                FloatingSolutionActionTile(
+                    icon = Icons.Default.Refresh,
+                    label = if (isHindi) "पुनः हल" else "Re-Solve",
+                    containerColor = cs.primary,
+                    contentColor = cs.onPrimary,
                     onClick = onRefresh,
                     modifier = Modifier
-                        .size(48.dp)
+                        .weight(1f)
                         .testTag("floating_action_refresh")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(cs.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = if (isHindi) "पुनः हल करें" else "Re-Solve",
-                            tint = cs.onPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                )
             }
         }
 
@@ -553,6 +504,44 @@ internal fun MathSolutionSurface(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun FloatingSolutionActionTile(
+    icon: ImageVector,
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier.heightIn(min = 48.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

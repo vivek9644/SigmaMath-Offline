@@ -1,5 +1,6 @@
 package com.sigmamath.solver.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -132,7 +134,43 @@ fun HistoryScreen(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { viewModel.setLanguage(if (isHindi) "en" else "hi") }
+                            .testTag("language_toggle_history")
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Translate,
+                                    contentDescription = if (isHindi) "भाषा बदलें" else "Switch Language",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isHindi) "हिंदी" else "EN",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                     if (onOpenBackupSettings != null) {
                         IconButton(
                             onClick = onOpenBackupSettings,
@@ -288,6 +326,13 @@ fun HistoryScreen(
     }
 
     if (showClearDialog) {
+        val activeCategoryLabel = categories.firstOrNull { it.first == categoryFilter }?.second ?: categoryFilter
+        val isFavoritesFilter = categoryFilter == "Favorites"
+        val isSpecificCategory = categoryFilter != "All" && !isFavoritesFilter
+        var alsoDeleteFavorites by remember(showClearDialog, categoryFilter) {
+            mutableStateOf(isFavoritesFilter)
+        }
+
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             icon = {
@@ -300,22 +345,64 @@ fun HistoryScreen(
             },
             title = {
                 Text(
-                    text = if (isHindi) "चेतावनी: पूरा इतिहास साफ़ करें?" else "Warning: Clear All History?",
+                    text = when {
+                        isFavoritesFilter -> if (isHindi) "पसंदीदा (⭐) इतिहास हटाएँ?" else "Clear Favorites History?"
+                        isSpecificCategory -> if (isHindi) "'$activeCategoryLabel' इतिहास साफ़ करें?" else "Clear '$activeCategoryLabel' History?"
+                        else -> if (isHindi) "इतिहास साफ़ करें?" else "Clear History?"
+                    },
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Text(
-                    if (isHindi)
-                        "क्या आप वाकई सभी सहेजे गए समीकरण समाधान स्थायी रूप से हटाना चाहते हैं? यह क्रिया पूर्ववत (Undo) नहीं की जा सकती।"
-                    else
-                        "Are you sure you want to permanently delete all saved solutions? This action cannot be undone."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = when {
+                            isFavoritesFilter -> if (isHindi)
+                                "यह केवल पसंदीदा (⭐) चिह्नित समीकरणों को स्थायी रूप से हटा देगा।"
+                            else
+                                "This will permanently delete your Favorite (⭐) equations."
+                            isSpecificCategory -> if (isHindi)
+                                "केवल '$activeCategoryLabel' श्रेणी के सहेजे गए सवाल हटाए जाएँगे। आपके पसंदीदा (⭐) सवाल सुरक्षित रहेंगे।"
+                            else
+                                "Only saved problems in '$activeCategoryLabel' will be removed. Your Favorites (⭐) stay protected by default."
+                            else -> if (isHindi)
+                                "सहेजे गए समीकरण हटाए जाएँगे। आपके पसंदीदा (⭐) सवाल सुरक्षित रहेंगे जब तक आप नीचे टिक न करें।"
+                            else
+                                "Saved history will be cleared. Your Favorites (⭐) remain protected unless you check the box below."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (!isFavoritesFilter) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { alsoDeleteFavorites = !alsoDeleteFavorites }
+                                .testTag("clear_history_include_favorites_checkbox")
+                        ) {
+                            Checkbox(
+                                checked = alsoDeleteFavorites,
+                                onCheckedChange = { alsoDeleteFavorites = it }
+                            )
+                            Text(
+                                text = if (isHindi) "पसंदीदा (⭐) सवाल भी हटाएँ" else "Also delete Favorites (⭐)",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.clearAllHistory()
+                        viewModel.clearAllHistory(
+                            includeFavorites = alsoDeleteFavorites,
+                            categoryFilter = categoryFilter
+                        )
                         showClearDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

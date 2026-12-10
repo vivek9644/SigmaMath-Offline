@@ -35,9 +35,6 @@ interface ProblemDao {
     @Query("DELETE FROM math_problems WHERE isFavorite = 0 AND timestamp < :cutoffMillis")
     suspend fun deleteOlderThan(cutoffMillis: Long): Int
 
-    @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
-    suspend fun findLatestByEquation(equation: String): ProblemEntity?
-
     @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND engineConfig = :engineConfig AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
     suspend fun findLatestByEquationAndConfig(equation: String, engineConfig: String): ProblemEntity?
 
@@ -46,6 +43,18 @@ interface ProblemDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProblems(problems: List<ProblemEntity>)
+
+    @Query("DELETE FROM math_problems WHERE isFavorite = 0")
+    suspend fun clearNonFavorites()
+
+    @Query("DELETE FROM math_problems WHERE isFavorite = 0 AND LOWER(category) LIKE '%' || LOWER(:category) || '%'")
+    suspend fun clearNonFavoritesByCategory(category: String)
+
+    @Query("DELETE FROM math_problems WHERE LOWER(category) LIKE '%' || LOWER(:category) || '%'")
+    suspend fun clearAllByCategory(category: String)
+
+    @Query("DELETE FROM math_problems WHERE isFavorite = 1")
+    suspend fun clearFavoritesOnly()
 
     @Query("DELETE FROM math_problems")
     suspend fun clearAll()

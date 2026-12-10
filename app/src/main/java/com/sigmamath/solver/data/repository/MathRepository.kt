@@ -166,8 +166,24 @@ class MathRepository(
         problemDao.deleteProblemById(id)
     }
 
-    suspend fun clearHistory() {
-        problemDao.clearAll()
+    suspend fun clearHistory(
+        includeFavorites: Boolean = false,
+        categoryFilter: String = "All"
+    ) {
+        when {
+            categoryFilter == "Favorites" -> {
+                if (includeFavorites) problemDao.clearFavoritesOnly()
+            }
+            categoryFilter != "All" -> {
+                if (includeFavorites) {
+                    problemDao.clearAllByCategory(categoryFilter)
+                } else {
+                    problemDao.clearNonFavoritesByCategory(categoryFilter)
+                }
+            }
+            includeFavorites -> problemDao.clearAll()
+            else -> problemDao.clearNonFavorites()
+        }
     }
 
     /**
@@ -219,7 +235,7 @@ class MathRepository(
             formula = formula.trim(),
             description = description.trim(),
             descriptionHi = description.trim(),
-            example = example.trim().ifBlank { formula.trim() }
+            example = example.trim()
         )
         dao.insertCustomFormula(entity)
     }

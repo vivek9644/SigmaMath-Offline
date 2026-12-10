@@ -155,9 +155,10 @@ class DailyFormulaWidgetProvider : AppWidgetProvider() {
                 if (isHindi) "📷 स्कैन करें" else "📷 Quick Scan"
             )
 
-            // Tap card -> Open SigmaMath Solver
+            // Tap card -> Open SigmaMath Formulas Tab directly
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_OPEN_TAB, "FORMULAS")
             }
             val openAppPending = PendingIntent.getActivity(
                 context,

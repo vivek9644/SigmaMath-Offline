@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AssistChip
@@ -185,16 +188,31 @@ fun SolverScreen(
         }
     }
 
+    var offlineVoicePackErrorMsg by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(voiceState) {
         when (val state = voiceState) {
+            is com.sigmamath.solver.lens.VoiceState.Starting,
+            is com.sigmamath.solver.lens.VoiceState.Listening -> {
+                offlineVoicePackErrorMsg = null
+            }
             is com.sigmamath.solver.lens.VoiceState.Success -> {
+                offlineVoicePackErrorMsg = null
                 textFieldValue = TextFieldValue(state.recognizedText, TextRange(state.recognizedText.length))
                 viewModel.onEquationChange(state.recognizedText)
-                viewModel.solve()
                 voiceRecognizer.resetState()
+                Toast.makeText(
+                    context,
+                    if (isHindi) "सुना गया — जाँचें और 'हल करें' दबाएँ" else "Heard — review and tap Solve",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             is com.sigmamath.solver.lens.VoiceState.Error -> {
-                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+                if (state.isOfflinePackIssue) {
+                    offlineVoicePackErrorMsg = state.message
+                } else {
+                    Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+                }
                 voiceRecognizer.resetState()
             }
             else -> {}
@@ -254,7 +272,8 @@ fun SolverScreen(
         }
     }
 
-    var showKeypad by remember { mutableStateOf(true) }
+    var showKeypad by remember { mutableStateOf(uiState !is SolverUiState.Solved) }
+    val equationInputInteractionSource = remember { MutableInteractionSource() }
     var showGraphExplorerDialog by remember { mutableStateOf(false) }
     var showUnitConverterDialog by remember { mutableStateOf(false) }
     var showMatrixBuilderDialog by remember { mutableStateOf(false) }
@@ -262,6 +281,27 @@ fun SolverScreen(
     var showToolsSheet by remember { mutableStateOf(false) }
     var showScanSourceSheet by remember { mutableStateOf(false) }
     var activeSubScreen by remember { mutableStateOf(SolverSubScreen.MAIN) }
+
+    LaunchedEffect(uiState) {
+        when (uiState) {
+            is SolverUiState.Solved -> {
+                showKeypad = false
+                keyboardController?.hide()
+            }
+            is SolverUiState.Idle -> {
+                showKeypad = true
+            }
+            else -> Unit
+        }
+    }
+
+    LaunchedEffect(equationInputInteractionSource) {
+        equationInputInteractionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Release && !showKeypad) {
+                showKeypad = true
+            }
+        }
+    }
 
     LaunchedEffect(initialScanOpen) {
         if (initialScanOpen) {
@@ -307,6 +347,10 @@ fun SolverScreen(
                         viewModel.solveMath(scannedText)
                     }
                     activeSubScreen = SolverSubScreen.MAIN
+                },
+                onGalleryImagePicked = { uri ->
+                    pendingGalleryUri = uri
+                    activeSubScreen = SolverSubScreen.GALLERY_CROP
                 },
                 showTopBar = true
             )
@@ -601,6 +645,7 @@ fun SolverScreen(
                                             textFieldValue = newValue
                                             viewModel.onEquationChange(newValue.text)
                                         },
+                                        interactionSource = equationInputInteractionSource,
                                         placeholder = {
                                             Text(
                                                 text = if (isHindi) "उदा. 2x + 5 = 15 या x^2 - 5x + 6 = 0" else "e.g. 2x + 5 = 15 or x^2 - 5x + 6 = 0",
@@ -761,6 +806,76 @@ fun SolverScreen(
                                                     Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(4.dp))
                                                     Text(if (isHindi) "रोकें" else "Stop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Inline Offline Voice Pack Recovery Card with direct Android Settings shortcut
+                                    AnimatedVisibility(visible = offlineVoicePackErrorMsg != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 8.dp)
+                                                .testTag("voice_offline_pack_banner")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = offlineVoicePackErrorMsg.orEmpty(),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    IconButton(
+                                                        onClick = { offlineVoicePackErrorMsg = null },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .testTag("voice_offline_pack_dismiss_btn")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Clear,
+                                                            contentDescription = if (isHindi) "बंद करें" else "Dismiss",
+                                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        val opened = FloatingVoiceRecognizer.openOfflineSpeechSettings(context)
+                                                        if (!opened) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                if (isHindi) "वॉइस सेटिंग्स नहीं खुल सकीं" else "Could not open voice settings",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("voice_offline_pack_settings_btn")
+                                                ) {
+                                                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        text = if (isHindi) "ऑफ़लाइन वॉइस पैक सेटिंग्स खोलें" else "Open Offline Voice Pack Settings",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 }
                                             }
                                         }
@@ -959,11 +1074,16 @@ fun SolverScreen(
                             isHindi = isHindi,
                             angleUnit = userPrefs.angleUnit,
                             onToggleAngleUnit = { viewModel.toggleAngleUnit() },
+                            onReplaceEquation = { expr ->
+                                textFieldValue = TextFieldValue(expr, TextRange(expr.length))
+                                viewModel.setEquation(expr)
+                            },
                             onReplaceAndSolve = { expr ->
                                 textFieldValue = TextFieldValue(expr, TextRange(expr.length))
                                 viewModel.setEquation(expr)
                                 viewModel.solveMath(expr)
-                            }
+                            },
+                            onOpenMatrixBuilder = { showMatrixBuilderDialog = true }
                         )
                     }
                 }

@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Functions
@@ -47,8 +45,6 @@ fun AnswerHeroCard(
     solution: MathSolution,
     activeMethodName: String,
     isHindi: Boolean,
-    isSpeaking: Boolean,
-    onToggleAudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -132,34 +128,18 @@ fun AnswerHeroCard(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleAudio,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("btn_audio_tutor")
-                    ) {
-                        Icon(
-                            imageVector = if (isSpeaking) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (isSpeaking) "Stop Voice Tutor" else "Start Voice Tutor",
-                            tint = if (isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { copyFullSolutionWithToast(context, solution, isHindi) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("copy_answer_button")
-                    ) {
-                        Icon(
-                            Icons.Default.ContentCopy,
-                            contentDescription = if (isHindi) "संपूर्ण हल कॉपी करें" else "Copy Full Solution",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                IconButton(
+                    onClick = { copyFullSolutionWithToast(context, solution, isHindi) },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("copy_answer_button")
+                ) {
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = if (isHindi) "संपूर्ण हल कॉपी करें" else "Copy Full Solution",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 

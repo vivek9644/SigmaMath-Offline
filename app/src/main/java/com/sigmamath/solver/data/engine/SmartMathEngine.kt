@@ -502,30 +502,6 @@ object SmartMathEngine {
         )
     }
 
-    private fun stripOuterWrappingParens(s: String): String {
-        var res = s.trim()
-        while (res.startsWith("(") && res.endsWith(")")) {
-            var depth = 0
-            var wrapsAll = true
-            for (i in 0 until res.length) {
-                when (res[i]) {
-                    '(' -> depth++
-                    ')' -> depth--
-                }
-                if (depth == 0 && i < res.length - 1) {
-                    wrapsAll = false
-                    break
-                }
-            }
-            if (wrapsAll) {
-                res = res.substring(1, res.length - 1).trim()
-            } else {
-                break
-            }
-        }
-        return res
-    }
-
     private fun splitTopLevelTerms(expr: String): List<String> {
         val compact = expr.replace(" ", "")
         val terms = mutableListOf<String>()
@@ -577,15 +553,6 @@ object SmartMathEngine {
         }
     }
 
-    private fun formatTermWithCoef(coef: Double, body: String): String {
-        if (coef == 0.0) return "0"
-        return when (coef) {
-            1.0 -> body
-            -1.0 -> "-$body"
-            else -> "${formatNumber(coef)}$body"
-        }
-    }
-
     // ==========================================
     // 6. DERIVATIVE & CALCULUS
     // ==========================================
@@ -594,136 +561,12 @@ object SmartMathEngine {
         return fallbackSolution(eq, isHi)
     }
 
-    private fun differentiateTerm(term: String): String? {
-        val t = term.replace(" ", "")
-        if (t.isBlank()) return null
-
-        // Transcendental standard terms: a*sin(x), a*cos(x), a*tan(x), a*ln(x), a*log(x), a*e^x
-        val trigLogMatch = Regex("^([+-]?\\d*(?:\\.\\d+)?)\\*?(sin|cos|tan|ln|log)\\(?x\\)?$", RegexOption.IGNORE_CASE).matchEntire(t)
-        if (trigLogMatch != null) {
-            val coef = parseOptionalCoef(trigLogMatch.groupValues[1]) ?: return null
-            val fn = trigLogMatch.groupValues[2].lowercase()
-            return when (fn) {
-                "sin" -> formatTermWithCoef(coef, "cos(x)")
-                "cos" -> formatTermWithCoef(-coef, "sin(x)")
-                "tan" -> formatTermWithCoef(coef, "sec²(x)")
-                "ln" -> when (coef) {
-                    1.0 -> "1/x"
-                    -1.0 -> "-1/x"
-                    else -> "${formatNumber(coef)}/x"
-                }
-                "log" -> when (coef) {
-                    1.0 -> "1/(x·ln(10))"
-                    -1.0 -> "-1/(x·ln(10))"
-                    else -> "${formatNumber(coef)}/(x·ln(10))"
-                }
-                else -> null
-            }
-        }
-
-        val expMatch = Regex("^([+-]?\\d*(?:\\.\\d+)?)\\*?e\\^\\(?x\\)?$", RegexOption.IGNORE_CASE).matchEntire(t)
-        if (expMatch != null) {
-            val coef = parseOptionalCoef(expMatch.groupValues[1]) ?: return null
-            return formatTermWithCoef(coef, "e^x")
-        }
-
-        // Handle reciprocal a/x -> -a/x^2
-        val recipMatch = Regex("^([+-]?\\d+(?:\\.\\d+)?)/x$").matchEntire(t)
-        if (recipMatch != null) {
-            val num = recipMatch.groupValues[1].toDoubleOrNull() ?: return null
-            return "${formatNumber(-num)}/x^2"
-        }
-
-        if (!t.contains("x", ignoreCase = true)) {
-            return if (t.toDoubleOrNull() != null) "0" else null
-        }
-        if (t == "x") return "1"
-        if (t == "-x") return "-1"
-
-        return if (t.contains("^")) {
-            val parts = t.split("^")
-            if (parts.size != 2) return null
-            val n = parts[1].removePrefix("(").removeSuffix(")").toDoubleOrNull() ?: return null
-            val coef = parseOptionalCoef(parts[0].replace("x", "")) ?: return null
-            val newCoef = coef * n
-            val newPower = n - 1.0
-            when {
-                newCoef == 0.0 -> "0"
-                newPower == 1.0 -> formatTermWithCoef(newCoef, "x")
-                newPower == 0.0 -> formatNumber(newCoef)
-                else -> "${formatNumber(newCoef)}x^${formatNumber(newPower)}"
-            }
-        } else {
-            val coef = parseOptionalCoef(t.replace("x", "")) ?: return null
-            formatNumber(coef)
-        }
-    }
-
     // ==========================================
     // 7. INTEGRAL (Advanced Symbolic Integration: Parts, Substitution, Trig Powers)
     // ==========================================
     private fun solveIntegral(eq: String, isHi: Boolean): MathSolution {
         SymbolicIntegrationHelper.solveIndefiniteIntegral(eq, isHi)?.let { return it }
         return fallbackSolution(eq, isHi)
-    }
-
-    private fun integrateTerm(term: String): String? {
-        val t = term.replace(" ", "")
-        if (t.isBlank()) return null
-
-        // Transcendental terms: sin(x), cos(x), sec^2(x), sec²(x), e^x, 1/x
-        val trigMatch = Regex("^([+-]?\\d*(?:\\.\\d+)?)\\*?(sin|cos)\\(?x\\)?$", RegexOption.IGNORE_CASE).matchEntire(t)
-        if (trigMatch != null) {
-            val coef = parseOptionalCoef(trigMatch.groupValues[1]) ?: return null
-            val fn = trigMatch.groupValues[2].lowercase()
-            return when (fn) {
-                "sin" -> formatTermWithCoef(-coef, "cos(x)")
-                "cos" -> formatTermWithCoef(coef, "sin(x)")
-                else -> null
-            }
-        }
-
-        val sec2Match = Regex("^([+-]?\\d*(?:\\.\\d+)?)\\*?sec(?:\\^2|²)\\(?x\\)?$", RegexOption.IGNORE_CASE).matchEntire(t)
-        if (sec2Match != null) {
-            val coef = parseOptionalCoef(sec2Match.groupValues[1]) ?: return null
-            return formatTermWithCoef(coef, "tan(x)")
-        }
-
-        val expMatch = Regex("^([+-]?\\d*(?:\\.\\d+)?)\\*?e\\^\\(?x\\)?$", RegexOption.IGNORE_CASE).matchEntire(t)
-        if (expMatch != null) {
-            val coef = parseOptionalCoef(expMatch.groupValues[1]) ?: return null
-            return formatTermWithCoef(coef, "e^x")
-        }
-
-        val recipMatch = Regex("^([+-]?\\d*(?:\\.\\d+)?)/x$", RegexOption.IGNORE_CASE).matchEntire(t)
-        if (recipMatch != null) {
-            val coef = parseOptionalCoef(recipMatch.groupValues[1]) ?: return null
-            return formatTermWithCoef(coef, "ln|x|")
-        }
-
-        if (!t.contains("x", ignoreCase = true)) {
-            val num = t.toDoubleOrNull() ?: return null
-            return formatTermWithCoef(num, "x")
-        }
-        if (t == "x") return "(1/2)x²"
-        if (t == "-x") return "-(1/2)x²"
-
-        return if (t.contains("^")) {
-            val parts = t.split("^")
-            if (parts.size != 2) return null
-            val n = parts[1].removePrefix("(").removeSuffix(")").toDoubleOrNull() ?: return null
-            val coef = parseOptionalCoef(parts[0].replace("x", "")) ?: return null
-            if (n == -1.0) {
-                return formatTermWithCoef(coef, "ln|x|")
-            }
-            val newPower = n + 1.0
-            val newCoef = coef / newPower
-            "${formatNumber(newCoef)}x^${formatNumber(newPower)}"
-        } else {
-            val coef = parseOptionalCoef(t.replace("x", "")) ?: return null
-            val newCoef = coef / 2.0
-            "${formatNumber(newCoef)}x²"
-        }
     }
 
     // ==========================================
@@ -768,68 +611,41 @@ object SmartMathEngine {
         return PolynomialAndEquationHelper.solvePolynomialExpansionAst(eq, v, isHi) ?: fallbackSolution(eq, isHi)
     }
 
-    private fun parseBinomial(expr: String): Pair<Double, Double> {
-        val s = expr.trim()
-        val xIdx = s.indexOf("x", ignoreCase = true)
-        if (xIdx == -1) return Pair(0.0, s.toDoubleOrNull() ?: 0.0)
-
-        val aStr = s.substring(0, xIdx).trim()
-        val a = when {
-            aStr.isEmpty() || aStr == "+" -> 1.0
-            aStr == "-" -> -1.0
-            else -> aStr.toDoubleOrNull() ?: 1.0
-        }
-        val remainder = s.substring(xIdx + 1).replace("+", "").trim()
-        val b = remainder.toDoubleOrNull() ?: 0.0
-        return Pair(a, b)
-    }
-
-    private fun buildPolynomialString(a: Double, b: Double, c: Double): String {
-        val sb = StringBuilder()
-        if (abs(a) > 1e-9) {
-            if (a == 1.0) sb.append("x²")
-            else if (a == -1.0) sb.append("-x²")
-            else sb.append("${formatNumber(a)}x²")
-        }
-
-        if (abs(b) > 1e-9) {
-            if (sb.isNotEmpty()) {
-                if (b > 0) sb.append(" + ") else sb.append(" - ")
-                val absB = abs(b)
-                if (absB == 1.0) sb.append("x") else sb.append("${formatNumber(absB)}x")
-            } else {
-                if (b == 1.0) sb.append("x")
-                else if (b == -1.0) sb.append("-x")
-                else sb.append("${formatNumber(b)}x")
-            }
-        }
-
-        if (abs(c) > 1e-9 || sb.isEmpty()) {
-            if (sb.isNotEmpty()) {
-                if (c >= 0) sb.append(" + ${formatNumber(c)}") else sb.append(" - ${formatNumber(abs(c))}")
-            } else {
-                sb.append(formatNumber(c))
-            }
-        }
-
-        return sb.toString()
-    }
-
     // ==========================================
     // 7. ALGEBRAIC SIMPLIFICATION (strictly linear single-variable, e.g. 3(y-4) + 2(2y+1))
     // ==========================================
+    private fun hasBalancedParentheses(s: String): Boolean {
+        var depth = 0
+        for (ch in s) {
+            when (ch) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth < 0) return false
+                }
+            }
+        }
+        return depth == 0
+    }
+
     fun isAlgebraicSimplification(eq: String): Boolean {
         val cleaned = SymbolicMathHelper.normalizeInput(eq).replace(" ", "").lowercase()
-        if (cleaned.any { it in '\u0900'..'\u097F' }) return false
+        if (cleaned.isBlank() || cleaned.any { it in '\u0900'..'\u097F' }) return false
         if (cleaned.contains("=") || cleaned.contains("<") || cleaned.contains(">") ||
             cleaned.contains("≤") || cleaned.contains("≥") || cleaned.contains("≠") ||
             cleaned.contains("^") || cleaned.contains("%") || cleaned.contains("!") ||
+            cleaned.contains("?") || cleaned.contains(",") || cleaned.contains(";") ||
+            cleaned.contains(":") ||
             cleaned.contains("sin") || cleaned.contains("cos") || cleaned.contains("tan") ||
             cleaned.contains("log") || cleaned.contains("ln") || cleaned.contains("exp") ||
             cleaned.contains("sqrt") || cleaned.contains("cbrt") ||
             cleaned.startsWith("d/dx") || cleaned.startsWith("int") || cleaned.startsWith("∫") ||
             cleaned.startsWith("lim")
         ) return false
+
+        // Reject any unexpected symbols or unbalanced parentheses (e.g., OCR noise / MCQ option "A) 19")
+        if (!Regex("""^[0-9a-z+\-*/().]+$""").matches(cleaned)) return false
+        if (!hasBalancedParentheses(cleaned)) return false
 
         val stripped = cleaned
             .replace(Regex("""\d+(?:\.\d+)?[eE][+-]?\d+"""), "")
@@ -839,14 +655,19 @@ object SmartMathEngine {
         // Reject prose words (e.g. multi-letter identifiers like "hello" or "cost")
         if (Regex("""[a-z]{2,}""").containsMatchIn(stripped)) return false
 
-        return cleaned.contains("+") || cleaned.contains("-") || cleaned.contains("(") ||
+        val hasOperator = cleaned.contains("+") || cleaned.contains("-") || cleaned.contains("(") ||
                 cleaned.contains("*") || cleaned.contains("/")
+        if (!hasOperator) return false
+
+        // Strictly verify via AST parser so malformed expressions never produce fabricated answers
+        return PolynomialAndEquationHelper.extractLinearCoeffsAst(cleaned, vars.first()) != null
     }
 
     private fun solveAlgebraicSimplification(eq: String, isHi: Boolean): MathSolution {
         val v = detectSingleVariable(eq)
         val cleaned = normalizeSymbols(eq).replace(" ", "").lowercase()
         val (totalA, totalB, expandedStr) = simplifyLinearAlgebraic(cleaned, v)
+            ?: return fallbackSolution(eq, isHi)
 
         val steps = mutableListOf<SolutionStep>()
         steps.add(
@@ -897,55 +718,10 @@ object SmartMathEngine {
         )
     }
 
-    private fun simplifyLinearAlgebraic(expr: String, varName: String = "x"): Triple<Double, Double, String> {
-        PolynomialAndEquationHelper.extractLinearCoeffsAst(expr, varName)?.let { return it }
-        val sanitized = normalizeSymbols(expr).replace(" ", "").replace(varName, "x", ignoreCase = true)
-        var totalA = 0.0
-        var totalB = 0.0
-        val expandedParts = mutableListOf<String>()
-
-        val termRegex = Regex("""([+-]?\d*\.?\d*)\s*\*?\s*\(([^)]+)\)|([+-]?\d*\.?\d*)x|([+-]?\d+\.?\d*)""", RegexOption.IGNORE_CASE)
-        val matches = termRegex.findAll(sanitized).toList()
-
-        for (m in matches) {
-            val bracketCoeff = m.groups[1]?.value
-            val inParen = m.groups[2]?.value
-            val xCoeffStr = m.groups[3]?.value
-            val constStr = m.groups[4]?.value
-
-            if (inParen != null) {
-                val coeff = when {
-                    bracketCoeff.isNullOrEmpty() || bracketCoeff == "+" -> 1.0
-                    bracketCoeff == "-" -> -1.0
-                    else -> bracketCoeff.toDoubleOrNull() ?: 1.0
-                }
-                val (pA, pB) = parseBinomial(inParen)
-                val expA = coeff * pA
-                val expB = coeff * pB
-                totalA += expA
-                totalB += expB
-                expandedParts.add("${formatNumber(expA)}$varName + ${formatNumber(expB)}")
-            } else if (xCoeffStr != null) {
-                val a = when {
-                    xCoeffStr.isEmpty() || xCoeffStr == "+" -> 1.0
-                    xCoeffStr == "-" -> -1.0
-                    else -> xCoeffStr.toDoubleOrNull() ?: 1.0
-                }
-                totalA += a
-                expandedParts.add("${formatNumber(a)}$varName")
-            } else if (constStr != null) {
-                val b = constStr.toDoubleOrNull() ?: 0.0
-                totalB += b
-                expandedParts.add(formatNumber(b))
-            }
-        }
-
-        val expandedStr = if (expandedParts.isNotEmpty()) {
-            expandedParts.joinToString(" + ").replace("+ -", "- ")
-        } else {
-            "${formatNumber(totalA)}$varName + ${formatNumber(totalB)}"
-        }
-        return Triple(totalA, totalB, expandedStr)
+    private fun simplifyLinearAlgebraic(expr: String, varName: String = "x"): Triple<Double, Double, String>? {
+        val normalized = SymbolicMathHelper.normalizeInput(expr)
+        if (normalized.isBlank() || normalized.contains("?") || !hasBalancedParentheses(normalized)) return null
+        return PolynomialAndEquationHelper.extractLinearCoeffsAst(normalized, varName)
     }
 
     // ==========================================
@@ -1028,7 +804,9 @@ object SmartMathEngine {
             val leftVal = SymbolicMathHelper.evaluateArithmeticStrict(leftPart)
             val rightVal = SymbolicMathHelper.evaluateArithmeticStrict(rightPart)
             if (leftVal != null && rightVal != null && midPart.isNotBlank()) {
-                val (aMid, bMid, _) = simplifyLinearAlgebraic(midPart, v)
+                val midCoeffs = simplifyLinearAlgebraic(midPart, v)
+                if (midCoeffs != null) {
+                val (aMid, bMid, _) = midCoeffs
                 if (abs(aMid) > 1e-9) {
                     val b1 = (leftVal - bMid) / aMid
                     val b2 = (rightVal - bMid) / aMid
@@ -1063,6 +841,7 @@ object SmartMathEngine {
                         verification = if (isHi) "सीमाएँ सत्यापित।" else "Interval bounds verified.",
                     )
                 }
+                }
             }
         }
 
@@ -1078,8 +857,8 @@ object SmartMathEngine {
             return solveQuadraticInequality(eq, v, astQuad.a, astQuad.b, astQuad.c, normOp, isHi)
         }
 
-        val (a1, b1, _) = simplifyLinearAlgebraic(leftRaw, v)
-        val (a2, b2, _) = simplifyLinearAlgebraic(rightRaw, v)
+        val (a1, b1, _) = simplifyLinearAlgebraic(leftRaw, v) ?: return fallbackSolution(eq, isHi)
+        val (a2, b2, _) = simplifyLinearAlgebraic(rightRaw, v) ?: return fallbackSolution(eq, isHi)
 
         val netA = a1 - a2
         val netB = b2 - b1
@@ -1261,8 +1040,8 @@ object SmartMathEngine {
             )
         )
 
-        val (a1, b1, _) = simplifyLinearAlgebraic(left, v)
-        val (a2, b2, _) = simplifyLinearAlgebraic(right, v)
+        val (a1, b1, _) = simplifyLinearAlgebraic(left, v) ?: return fallbackSolution(eq, isHi)
+        val (a2, b2, _) = simplifyLinearAlgebraic(right, v) ?: return fallbackSolution(eq, isHi)
 
         steps.add(
             SolutionStep(

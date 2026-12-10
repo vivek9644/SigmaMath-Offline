@@ -146,19 +146,6 @@ open class MathViewModel(
         _inputEquation.value = newEquation
     }
 
-    fun onKeypadPress(symbol: String) {
-        _practiceProblem.value = null
-        _inputEquation.value += symbol
-    }
-
-    fun onBackspace() {
-        val current = _inputEquation.value
-        if (current.isNotEmpty()) {
-            _practiceProblem.value = null
-            _inputEquation.value = current.dropLast(1)
-        }
-    }
-
     fun onClearInput() {
         activeSolveJob?.cancel()
         activeSolveJob = null
@@ -331,16 +318,25 @@ open class MathViewModel(
         }
     }
 
-    fun clearAllHistory() {
+    fun clearAllHistory(
+        includeFavorites: Boolean = false,
+        categoryFilter: String = "All"
+    ) {
         viewModelScope.launch {
-            repository.clearHistory()
+            repository.clearHistory(
+                includeFavorites = includeFavorites,
+                categoryFilter = categoryFilter
+            )
         }
     }
 
     fun clearAllLocalData() {
         activeSolveJob?.cancel()
         activeSolveJob = null
+        stopAudioSolution()
         _inputEquation.value = ""
+        _searchQuery.value = ""
+        _categoryFilter.value = "All"
         _practiceProblem.value = null
         _uiState.value = SolverUiState.Idle
         viewModelScope.launch {
@@ -382,7 +378,7 @@ open class MathViewModel(
     suspend fun importHistoryFromJson(rawJson: String): BackupImportResult =
         repository.importHistoryFromJson(rawJson)
 
-    fun updateLanguage(lang: String) {
+    fun setLanguage(lang: String) {
         preferencesManager.setLanguage(lang)
         viewModelScope.launch(Dispatchers.IO) {
             com.sigmamath.solver.widget.DailyFormulaWidgetProvider.refreshAllWidgets(getApplication())
@@ -391,12 +387,6 @@ open class MathViewModel(
 
     fun setSolutionLanguage(lang: String) {
         preferencesManager.setSolutionLanguage(lang)
-    }
-
-    fun updatePreferences(preferences: UserPreferences) {
-        viewModelScope.launch(Dispatchers.IO) {
-            preferencesManager.updatePreferences(preferences)
-        }
     }
 
     private var _audioTutorEngine: AudioTutorEngine? = null
@@ -539,10 +529,6 @@ open class MathViewModel(
             _audioTutorEngine?.shutdown()
             _audioTutorEngine = null
         } catch (_: Exception) {}
-    }
-
-    fun setLanguage(lang: String) {
-        updateLanguage(lang)
     }
 
     class Factory(private val application: Application) : ViewModelProvider.Factory {

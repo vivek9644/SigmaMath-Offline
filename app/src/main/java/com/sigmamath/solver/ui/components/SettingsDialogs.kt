@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.R
 import com.sigmamath.solver.lens.InputIntelligenceManager
-import com.sigmamath.solver.lens.SmartLensManager
 
 enum class SettingsDialogState {
     NONE,
@@ -30,16 +29,13 @@ enum class SettingsDialogState {
     PRIVACY_POLICY,
     TERMS_OF_USE,
     CLEAR_ALL_CONFIRM,
-    BATTERY_HOW_TO,
-    SMART_LENS_WALKTHROUGH
+    BATTERY_HOW_TO
 }
 
 @Composable
 fun SettingsDialogsHost(
     activeDialog: SettingsDialogState,
     isHindi: Boolean,
-    hasOverlay: Boolean,
-    hasAccessibility: Boolean,
     onDismiss: () -> Unit,
     onConfirmClearAll: () -> Unit
 ) {
@@ -50,17 +46,6 @@ fun SettingsDialogsHost(
 
     when (activeDialog) {
         SettingsDialogState.NONE -> Unit
-
-        SettingsDialogState.SMART_LENS_WALKTHROUGH -> {
-            SmartLensWalkthroughDialog(
-                isHindi = isHindi,
-                hasOverlay = hasOverlay,
-                hasAccessibility = hasAccessibility,
-                onOpenOverlaySettings = { SmartLensManager.openOverlaySettings(context) },
-                onOpenAccessibilityAction = { SmartLensManager.openAccessibilitySettings(context) },
-                onDismiss = onDismiss
-            )
-        }
 
         SettingsDialogState.DATA_ROUTING -> {
             AlertDialog(

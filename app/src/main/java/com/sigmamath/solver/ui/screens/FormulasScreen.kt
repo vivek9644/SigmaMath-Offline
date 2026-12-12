@@ -68,6 +68,7 @@ fun FormulasScreen(
     var pendingDeleteFormula by remember { mutableStateOf<MathFormula?>(null) }
     var showFlashcards by remember { mutableStateOf(false) }
     var showMiniQuiz by remember { mutableStateOf(false) }
+    var activeRevisionDeck by remember { mutableStateOf<List<MathFormula>>(emptyList()) }
 
     val categoryOptions = remember(isHindi) {
         FormulaRepository.categories.map { catKey ->
@@ -338,7 +339,10 @@ fun FormulasScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
-                        onClick = { showFlashcards = true },
+                        onClick = {
+                            activeRevisionDeck = filteredFormulas
+                            showFlashcards = true
+                        },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
@@ -378,7 +382,10 @@ fun FormulasScreen(
                     }
 
                     Surface(
-                        onClick = { showMiniQuiz = true },
+                        onClick = {
+                            activeRevisionDeck = filteredFormulas
+                            showMiniQuiz = true
+                        },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)),
@@ -672,9 +679,9 @@ fun FormulasScreen(
         )
     }
 
-    if (showFlashcards && filteredFormulas.isNotEmpty()) {
+    if (showFlashcards && activeRevisionDeck.isNotEmpty()) {
         FormulaFlashcardDialog(
-            deck = filteredFormulas,
+            deck = activeRevisionDeck,
             deckLabel = FormulaRepository.localizedCategory(selectedCategory, isHindi),
             bookmarkedIds = bookmarkedIds,
             isHindi = isHindi,
@@ -694,9 +701,9 @@ fun FormulasScreen(
         )
     }
 
-    if (showMiniQuiz && filteredFormulas.isNotEmpty()) {
+    if (showMiniQuiz && activeRevisionDeck.isNotEmpty()) {
         FormulaQuizDialog(
-            deck = filteredFormulas,
+            deck = activeRevisionDeck,
             allFormulas = allFormulas,
             deckLabel = FormulaRepository.localizedCategory(selectedCategory, isHindi),
             bookmarkedIds = bookmarkedIds,

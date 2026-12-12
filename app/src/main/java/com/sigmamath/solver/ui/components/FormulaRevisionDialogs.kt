@@ -427,7 +427,7 @@ fun FormulaFlashcardDialog(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 44.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("flashcard_try_solver_btn")
                                 ) {
                                     Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -5,13 +5,15 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.sigmamath.solver.data.engine.SmartMathEngine
+import com.sigmamath.solver.ui.theme.OverlayEmerald
+import com.sigmamath.solver.ui.theme.OverlayIndigo
+import com.sigmamath.solver.ui.theme.OverlayRosePink
+import com.sigmamath.solver.ui.theme.OverlaySky
 
 /**
  * Contextual classification of content detected on user's current screen.
@@ -89,7 +91,7 @@ object ContextAnalyzer {
                         subtitleHi = "तुरंत चरणबद्ध हल",
                         subtitleEn = "Instant step-by-step",
                         icon = Icons.Default.Calculate,
-                        accentColor = Color(0xFF6366F1),
+                        accentColor = OverlayIndigo,
                         isPrimary = true
                     ),
                     SigmaActionItem(
@@ -99,7 +101,7 @@ object ContextAnalyzer {
                         subtitleHi = "कर्व और रूट्स",
                         subtitleEn = "Interactive curve",
                         icon = Icons.AutoMirrored.Filled.ShowChart,
-                        accentColor = Color(0xFF38BDF8),
+                        accentColor = OverlaySky,
                         isPrimary = false
                     ),
                     SigmaActionItem(
@@ -109,7 +111,7 @@ object ContextAnalyzer {
                         subtitleHi = "बॉक्स से चुनें",
                         subtitleEn = "Crop equation area",
                         icon = Icons.Default.Crop,
-                        accentColor = Color(0xFFF472B6),
+                        accentColor = OverlayRosePink,
                         isPrimary = false
                     ),
                     SigmaActionItem(
@@ -119,7 +121,7 @@ object ContextAnalyzer {
                         subtitleHi = "उत्तर क्लिपबोर्ड में कॉपी करें",
                         subtitleEn = "Copy answer to clipboard",
                         icon = Icons.Default.ContentCopy,
-                        accentColor = Color(0xFF10B981),
+                        accentColor = OverlayEmerald,
                         isPrimary = false
                     )
                 )
@@ -142,7 +144,7 @@ object ContextAnalyzer {
                     subtitleHi = "समीकरण बॉक्स से चुनें",
                     subtitleEn = "Crop math area offline",
                     icon = Icons.Default.Crop,
-                    accentColor = Color(0xFFF472B6),
+                    accentColor = OverlayRosePink,
                     isPrimary = true
                 ),
                 SigmaActionItem(
@@ -152,7 +154,7 @@ object ContextAnalyzer {
                     subtitleHi = "स्क्रीन से गणित खोजें",
                     subtitleEn = "Extract math on-device",
                     icon = Icons.Default.TrackChanges,
-                    accentColor = Color(0xFF38BDF8),
+                    accentColor = OverlaySky,
                     isPrimary = false
                 ),
                 SigmaActionItem(
@@ -162,7 +164,7 @@ object ContextAnalyzer {
                     subtitleHi = "ऑफ़लाइन सॉल्वर में खोलें",
                     subtitleEn = "Open in offline solver",
                     icon = Icons.Default.Calculate,
-                    accentColor = Color(0xFF6366F1),
+                    accentColor = OverlayIndigo,
                     isPrimary = false
                 ),
                 SigmaActionItem(
@@ -172,7 +174,7 @@ object ContextAnalyzer {
                     subtitleHi = "क्लिपबोर्ड में सहेजें",
                     subtitleEn = "Copy to clipboard",
                     icon = Icons.Default.ContentCopy,
-                    accentColor = Color(0xFF10B981),
+                    accentColor = OverlayEmerald,
                     isPrimary = false
                 )
             )
@@ -207,7 +209,7 @@ object ContextAnalyzer {
                 subtitleHi = "पूरा स्क्रीन पढ़ें",
                 subtitleEn = "Extract text & math",
                 icon = Icons.Default.TrackChanges,
-                accentColor = Color(0xFF38BDF8),
+                accentColor = OverlaySky,
                 isPrimary = true
             ),
             SigmaActionItem(
@@ -217,7 +219,7 @@ object ContextAnalyzer {
                 subtitleHi = "बॉक्स बनाकर चुनें",
                 subtitleEn = "Crop rectangular area",
                 icon = Icons.Default.Crop,
-                accentColor = Color(0xFFF472B6),
+                accentColor = OverlayRosePink,
                 isPrimary = false
             ),
             SigmaActionItem(
@@ -227,7 +229,7 @@ object ContextAnalyzer {
                 subtitleHi = "समीकरण इनपुट",
                 subtitleEn = "Solve custom equation",
                 icon = Icons.Default.Calculate,
-                accentColor = Color(0xFF6366F1),
+                accentColor = OverlayIndigo,
                 isPrimary = false
             ),
             SigmaActionItem(
@@ -237,7 +239,7 @@ object ContextAnalyzer {
                 subtitleHi = "बोलकर सवाल पूछें",
                 subtitleEn = "Speak math problem",
                 icon = Icons.Default.Mic,
-                accentColor = Color(0xFF10B981),
+                accentColor = OverlayEmerald,
                 isPrimary = false
             )
         )

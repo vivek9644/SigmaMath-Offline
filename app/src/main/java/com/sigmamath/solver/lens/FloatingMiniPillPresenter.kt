@@ -25,10 +25,18 @@ internal class FloatingMiniPillPresenter(
     private val onOpenHubMode: (FloatingOverlayMode) -> Unit
 ) {
     private var miniAnswerPillView: FloatingMiniAnswerPillView? = null
+    private var activeMorphAnchor: OverlayWindowManager.PillMorphAnchor? = null
     private var miniPillRequestEpoch: Long = 0L
 
-    fun presentMathAnswer(detectedMath: String) {
-        if (!isActiveAllowed()) return
+    fun presentMathAnswer(
+        detectedMath: String,
+        morphAnchor: OverlayWindowManager.PillMorphAnchor? = null,
+        onMorphMounted: (() -> Unit)? = null
+    ) {
+        if (!isActiveAllowed()) {
+            onMorphMounted?.invoke()
+            return
+        }
         val isHi = stateCoordinator.getLanguage() == "hi"
         val lang = if (isHi) "hi" else "en"
         val myPillEpoch = ++miniPillRequestEpoch
@@ -39,7 +47,10 @@ internal class FloatingMiniPillPresenter(
         val cleanEq = verifiedMatch?.expression
             ?: EquationNormalizer.extractCleanMathFromLine(detectedMath)
             ?: EquationNormalizer.normalize(detectedMath).ifBlank { detectedMath.trim() }
-        if (cleanEq.isBlank()) return
+        if (cleanEq.isBlank()) {
+            onMorphMounted?.invoke()
+            return
+        }
 
         val instantAnswer = verifiedMatch?.finalAnswer ?: try {
             val candidate = SmartMathEngine.solveOrNull(cleanEq, lang)
@@ -52,7 +63,14 @@ internal class FloatingMiniPillPresenter(
         }
 
         if (!instantAnswer.isNullOrBlank()) {
-            showMiniAnswerPill(cleanEq, instantAnswer, isCalculating = false, isError = false)
+            showMiniAnswerPill(
+                problem = cleanEq,
+                answer = instantAnswer,
+                isCalculating = false,
+                isError = false,
+                morphAnchor = morphAnchor,
+                onMorphMounted = onMorphMounted
+            )
             stateCoordinator.executeSolve(cleanEq) { sol ->
                 if (miniPillRequestEpoch == myPillEpoch && isActiveAllowed() && sol != null &&
                     !SmartMathEngine.isOfflineLimited(sol) &&
@@ -63,7 +81,14 @@ internal class FloatingMiniPillPresenter(
                 }
             }
         } else {
-            showMiniAnswerPill(cleanEq, null, isCalculating = true, isError = false)
+            showMiniAnswerPill(
+                problem = cleanEq,
+                answer = null,
+                isCalculating = true,
+                isError = false,
+                morphAnchor = morphAnchor,
+                onMorphMounted = onMorphMounted
+            )
             stateCoordinator.executeSolve(cleanEq) { sol ->
                 if (miniPillRequestEpoch != myPillEpoch || !isActiveAllowed()) return@executeSolve
                 val pill = miniAnswerPillView ?: return@executeSolve
@@ -85,12 +110,23 @@ internal class FloatingMiniPillPresenter(
         }
     }
 
-    fun presentTextPreview(detectedText: String, scope: TextRecognitionScope) {
-        if (!isActiveAllowed()) return
+    fun presentTextPreview(
+        detectedText: String,
+        scope: TextRecognitionScope,
+        morphAnchor: OverlayWindowManager.PillMorphAnchor? = null,
+        onMorphMounted: (() -> Unit)? = null
+    ) {
+        if (!isActiveAllowed()) {
+            onMorphMounted?.invoke()
+            return
+        }
         val cleanText = detectedText.trim()
-        if (cleanText.isBlank()) return
+        if (cleanText.isBlank()) {
+            onMorphMounted?.invoke()
+            return
+        }
         miniPillRequestEpoch++
-        ensureMiniPillMounted()
+        ensureMiniPillMounted(morphAnchor, onMorphMounted)
         miniAnswerPillView?.setTextPreview(cleanText, scope)
     }
 
@@ -98,24 +134,44 @@ internal class FloatingMiniPillPresenter(
         problem: String,
         answer: String?,
         isCalculating: Boolean = false,
-        isError: Boolean = false
+        isError: Boolean = false,
+        morphAnchor: OverlayWindowManager.PillMorphAnchor? = null,
+        onMorphMounted: (() -> Unit)? = null
     ) {
-        if (!isActiveAllowed()) return
-        ensureMiniPillMounted()
+        if (!isActiveAllowed()) {
+            onMorphMounted?.invoke()
+            return
+        }
+        ensureMiniPillMounted(morphAnchor, onMorphMounted)
         miniAnswerPillView?.setSolution(problem, answer, isCalculating, isError)
     }
 
-    private fun ensureMiniPillMounted() {
-        if (!isActiveAllowed()) return
+    private fun ensureMiniPillMounted(
+        morphAnchor: OverlayWindowManager.PillMorphAnchor? = null,
+        onMorphMounted: (() -> Unit)? = null
+    ) {
+        if (!isActiveAllowed()) {
+            onMorphMounted?.invoke()
+            return
+        }
         onCloseHub()
         lensGestureController.hideBubbleForPill(bubbleViewProvider())
 
-        val p = overlayWindowManager.bubbleParams ?: return
-        val isLeftEdge = p.x < overlayWindowManager.screenWidth / 2
+        activeMorphAnchor = morphAnchor
+        val p = overlayWindowManager.bubbleParams
+        if (morphAnchor == null && p == null) {
+            onMorphMounted?.invoke()
+            return
+        }
+        val isLeftEdge = (p?.x ?: 0) < overlayWindowManager.screenWidth / 2
         val isHi = stateCoordinator.getLanguage() == "hi"
 
         if (miniAnswerPillView == null) {
-            val pillParams = overlayWindowManager.createPillLayoutParams(p.x, p.y, isLeftEdge)
+            val pillParams = if (morphAnchor != null) {
+                overlayWindowManager.createPillLayoutParamsForAnchor(morphAnchor)
+            } else {
+                overlayWindowManager.createPillLayoutParams(p!!.x, p.y, isLeftEdge)
+            }
             val newPill = FloatingMiniAnswerPillView(
                 context = context,
                 isHindi = isHi,
@@ -162,33 +218,64 @@ internal class FloatingMiniPillPresenter(
                         Toast.LENGTH_SHORT
                     ).show()
                 },
+                onEditEquation = { prob ->
+                    hide(restoreBubble = false)
+                    stateCoordinator.equation.value = prob
+                    stateCoordinator.solution.value = null
+                    onOpenHubMode(FloatingOverlayMode.QUICK_MENU)
+                },
                 onDismiss = {
                     hide(restoreBubble = true)
-                }
+                },
+                morphFromPreview = morphAnchor != null
             )
             newPill.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 val measuredH = bottom - top
                 val oldH = oldBottom - oldTop
                 if (measuredH > 0 && measuredH != oldH) {
-                    val bp = overlayWindowManager.bubbleParams ?: return@addOnLayoutChangeListener
-                    val currentLeft = bp.x < overlayWindowManager.screenWidth / 2
-                    val pp = overlayWindowManager.pillParams ?: return@addOnLayoutChangeListener
-                    val maxAllowedY = (overlayWindowManager.screenHeight - overlayWindowManager.cutoutInsetBottom - measuredH - overlayWindowManager.dpToPx(12f))
-                        .coerceAtLeast(overlayWindowManager.cutoutInsetTop + overlayWindowManager.dpToPx(8f))
-                    if (pp.y > maxAllowedY) {
-                        overlayWindowManager.updatePillPosition(v, bp.x, bp.y, currentLeft)
+                    val anchor = activeMorphAnchor
+                    if (anchor != null) {
+                        overlayWindowManager.updatePillPositionForAnchor(v, anchor)
+                    } else {
+                        val bp = overlayWindowManager.bubbleParams ?: return@addOnLayoutChangeListener
+                        val currentLeft = bp.x < overlayWindowManager.screenWidth / 2
+                        val pp = overlayWindowManager.pillParams ?: return@addOnLayoutChangeListener
+                        val maxAllowedY = (overlayWindowManager.screenHeight - overlayWindowManager.cutoutInsetBottom - measuredH - overlayWindowManager.dpToPx(12f))
+                            .coerceAtLeast(overlayWindowManager.cutoutInsetTop + overlayWindowManager.dpToPx(8f))
+                        if (pp.y > maxAllowedY) {
+                            overlayWindowManager.updatePillPosition(v, bp.x, bp.y, currentLeft)
+                        }
                     }
                 }
             }
             miniAnswerPillView = newPill
             overlayWindowManager.addViewSafe(newPill, pillParams)
+            // Immediately remove the preview HUD on the exact same frame so there is zero blank flash
+            onMorphMounted?.invoke()
+            if (morphAnchor != null) {
+                newPill.playMorphFromPreview(
+                    anchorWidthPx = morphAnchor.hudWidth,
+                    anchorHeightPx = morphAnchor.hudHeight,
+                    expandUpward = !morphAnchor.isFlippedBelow
+                )
+            }
         } else {
-            overlayWindowManager.updatePillPosition(miniAnswerPillView, p.x, p.y, isLeftEdge)
+            if (morphAnchor != null) {
+                overlayWindowManager.updatePillPositionForAnchor(miniAnswerPillView, morphAnchor)
+            } else if (p != null) {
+                overlayWindowManager.updatePillPosition(miniAnswerPillView, p.x, p.y, isLeftEdge)
+            }
+            onMorphMounted?.invoke()
         }
     }
 
     fun repositionIfVisible() {
         val pill = miniAnswerPillView ?: return
+        val anchor = activeMorphAnchor
+        if (anchor != null) {
+            overlayWindowManager.updatePillPositionForAnchor(pill, anchor)
+            return
+        }
         val p = overlayWindowManager.bubbleParams ?: return
         val isLeftEdge = p.x < overlayWindowManager.screenWidth / 2
         overlayWindowManager.updatePillPosition(pill, p.x, p.y, isLeftEdge)
@@ -196,6 +283,7 @@ internal class FloatingMiniPillPresenter(
 
     fun hide(restoreBubble: Boolean = true) {
         val hideEpoch = ++miniPillRequestEpoch
+        activeMorphAnchor = null
         val existing = miniAnswerPillView
         if (existing != null) {
             miniAnswerPillView = null
@@ -225,6 +313,7 @@ internal class FloatingMiniPillPresenter(
 
     fun forceRemove() {
         miniPillRequestEpoch++
+        activeMorphAnchor = null
         miniAnswerPillView?.let { v ->
             miniAnswerPillView = null
             v.cancelImmediate()

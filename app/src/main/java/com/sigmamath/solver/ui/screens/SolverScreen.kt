@@ -231,10 +231,19 @@ fun SolverScreen(
         val hasSelection = start != end
         val selectedSubstring = if (hasSelection) text.substring(start, end) else ""
 
+        if (symbol == ")" && !hasSelection && start < text.length && text[start] == ')') {
+            val openCount = text.count { it == '(' }
+            val closeCount = text.count { it == ')' }
+            if (openCount <= closeCount) {
+                textFieldValue = textFieldValue.copy(selection = TextRange(start + 1))
+                return
+            }
+        }
+
         val (insertedText, cursorOffset) = when {
             symbol == "(" -> {
                 if (hasSelection) Pair("($selectedSubstring)", selectedSubstring.length + 2)
-                else Pair("()", 1)
+                else Pair("(", 1)
             }
             symbol.endsWith("(") -> {
                 if (hasSelection) Pair("$symbol$selectedSubstring)", symbol.length + selectedSubstring.length + 1)
@@ -1063,6 +1072,8 @@ fun SolverScreen(
                         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
                     ) {
+                        val cursorIdx = minOf(textFieldValue.selection.start, textFieldValue.selection.end)
+                            .coerceIn(0, textFieldValue.text.length)
                         ScientificSmartKeypad(
                             onKeyPress = { handleKeypadInsertion(it) },
                             onBackspace = { handleKeypadBackspace() },
@@ -1073,6 +1084,7 @@ fun SolverScreen(
                             onSolve = { viewModel.solve() },
                             isHindi = isHindi,
                             angleUnit = userPrefs.angleUnit,
+                            currentExpressionBeforeCursor = textFieldValue.text.substring(0, cursorIdx),
                             onToggleAngleUnit = { viewModel.toggleAngleUnit() },
                             onReplaceEquation = { expr ->
                                 textFieldValue = TextFieldValue(expr, TextRange(expr.length))

@@ -209,7 +209,7 @@ fun OnboardingFlow(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                 modifier = Modifier
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("welcome_lang_$code")
                             ) {
                                 Box(

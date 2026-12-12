@@ -37,7 +37,9 @@ class FloatingMiniAnswerPillView(
     private val onCopyAnswer: (answer: String) -> Unit,
     private val onExplain: (problem: String) -> Unit = {},
     private val onCopyText: ((text: String) -> Unit)? = null,
-    private val onDismiss: () -> Unit
+    private val onEditEquation: ((problem: String) -> Unit)? = null,
+    private val onDismiss: () -> Unit,
+    private val morphFromPreview: Boolean = false
 ) : FrameLayout(context) {
 
     enum class PillVisualState {
@@ -53,6 +55,7 @@ class FloatingMiniAnswerPillView(
     private var currentIsError: Boolean = false
     private var currentIsTextMode: Boolean = false
     private var visualState: PillVisualState = PillVisualState.CALCULATING
+    private var suppressNextSolutionBounce: Boolean = morphFromPreview
 
     private lateinit var containerLayout: LinearLayout
     private lateinit var iconContainer: FrameLayout
@@ -61,10 +64,12 @@ class FloatingMiniAnswerPillView(
     private lateinit var textColumn: LinearLayout
     private lateinit var equationView: TextView
     private lateinit var answerView: TextView
+    private lateinit var actionsRow: LinearLayout
     private lateinit var fillButton: TextView
     private lateinit var stepsButton: LinearLayout
     private lateinit var stepsLabelView: TextView
     private lateinit var explainButton: TextView
+    private lateinit var editButton: TextView
     private lateinit var closeButton: TextView
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -74,7 +79,9 @@ class FloatingMiniAnswerPillView(
     init {
         contentDescription = SmartLensAccessibilityService.SIGMA_OVERLAY_IGNORE_TAG
         setupView()
-        animateEntrance()
+        if (!morphFromPreview) {
+            animateEntrance()
+        }
         resetAutoDismissTimer()
     }
 
@@ -191,6 +198,32 @@ class FloatingMiniAnswerPillView(
         }
         topRow.addView(textColumn)
 
+        editButton = TextView(context).apply {
+            text = "✎"
+            textSize = 14f
+            setTextColor(Color.parseColor("#A5B4FC"))
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            contentDescription = if (isHindi) "समीकरण संपादित करें" else "Edit equation"
+            visibility = if (onEditEquation != null) View.VISIBLE else View.GONE
+            val sz = dpToPx(48f)
+            layoutParams = LinearLayout.LayoutParams(sz, sz)
+            val visualInset = dpToPx(8f)
+            val circle = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#1E1B4B"))
+                setStroke(dpToPx(1f), Color.parseColor("#6366F1"))
+            }
+            background = android.graphics.drawable.InsetDrawable(circle, visualInset)
+            setOnClickListener {
+                if (visualState != PillVisualState.EXITING && visualState != PillVisualState.DISMISSED) {
+                    triggerPulseAnimation(this)
+                    onEditEquation?.invoke(currentEquation)
+                }
+            }
+        }
+        topRow.addView(editButton)
+
         closeButton = TextView(context).apply {
             text = "✖"
             textSize = 13f
@@ -217,7 +250,7 @@ class FloatingMiniAnswerPillView(
         // ==========================================
         // ROW 2: Action Buttons (Always fit 100% inside card)
         // ==========================================
-        val actionsRow = LinearLayout(context).apply {
+        actionsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -414,6 +447,7 @@ class FloatingMiniAnswerPillView(
         fillButton.visibility = View.VISIBLE
         stepsLabelView.text = if (isHindi) "सॉल्वर में खोलें" else "Open Solver"
         explainButton.visibility = View.GONE
+        editButton.visibility = if (onEditEquation != null && cleanText.isNotBlank()) View.VISIBLE else View.GONE
 
         val bg = containerLayout.background as? GradientDrawable
         bg?.setStroke(dpToPx(1.8f), Color.parseColor("#38BDF8"))
@@ -463,6 +497,7 @@ class FloatingMiniAnswerPillView(
             answerView.setTextColor(Color.parseColor("#94A3B8"))
             fillButton.visibility = View.GONE
             explainButton.visibility = View.GONE
+            editButton.visibility = View.GONE
             val bg = containerLayout.background as? GradientDrawable
             bg?.setStroke(dpToPx(1.5f), Color.parseColor("#6366F1"))
         } else if (isError) {
@@ -475,6 +510,7 @@ class FloatingMiniAnswerPillView(
             answerView.setTextColor(Color.parseColor("#FBBF24"))
             fillButton.visibility = View.GONE
             explainButton.visibility = View.GONE
+            editButton.visibility = if (onEditEquation != null && cleanProblem.isNotBlank()) View.VISIBLE else View.GONE
 
             val bg = containerLayout.background as? GradientDrawable
             bg?.setStroke(dpToPx(1.8f), Color.parseColor("#F59E0B"))
@@ -493,6 +529,7 @@ class FloatingMiniAnswerPillView(
             answerView.setTextColor(Color.parseColor("#4ADE80"))
             fillButton.visibility = if (!cleanAnswer.isNullOrBlank()) View.VISIBLE else View.GONE
             explainButton.visibility = View.VISIBLE
+            editButton.visibility = if (onEditEquation != null && cleanProblem.isNotBlank()) View.VISIBLE else View.GONE
 
             val bg = containerLayout.background as? GradientDrawable
             bg?.setStroke(dpToPx(1.8f), Color.parseColor("#10B981"))
@@ -511,6 +548,10 @@ class FloatingMiniAnswerPillView(
     }
 
     private fun triggerEntranceBounce() {
+        if (suppressNextSolutionBounce) {
+            suppressNextSolutionBounce = false
+            return
+        }
         val scaleX = ObjectAnimator.ofFloat(this, View.SCALE_X, 0.96f, 1.03f, 1f)
         val scaleY = ObjectAnimator.ofFloat(this, View.SCALE_Y, 0.96f, 1.03f, 1f)
         AnimatorSet().apply {
@@ -518,6 +559,68 @@ class FloatingMiniAnswerPillView(
             duration = 220
             start()
         }
+    }
+
+    /**
+     * Smoothly morphs the card in-place from the Preview HUD's dimensions into the interactive Answer Pill,
+     * unfolding the action buttons and close badge without fading out or jumping to another location.
+     */
+    fun playMorphFromPreview(
+        anchorWidthPx: Int,
+        anchorHeightPx: Int,
+        expandUpward: Boolean
+    ) {
+        viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (viewTreeObserver.isAlive) {
+                    viewTreeObserver.removeOnPreDrawListener(this)
+                }
+                if (visualState == PillVisualState.EXITING || visualState == PillVisualState.DISMISSED) {
+                    return true
+                }
+                val w = width.coerceAtLeast(1)
+                val h = height.coerceAtLeast(1)
+                val startScaleX = (anchorWidthPx.toFloat() / w.toFloat()).coerceIn(0.84f, 0.98f)
+                val startScaleY = (anchorHeightPx.toFloat() / h.toFloat()).coerceIn(0.68f, 0.94f)
+
+                pivotX = w / 2f
+                pivotY = if (expandUpward) h.toFloat() else 0f
+                alpha = 1f
+                scaleX = startScaleX
+                scaleY = startScaleY
+
+                animate().cancel()
+                animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(210L)
+                    .setInterpolator(OvershootInterpolator(1.06f))
+                    .start()
+
+                actionsRow.animate().cancel()
+                actionsRow.alpha = 0f
+                actionsRow.translationY = dpToPx(if (expandUpward) 8f else -8f).toFloat()
+                actionsRow.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(200L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+
+                closeButton.animate().cancel()
+                closeButton.alpha = 0f
+                closeButton.scaleX = 0.72f
+                closeButton.scaleY = 0.72f
+                closeButton.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(180L)
+                    .setInterpolator(OvershootInterpolator(1.1f))
+                    .start()
+                return true
+            }
+        })
     }
 
     private fun animateEntrance() {
@@ -542,6 +645,8 @@ class FloatingMiniAnswerPillView(
         visualState = PillVisualState.DISMISSED
         cancelAllTimers()
         animate().setListener(null).cancel()
+        if (::actionsRow.isInitialized) actionsRow.animate().cancel()
+        if (::closeButton.isInitialized) closeButton.animate().cancel()
     }
 
     fun animateExit(onComplete: () -> Unit) {

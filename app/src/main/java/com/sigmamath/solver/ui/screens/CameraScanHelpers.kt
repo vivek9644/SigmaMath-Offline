@@ -9,16 +9,15 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.camera.core.ImageProxy
 import androidx.compose.ui.unit.IntSize
-import com.sigmamath.solver.R
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
 import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.core.util.MathOcrProcessor
 import java.util.concurrent.Executors
 
-enum class ScanFilterOption(val titleRes: Int) {
-    AUTO(R.string.camera_filter_auto),
-    BLACK_WHITE(R.string.camera_filter_bw),
-    ORIGINAL(R.string.camera_filter_original)
+enum class ScanFilterOption {
+    AUTO,
+    BLACK_WHITE,
+    ORIGINAL
 }
 
 enum class CameraScanScope {

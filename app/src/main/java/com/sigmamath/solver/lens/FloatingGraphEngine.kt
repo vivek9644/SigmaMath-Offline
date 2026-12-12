@@ -32,6 +32,24 @@ import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.data.model.MathGraphData
 import com.sigmamath.solver.ui.components.InspectedGraphPoint
 import com.sigmamath.solver.ui.components.SigmaGraphCanvas
+import com.sigmamath.solver.ui.theme.GraphDarkBadge
+import com.sigmamath.solver.ui.theme.GraphDarkBadgeText
+import com.sigmamath.solver.ui.theme.GraphDarkBorder
+import com.sigmamath.solver.ui.theme.GraphDarkCanvas
+import com.sigmamath.solver.ui.theme.GraphDarkGrid
+import com.sigmamath.solver.ui.theme.GraphDarkLabel
+import com.sigmamath.solver.ui.theme.GraphDarkMuted
+import com.sigmamath.solver.ui.theme.GraphDarkPanel
+import com.sigmamath.solver.ui.theme.GraphDarkRoot
+import com.sigmamath.solver.ui.theme.GraphErrorRed
+import com.sigmamath.solver.ui.theme.GraphExplicitGreen
+import com.sigmamath.solver.ui.theme.GraphImplicitSkyLight
+import com.sigmamath.solver.ui.theme.GraphPolarPinkLight
+import com.sigmamath.solver.ui.theme.GraphSecondVioletDark
+import com.sigmamath.solver.ui.theme.GraphSecondVioletLight
+import com.sigmamath.solver.ui.theme.GraphTangentGold
+import com.sigmamath.solver.ui.theme.OverlayRosePink
+import com.sigmamath.solver.ui.theme.OverlaySky
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -128,25 +146,24 @@ fun FloatingGraphEngine(
 
     // Theme-aware palette
     val cs = MaterialTheme.colorScheme
-    val rootBg = if (darkSurfaceStyle) Color(0xFF0D1117) else cs.surface
-    val canvasBg = if (darkSurfaceStyle) Color(0xFF090D13) else cs.surfaceVariant.copy(alpha = 0.35f)
-    val panelBg = if (darkSurfaceStyle) Color(0xFF161B22) else cs.surfaceVariant.copy(alpha = 0.65f)
-    val controlBg = if (darkSurfaceStyle) Color(0xFF21262D) else cs.surfaceVariant
-    val borderStrokeColor = if (darkSurfaceStyle) Color(0xFF30363D) else cs.outlineVariant
+    val rootBg = if (darkSurfaceStyle) GraphDarkRoot else cs.surface
+    val canvasBg = if (darkSurfaceStyle) GraphDarkCanvas else cs.surfaceVariant.copy(alpha = 0.35f)
+    val panelBg = if (darkSurfaceStyle) GraphDarkPanel else cs.surfaceVariant.copy(alpha = 0.65f)
+    val borderStrokeColor = if (darkSurfaceStyle) GraphDarkBorder else cs.outlineVariant
     val primaryTextColor = if (darkSurfaceStyle) Color.White else cs.onSurface
-    val mutedTextColor = if (darkSurfaceStyle) Color(0xFF8B949E) else cs.onSurfaceVariant
-    val gridLineColor = if (darkSurfaceStyle) Color(0xFF1F242C) else cs.outlineVariant.copy(alpha = 0.45f)
-    val axisLineColor = if (darkSurfaceStyle) Color(0xFF8B949E) else cs.onSurfaceVariant.copy(alpha = 0.85f)
-    val gridLabelColor = if (darkSurfaceStyle) Color(0xFF6E7681) else cs.onSurfaceVariant.copy(alpha = 0.75f)
+    val mutedTextColor = if (darkSurfaceStyle) GraphDarkMuted else cs.onSurfaceVariant
+    val gridLineColor = if (darkSurfaceStyle) GraphDarkGrid else cs.outlineVariant.copy(alpha = 0.45f)
+    val axisLineColor = if (darkSurfaceStyle) GraphDarkMuted else cs.onSurfaceVariant.copy(alpha = 0.85f)
+    val gridLabelColor = if (darkSurfaceStyle) GraphDarkLabel else cs.onSurfaceVariant.copy(alpha = 0.75f)
     val curve2DColor = when (compiled2D.mode) {
-        Graph2DMode.IMPLICIT_FXY_ZERO -> if (darkSurfaceStyle) Color(0xFF38BDF8) else Color(0xFF0284C7)
-        Graph2DMode.POLAR_R_THETA -> if (darkSurfaceStyle) Color(0xFFF472B6) else Color(0xFFDB2777)
-        else -> if (darkSurfaceStyle) Color(0xFF2EA043) else cs.primary
+        Graph2DMode.IMPLICIT_FXY_ZERO -> if (darkSurfaceStyle) OverlaySky else GraphImplicitSkyLight
+        Graph2DMode.POLAR_R_THETA -> if (darkSurfaceStyle) OverlayRosePink else GraphPolarPinkLight
+        else -> if (darkSurfaceStyle) GraphExplicitGreen else cs.primary
     }
-    val secondCurveColor = if (darkSurfaceStyle) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+    val secondCurveColor = if (darkSurfaceStyle) GraphSecondVioletDark else GraphSecondVioletLight
     val integralFillColor = curve2DColor.copy(alpha = 0.22f)
-    val badgeBg = if (darkSurfaceStyle) Color(0xEE161B22) else cs.surface.copy(alpha = 0.94f)
-    val badgeTextColor = if (darkSurfaceStyle) Color(0xFF79C0FF) else cs.primary
+    val badgeBg = if (darkSurfaceStyle) GraphDarkBadge else cs.surface.copy(alpha = 0.94f)
+    val badgeTextColor = if (darkSurfaceStyle) GraphDarkBadgeText else cs.primary
 
     val inspectedInfo by remember(compiled2D, polarSamples, isHindi, offsetX, offsetY, scale, canvasSize) {
         derivedStateOf {
@@ -224,7 +241,7 @@ fun FloatingGraphEngine(
         Graph2DMode.EXPLICIT_Y_FX -> "y = f(x)"
         Graph2DMode.INVALID -> if (isHindi) "सूत्र जाँचें" else "Check Syntax"
     }
-    val modeTagColor = if (compiled2D.mode == Graph2DMode.INVALID) Color(0xFFEF4444) else curve2DColor
+    val modeTagColor = if (compiled2D.mode == Graph2DMode.INVALID) GraphErrorRed else curve2DColor
 
     Column(
         modifier = modifier
@@ -396,7 +413,7 @@ fun FloatingGraphEngine(
                 ) {
                     Text(
                         text = "x₀ = ${String.format(Locale.US, "%.1f", tangentX0)}",
-                        color = Color(0xFFE3B341),
+                        color = GraphTangentGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
@@ -499,12 +516,12 @@ fun FloatingGraphEngine(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (compiled2D.mode == Graph2DMode.INVALID) {
-                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(13.dp))
+                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = GraphErrorRed, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(4.dp))
                         }
                         Text(
                             text = statusBadgeText,
-                            color = if (compiled2D.mode == Graph2DMode.INVALID) Color(0xFFEF4444) else badgeTextColor,
+                            color = if (compiled2D.mode == Graph2DMode.INVALID) GraphErrorRed else badgeTextColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace

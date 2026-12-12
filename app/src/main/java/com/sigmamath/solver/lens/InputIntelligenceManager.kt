@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -13,92 +12,20 @@ import android.os.SystemClock
 import android.provider.Settings
 import com.sigmamath.solver.core.util.Logger
 import java.util.Locale
-import kotlin.math.abs
 
 /**
  * Layer 2 (L2) Input Intelligence Layer:
- * 1. FrameDiffEngine: Perceptual luminance diff to skip OCR on identical/unchanged screens (saves ~85% CPU & battery).
- * 2. ThrottlingCoordinator: Restricts OCR scans to max 2 calls per second (>= 500ms).
- * 3. SensitiveClipboardFilter: Regex mathematical extraction with OTP/Password sanitization and sensitive flag checks.
- * 4. SensitiveAppManager: Package-based auto-hiding for banking, payment, and DRM apps.
- * 5. OEMAutoStartHelper: Deep links to Xiaomi, Oppo, Vivo, Samsung battery/autostart settings.
+ * 1. ThrottlingCoordinator: Restricts OCR scans to max 2 calls per second (>= 500ms).
+ * 2. SensitiveClipboardFilter: Regex mathematical extraction with OTP/Password sanitization and sensitive flag checks.
+ * 3. SensitiveAppManager: Package-based auto-hiding for banking, payment, and DRM apps.
+ * 4. OEMAutoStartHelper: Deep links to Xiaomi, Oppo, Vivo, Samsung battery/autostart settings.
  */
 
 object InputIntelligenceManager {
     private const val TAG = "InputIntelligence"
 
     // ==========================================
-    // 1. FRAME-DIFF ENGINE (Perceptual Hash / Downsample Diff)
-    // ==========================================
-    class FrameDiffEngine(private val changeThreshold: Float = 0.05f) {
-        private var lastSample: ByteArray? = null
-        private val sampleWidth = 32
-        private val sampleHeight = 32
-
-        /**
-         * Checks if the current bitmap frame differs significantly from the previous frame.
-         * Returns true if OCR should be triggered, false if screen content is virtually identical.
-         */
-        fun shouldTriggerOCR(bitmap: Bitmap): Boolean {
-            try {
-                val currentSample = downsampleToLuminance(bitmap, sampleWidth, sampleHeight)
-                val previous = lastSample
-
-                if (previous == null) {
-                    lastSample = currentSample
-                    return true
-                }
-
-                // Compute mean absolute luminance difference
-                var diffCount = 0
-                val totalPixels = sampleWidth * sampleHeight
-                for (i in 0 until totalPixels) {
-                    val diff = abs(currentSample[i].toInt() - previous[i].toInt())
-                    if (diff > 18) { // noticeable pixel change threshold
-                        diffCount++
-                    }
-                }
-
-                val diffRatio = diffCount.toFloat() / totalPixels
-                val shouldTrigger = diffRatio >= changeThreshold
-
-                if (shouldTrigger) {
-                    lastSample = currentSample
-                }
-                return shouldTrigger
-            } catch (e: Exception) {
-                Logger.e("Frame diff calculation error, defaulting to scan", e, TAG)
-                return true
-            }
-        }
-
-        fun reset() {
-            lastSample = null
-        }
-
-        private fun downsampleToLuminance(src: Bitmap, targetW: Int, targetH: Int): ByteArray {
-            val scaled = Bitmap.createScaledBitmap(src, targetW, targetH, false)
-            val pixels = IntArray(targetW * targetH)
-            scaled.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
-            if (scaled != src && !scaled.isRecycled) {
-                scaled.recycle()
-            }
-
-            val luminance = ByteArray(pixels.size)
-            for (i in pixels.indices) {
-                val color = pixels[i]
-                val r = (color shr 16) and 0xFF
-                val g = (color shr 8) and 0xFF
-                val b = color and 0xFF
-                // Standard luma formula: 0.299R + 0.587G + 0.114B
-                luminance[i] = ((r * 299 + g * 587 + b * 114) / 1000).toByte()
-            }
-            return luminance
-        }
-    }
-
-    // ==========================================
-    // 2. THROTTLING COORDINATOR
+    // 1. THROTTLING COORDINATOR
     // ==========================================
     class ThrottlingCoordinator(private val minIntervalMs: Long = 500L) {
         private var lastScanTimestamp: Long = 0L
@@ -112,11 +39,6 @@ object InputIntelligenceManager {
             } else {
                 false
             }
-        }
-
-        fun getRemainingCooldownMs(): Long {
-            val elapsed = SystemClock.elapsedRealtime() - lastScanTimestamp
-            return (minIntervalMs - elapsed).coerceAtLeast(0L)
         }
     }
 
@@ -258,10 +180,6 @@ object InputIntelligenceManager {
             "indusind",
             "idfc",
             "digilocker",
-            "shikshak",
-            "hamare",
-            "mpeducation",
-            "pariksha",
             "in.gov.",
             ".gov.in",
             ".nic.in",

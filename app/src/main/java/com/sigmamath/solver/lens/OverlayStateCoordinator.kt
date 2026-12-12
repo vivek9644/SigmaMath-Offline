@@ -36,6 +36,7 @@ class OverlayStateCoordinator(
     val errorMessage = mutableStateOf<String?>(null)
     val isHindiState = mutableStateOf(getLanguage() == "hi")
     val clipboardMathSuggestion = mutableStateOf<String?>(null)
+    val screenScanCandidates = mutableStateOf<List<String>>(emptyList())
 
     private var activeSolveJob: Job? = null
     private var lastSolvedCanonical: String = ""

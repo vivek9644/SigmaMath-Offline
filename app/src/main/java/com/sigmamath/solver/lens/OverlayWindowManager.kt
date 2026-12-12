@@ -396,6 +396,87 @@ class OverlayWindowManager(private val context: Context) {
         updateViewLayoutSafe(v, p)
     }
 
+    /**
+     * Exact screen-space geometry of the live Preview HUD captured on release,
+     * allowing the interactive Answer Pill to morph seamlessly IN-PLACE where the preview stood.
+     */
+    data class PillMorphAnchor(
+        val hudX: Int,
+        val hudY: Int,
+        val hudWidth: Int,
+        val hudHeight: Int,
+        val isFlippedBelow: Boolean
+    ) {
+        val centerX: Int get() = hudX + hudWidth / 2
+        val bottomY: Int get() = hudY + hudHeight
+    }
+
+    fun computeAnchoredPillBounds(
+        anchor: PillMorphAnchor,
+        measuredHeightPx: Int? = null
+    ): Triple<Int, Int, Int> {
+        val safeMargin = dpToPx(12f)
+        val maxAvailableWidth = (screenWidth - cutoutInsetLeft - cutoutInsetRight - safeMargin * 2)
+            .coerceAtLeast(dpToPx(220f))
+        val pillWidth = dpToPx(324f).coerceAtMost(maxAvailableWidth)
+        val pillHeight = measuredHeightPx?.takeIf { it > 0 } ?: dpToPx(128f)
+
+        val minX = cutoutInsetLeft + safeMargin
+        val maxX = (screenWidth - cutoutInsetRight - pillWidth - safeMargin).coerceAtLeast(minX)
+        val minY = cutoutInsetTop + dpToPx(8f)
+        val maxY = (screenHeight - cutoutInsetBottom - pillHeight - dpToPx(12f)).coerceAtLeast(minY)
+
+        // Expand symmetrically from the preview HUD's horizontal center
+        val targetX = (anchor.centerX - pillWidth / 2).coerceIn(minX, maxX)
+        // When preview was above the question (!isFlippedBelow), anchor the bottom edge to anchor.bottomY
+        // so the morphed pill grows slightly upward and NEVER moves down over the question/input box.
+        // When preview was flipped below near the top bar, anchor the top edge to anchor.hudY.
+        val preferredY = if (anchor.isFlippedBelow) {
+            anchor.hudY
+        } else {
+            anchor.bottomY - pillHeight
+        }
+        val targetY = preferredY.coerceIn(minY, maxY)
+        return Triple(targetX, targetY, pillWidth)
+    }
+
+    fun createPillLayoutParamsForAnchor(anchor: PillMorphAnchor): WindowManager.LayoutParams {
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val (targetX, targetY, pillWidth) = computeAnchoredPillBounds(anchor)
+
+        return WindowManager.LayoutParams(
+            pillWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = targetX
+            y = targetY
+            alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SAFE_MAX_OVERLAY_ALPHA else 1.0f
+        }.also { pillParams = it }
+    }
+
+    fun updatePillPositionForAnchor(pillView: View?, anchor: PillMorphAnchor) {
+        val p = pillParams ?: return
+        val v = pillView ?: return
+        val measuredH = v.height.takeIf { it > 0 }
+        val (targetX, targetY, pillWidth) = computeAnchoredPillBounds(anchor, measuredH)
+        p.width = pillWidth
+        p.x = targetX
+        p.y = targetY
+        updateViewLayoutSafe(v, p)
+    }
+
     fun createHudLayoutParams(
         bubbleX: Int,
         bubbleY: Int,

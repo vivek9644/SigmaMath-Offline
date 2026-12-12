@@ -557,6 +557,19 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         internal fun formatSpeechText(text: String, isHi: Boolean): String {
             var clean = text
                 .replace(Regex("""[✓⚠️🎯💡⚡📋📐🎙️🔄📝📊🔴🟢🟡⚪━*_`]"""), " ")
+
+            // Speak LaTeX fractions naturally ("\frac{a}{b}" -> "a बटा b" / "a over b") before stripping braces
+            val fracRegex = Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}""")
+            repeat(3) {
+                if (!fracRegex.containsMatchIn(clean)) return@repeat
+                clean = clean.replace(fracRegex) { mr ->
+                    val num = mr.groupValues[1].trim()
+                    val den = mr.groupValues[2].trim()
+                    if (isHi) " $num बटा $den " else " $num over $den "
+                }
+            }
+
+            clean = clean
                 .replace("\\frac{", " ")
                 .replace("\\sqrt{", if (isHi) " वर्गमूल " else " square root of ")
                 .replace("\\cdot", if (isHi) " गुणा " else " times ")

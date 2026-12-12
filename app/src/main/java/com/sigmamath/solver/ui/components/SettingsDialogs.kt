@@ -133,7 +133,10 @@ fun SettingsDialogsHost(
                     }
                 },
                 confirmButton = {
-                    Button(onClick = onDismiss) {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(if (isHindi) "समझ गया" else "Got It")
                     }
                 }

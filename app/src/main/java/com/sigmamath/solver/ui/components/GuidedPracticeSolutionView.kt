@@ -32,8 +32,9 @@ fun GuidedPracticeSolutionView(
     modifier: Modifier = Modifier
 ) {
     val totalSteps = solution.steps.size
+    val initialRevealedCount = if (totalSteps > 1) 1 else 0
     var revealedStepCount by remember(solution.problem, solution.finalAnswer, totalSteps) {
-        mutableIntStateOf(if (totalSteps > 0) 1 else 0)
+        mutableIntStateOf(initialRevealedCount)
     }
     var isAnswerRevealed by remember(solution.problem, solution.finalAnswer) {
         mutableStateOf(false)
@@ -102,10 +103,10 @@ fun GuidedPracticeSolutionView(
                     }
                 }
 
-                if (revealedStepCount > 1 || isAnswerRevealed) {
+                if (revealedStepCount > initialRevealedCount || isAnswerRevealed) {
                     IconButton(
                         onClick = {
-                            revealedStepCount = if (totalSteps > 0) 1 else 0
+                            revealedStepCount = initialRevealedCount
                             isAnswerRevealed = false
                         },
                         modifier = Modifier
@@ -216,7 +217,7 @@ fun GuidedPracticeSolutionView(
                         }
                         if (step.explanation.isNotBlank()) {
                             Text(
-                                text = step.explanation,
+                                text = sanitizeDisplayText(step.explanation),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 18.sp

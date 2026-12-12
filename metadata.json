@@ -1,6 +1,6 @@
 {
   "name": "SigmaMath",
-  "description": "Offline-first math solver with step-by-step bilingual solutions, 2D/3D graphing, floating smart lens, handwriting recognition, and on-device ML Kit OCR.",
+  "description": "Offline-first math solver with step-by-step Hindi/English solutions, 2D graphing, floating smart lens, voice math input, and on-device ML Kit OCR.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

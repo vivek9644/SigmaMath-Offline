@@ -284,7 +284,7 @@ fun VisualMatrixBuilderDialog(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("matrix_size_${size}x${size}")
                         )
                     }
@@ -310,6 +310,7 @@ fun VisualMatrixBuilderDialog(
                             },
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("matrix_op_${op.fnPrefix}")
                         )
                     }
@@ -373,18 +374,24 @@ fun VisualMatrixBuilderDialog(
                         onClick = { applySample() },
                         label = { Text(if (isHindi) "उदाहरण" else "Sample", fontSize = 11.sp) },
                         leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(14.dp)) },
-                        modifier = Modifier.testTag("matrix_preset_sample")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("matrix_preset_sample")
                     )
                     AssistChip(
                         onClick = { applyIdentity() },
                         label = { Text(if (isHindi) "तत्समक I" else "Identity I", fontSize = 11.sp) },
-                        modifier = Modifier.testTag("matrix_preset_identity")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("matrix_preset_identity")
                     )
                     AssistChip(
                         onClick = { clearAllCells() },
                         label = { Text(if (isHindi) "साफ़ करें" else "Clear", fontSize = 11.sp) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.Backspace, null, Modifier.size(14.dp)) },
-                        modifier = Modifier.testTag("matrix_preset_clear")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("matrix_preset_clear")
                     )
                 }
 
@@ -497,7 +504,7 @@ private fun MatrixCellInput(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             textStyle = TextStyle(
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 16.sp,
@@ -638,7 +645,7 @@ fun VisualFractionBuilderDialog(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("fraction_mode_simple")
                     )
                     FilterChip(
@@ -654,7 +661,7 @@ fun VisualFractionBuilderDialog(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("fraction_mode_mixed")
                     )
                 }
@@ -706,7 +713,7 @@ fun VisualFractionBuilderDialog(
                                             ),
                                             contentPadding = PaddingValues(0.dp),
                                             modifier = Modifier
-                                                .size(44.dp)
+                                                .size(48.dp)
                                                 .testTag("frac_op_$op")
                                         ) {
                                             Text(op, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -758,7 +765,9 @@ fun VisualFractionBuilderDialog(
                                 fontWeight = FontWeight.SemiBold
                             )
                         },
-                        modifier = Modifier.testTag("fraction_toggle_second")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("fraction_toggle_second")
                     )
 
                     AssistChip(
@@ -777,7 +786,9 @@ fun VisualFractionBuilderDialog(
                         },
                         label = { Text(if (isHindi) "उदाहरण" else "Sample", fontSize = 11.sp) },
                         leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(14.dp)) },
-                        modifier = Modifier.testTag("fraction_preset_sample")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("fraction_preset_sample")
                     )
                 }
 

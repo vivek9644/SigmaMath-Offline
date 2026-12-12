@@ -25,6 +25,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -33,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.sigmamath.solver.core.util.SolutionPdfExporter
 import com.sigmamath.solver.data.model.MathSolution
 import com.sigmamath.solver.ui.components.formatMathForPlainText
+import kotlinx.coroutines.launch
 
 /**
  * Formats a complete step-by-step [MathSolution] into clean plain text
@@ -110,6 +116,8 @@ fun SolutionFooterActions(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isExportingPdf by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -140,7 +148,19 @@ fun SolutionFooterActions(
                 }
 
                 OutlinedButton(
-                    onClick = { SolutionPdfExporter.exportAndSharePdf(context, solution, isHindi) },
+                    onClick = {
+                        if (!isExportingPdf) {
+                            isExportingPdf = true
+                            scope.launch {
+                                try {
+                                    SolutionPdfExporter.exportAndSharePdfAsync(context, solution, isHindi)
+                                } finally {
+                                    isExportingPdf = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isExportingPdf,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -151,7 +171,7 @@ fun SolutionFooterActions(
                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (isHindi) "PDF" else "PDF",
+                        text = if (isExportingPdf) "..." else "PDF",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1

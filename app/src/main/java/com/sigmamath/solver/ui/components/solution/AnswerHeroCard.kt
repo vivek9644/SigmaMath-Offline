@@ -83,13 +83,26 @@ fun AnswerHeroCard(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         val displayCategory = if (isHindi) {
-                            when (solution.category) {
-                                "Algebra" -> "बीजगणित"
-                                "Calculus" -> "कलन"
-                                "Trigonometry" -> "त्रिकोणमिति"
-                                "Arithmetic" -> "अंकगणित"
-                                "Geometry" -> "ज्यामिति"
-                                "Matrices" -> "आव्यूह"
+                            val lower = solution.category.lowercase()
+                            when {
+                                lower.contains("linear system") -> "युग्म समीकरण"
+                                lower.contains("word problem") -> "इबारती प्रश्न"
+                                lower.contains("matrix") || lower.contains("matrices") -> "आव्यूह"
+                                lower.contains("log") -> "लघुगणक"
+                                lower.contains("fraction") -> "भिन्न"
+                                lower.contains("combinat") -> "क्रमचय-संचय"
+                                lower.contains("stat") -> "सांख्यिकी"
+                                lower.contains("probab") -> "प्रायिकता"
+                                lower.contains("number theory") -> "संख्या सिद्धांत"
+                                lower.contains("inequal") -> "असमिकाएँ"
+                                lower.contains("percent") -> "प्रतिशत"
+                                lower.contains("quadratic") -> "द्विघात समीकरण"
+                                lower.contains("polynomial") -> "बहुपद"
+                                lower.contains("algebra") -> "बीजगणित"
+                                lower.contains("calculus") || lower.contains("derivative") || lower.contains("integral") || lower.contains("limit") -> "कलन"
+                                lower.contains("trig") -> "त्रिकोणमिति"
+                                lower.contains("geom") -> "ज्यामिति"
+                                lower.contains("arithmetic") -> "अंकगणित"
                                 else -> solution.category
                             }
                         } else solution.category

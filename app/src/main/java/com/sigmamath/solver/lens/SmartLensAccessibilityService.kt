@@ -156,6 +156,82 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 null
             }
         }
+
+        private val YEAR_RANGE_REGEX = Regex("""^\s*(19|20)\d{2}\s*[-–—]\s*(19|20)\d{2}\s*$""")
+        private val DISCOUNT_OFF_REGEX = Regex("""(?i)^\s*\d+(\.\d+)?\s*%\s*(off|discount|cashback|छूट|ऑफ़)?\s*$""")
+        private val PAGE_COUNTER_REGEX = Regex("""^\s*\d{1,3}\s*/\s*\d{1,3}\s*$""")
+
+        /**
+         * Rejects UI clutter that happens to contain digits/symbols (discount pills like "20% off",
+         * page counters like "1/5", year ranges like "2024 - 2025", timestamps, pure percentages)
+         * so Screen Scan does not short-circuit and skip real equations or full-screen OCR.
+         */
+        fun isTrivialScreenNoise(text: String): Boolean {
+            val trimmed = text.trim()
+            if (trimmed.length < 3) return true
+            if (trimmed in OWN_OVERLAY_TEXT_MARKERS) return true
+            if (EquationNormalizer.isMcqOptionLine(trimmed)) return true
+            if (DATE_PATTERN.matcher(trimmed).matches()) return true
+            if (TIME_PATTERN.matcher(trimmed).matches()) return true
+            if (PHONE_PATTERN.matcher(trimmed).matches()) return true
+            if (IP_PATTERN.matcher(trimmed).matches()) return true
+            if (YEAR_RANGE_REGEX.matches(trimmed)) return true
+            if (DISCOUNT_OFF_REGEX.matches(trimmed)) return true
+            if (PAGE_COUNTER_REGEX.matches(trimmed)) return true
+            return false
+        }
+
+        /**
+         * Collects and ranks up to [maxCount] distinct, solver-verified math equations from a screen
+         * scan (Accessibility nodes and/or full-screen OCR lines), rejecting trivial UI noise.
+         */
+        fun collectRankedScreenScanCandidates(rawLines: List<String>, maxCount: Int = 5): List<String> {
+            val scored = linkedMapOf<String, Double>()
+
+            fun register(raw: String, bonus: Double = 0.0) {
+                val trimmed = raw.trim()
+                if (trimmed.isBlank() || isTrivialScreenNoise(trimmed)) return
+                val verified = SmartLensMathExtractor.extractBestSolvable(trimmed)
+                val expr = (verified?.expression ?: EquationNormalizer.normalize(trimmed)).trim()
+                if (expr.isBlank() || isTrivialScreenNoise(expr)) return
+
+                val solvable = verified != null ||
+                    com.sigmamath.solver.data.engine.SmartMathEngine.canSolve(expr) ||
+                    com.sigmamath.solver.data.engine.WordProblemSolver.canSolve(expr)
+                if (!solvable) return
+
+                var score = 100.0 + bonus
+                if (expr.contains("=")) score += 25.0
+                if (Regex("""(?i)\b(det|inv|trace|transpose|d/dx|log\d*|sin|cos|tan|sum|nCr|nPr)\b""").containsMatchIn(expr) ||
+                    expr.contains("∫") || expr.contains("^") || expr.contains("√")
+                ) {
+                    score += 20.0
+                }
+                val opCount = expr.count { it in "+-*/×÷^=√%" }
+                score += (opCount * 6.0).coerceAtMost(30.0)
+                if (com.sigmamath.solver.data.engine.WordProblemSolver.canSolve(expr)) score += 18.0
+
+                val key = expr.lowercase().replace("\\s+".toRegex(), " ")
+                val existing = scored[expr]
+                if (scored.keys.none { it.lowercase().replace("\\s+".toRegex(), " ") == key }) {
+                    scored[expr] = score
+                } else if (existing != null && score > existing) {
+                    scored[expr] = score
+                }
+            }
+
+            selectBestOcrMathCandidate(rawLines.joinToString("\n"))?.let { best ->
+                register(best, bonus = 30.0)
+            }
+            for (line in rawLines) {
+                register(line)
+            }
+
+            return scored.entries
+                .sortedByDescending { it.value }
+                .map { it.key }
+                .take(maxCount)
+        }
     }
 
     private val ocrExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -341,7 +417,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     try {
                         traverse(child, depth + 1)
                     } finally {
-                        try { child.recycle() } catch (_: Exception) {}
+                        recycleNodeCompat(child)
                     }
                 }
             } catch (e: Exception) {
@@ -354,9 +430,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 traverse(root, 0)
             }
         } finally {
-            roots.forEach {
-                try { it.recycle() } catch (_: Exception) {}
-            }
+            roots.forEach { recycleNodeCompat(it) }
         }
 
         val bestCandidate = candidates.maxByOrNull { it.score }
@@ -432,7 +506,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     try {
                         traverse(child, depth + 1, childGroupId)
                     } finally {
-                        try { child.recycle() } catch (_: Exception) {}
+                        recycleNodeCompat(child)
                     }
                 }
             } catch (e: Exception) {
@@ -445,9 +519,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 traverse(root, 0, 0)
             }
         } finally {
-            roots.forEach {
-                try { it.recycle() } catch (_: Exception) {}
-            }
+            roots.forEach { recycleNodeCompat(it) }
         }
         return blocks
     }
@@ -498,9 +570,27 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(rootPkg)
     }
 
+    @Suppress("DEPRECATION")
+    private fun recycleNodeCompat(node: AccessibilityNodeInfo?) {
+        if (node == null) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            try {
+                node.recycle()
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun getActiveRoots(): List<AccessibilityNodeInfo> {
         val roots = mutableListOf<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let { roots.add(it) }
+        val ownPackage = applicationContext.packageName
+        val activeRoot = rootInActiveWindow
+        val activeRootPkg = try { activeRoot?.packageName?.toString() } catch (_: Exception) { null }
+        val activeIsOwnOverlay = activeRoot?.contentDescription?.toString() == SIGMA_OVERLAY_IGNORE_TAG
+        if (activeRoot != null && !activeIsOwnOverlay) {
+            roots.add(activeRoot)
+        } else {
+            recycleNodeCompat(activeRoot)
+        }
         try {
             for (w in windows) {
                 val type = w.type
@@ -510,8 +600,23 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 ) {
                     continue
                 }
-                w.root?.let { r ->
-                    if (!roots.contains(r)) roots.add(r)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                    type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER
+                ) {
+                    continue
+                }
+                val r = w.root ?: continue
+                val rPkg = try { r.packageName?.toString() } catch (_: Exception) { null }
+                val isOwnOverlayWindow = r.contentDescription?.toString() == SIGMA_OVERLAY_IGNORE_TAG ||
+                    (rPkg == ownPackage && activeRootPkg != null && activeRootPkg != ownPackage)
+                if (isOwnOverlayWindow) {
+                    recycleNodeCompat(r)
+                    continue
+                }
+                if (!roots.contains(r)) {
+                    roots.add(r)
+                } else {
+                    recycleNodeCompat(r)
                 }
             }
         } catch (_: Exception) {}
@@ -537,9 +642,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             }
         } finally {
-            roots.forEach {
-                try { it.recycle() } catch (_: Exception) {}
-            }
+            roots.forEach { recycleNodeCompat(it) }
         }
 
         // Prioritize multi-line word problems & center-best solvable equations via selectBestOcrMathCandidate
@@ -610,7 +713,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                         try {
                             searchNode(child, depth + 1)
                         } finally {
-                            try { child.recycle() } catch (_: Exception) {}
+                            recycleNodeCompat(child)
                         }
                     }
                 }
@@ -628,9 +731,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             }
         } finally {
-            roots.forEach {
-                try { it.recycle() } catch (_: Exception) {}
-            }
+            roots.forEach { recycleNodeCompat(it) }
         }
 
         val bestCandidate = candidates.maxByOrNull { it.score }
@@ -688,24 +789,23 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Level 2: Target Area OCR for Drag-and-Aim Lens & Area Snip.
-     * Uses Accessibility `takeScreenshot` (API 30+) with on-device ML Kit Dual-Script OCR
-     * off the main thread, and falls back to Accessibility node text on API 26–29.
+     * Detailed Target Area OCR for Area Snip: returns both the best math expression AND the
+     * raw OCR text so callers can fall back to pre-filling the Quick Editor instead of discarding text.
      */
-    fun extractMathWithOcrAtPosition(
+    fun extractMathWithOcrAtPositionDetailed(
         screenX: Int,
         screenY: Int,
         boxWidthPx: Int,
         boxHeightPx: Int,
         onBitmapCaptured: (() -> Unit)? = null,
-        onResult: (detectedMath: String?, croppedBitmap: Bitmap?) -> Unit
+        onResult: (detectedMath: String?, rawOcrText: String?, croppedBitmap: Bitmap?) -> Unit
     ) {
         captureScreenBitmap { fullBitmap ->
             onBitmapCaptured?.invoke()
             if (fullBitmap == null) {
-                executeOnOcrThread(onRejected = { onResult(null, null) }) {
+                executeOnOcrThread(onRejected = { onResult(null, null, null) }) {
                     val fallbackText = extractTextAtPosition(screenX, screenY)
-                    onResult(fallbackText, null)
+                    onResult(fallbackText, fallbackText, null)
                 }
                 return@captureScreenBitmap
             }
@@ -713,7 +813,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             executeOnOcrThread(
                 onRejected = {
                     try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
-                    onResult(null, null)
+                    onResult(null, null, null)
                 }
             ) {
                 try {
@@ -734,19 +834,19 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                             preferDevanagariIfPresent = true
                         )
                         val bestMath = selectBestOcrMathCandidate(combinedText)
-                        onResult(bestMath, rawCropped)
+                        onResult(bestMath, combinedText, rawCropped)
                     } catch (e: Exception) {
                         Logger.e("ML Kit Target OCR error", e, TAG)
-                        onResult(null, rawCropped)
+                        onResult(null, null, rawCropped)
                     } finally {
                         if (processedBitmap !== rawCropped && !processedBitmap.isRecycled) {
                             try { processedBitmap.recycle() } catch (_: Exception) {}
                         }
                     }
                 } catch (e: Exception) {
-                    Logger.e("Error in extractMathWithOcrAtPosition", e, TAG)
+                    Logger.e("Error in extractMathWithOcrAtPositionDetailed", e, TAG)
                     try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
-                    onResult(null, null)
+                    onResult(null, null, null)
                 }
             }
         }
@@ -906,7 +1006,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     val ocrProcessor = getOrCreateOcrProcessor()
                     val recognizedText = ocrProcessor.recognizeBitmap(
                         bitmap = fullBitmap,
-                        forceHighContrastFallback = false,
+                        forceHighContrastFallback = true,
                         preferDevanagariIfPresent = true
                     )
                     val ranked = mutableListOf<String>()
@@ -962,7 +1062,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     try {
                         collectAllTextsSafe(child, list, currentDepth + 1, maxDepth)
                     } finally {
-                        try { child.recycle() } catch (_: Exception) {}
+                        recycleNodeCompat(child)
                     }
                 }
             }

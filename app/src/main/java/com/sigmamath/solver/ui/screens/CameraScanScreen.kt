@@ -7,6 +7,17 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import com.sigmamath.solver.core.util.Logger
+import com.sigmamath.solver.ui.theme.CameraDarkInk
+import com.sigmamath.solver.ui.theme.CameraEmeraldBright
+import com.sigmamath.solver.ui.theme.CameraFlashGold
+import com.sigmamath.solver.ui.theme.CameraScrimChip
+import com.sigmamath.solver.ui.theme.CameraScrimPanel
+import com.sigmamath.solver.ui.theme.CameraScrimPill
+import com.sigmamath.solver.ui.theme.CameraScrimSheet
+import com.sigmamath.solver.ui.theme.CameraScrimToolbar
+import com.sigmamath.solver.ui.theme.CyberPurple
+import com.sigmamath.solver.ui.theme.OverlayEmerald
+import com.sigmamath.solver.ui.theme.OverlaySky
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -300,7 +311,7 @@ fun CameraScanScreen(
                                     OcrScriptMode.ENGLISH_MATH -> if (isHindi) "फ़ास्ट समीकरण मोड" else "Fast Math Mode"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF38BDF8),
+                                color = OverlaySky,
                                 maxLines = 1
                             )
                         }
@@ -322,7 +333,7 @@ fun CameraScanScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .padding(end = 6.dp)
-                                .heightIn(min = 48.dp)
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
                                     zoomLevel = when {
@@ -357,7 +368,7 @@ fun CameraScanScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .padding(end = 8.dp)
-                                .heightIn(min = 48.dp)
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .clickable {
                                     if (!hasFlashUnit) {
@@ -375,10 +386,10 @@ fun CameraScanScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
-                                color = if (isFlashEnabled) Color(0xFFFFD700).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.16f),
+                                color = if (isFlashEnabled) CameraFlashGold.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.16f),
                                 border = BorderStroke(
                                     1.2.dp,
-                                    if (isFlashEnabled) Color(0xFFFFD700) else Color.White.copy(alpha = 0.35f)
+                                    if (isFlashEnabled) CameraFlashGold else Color.White.copy(alpha = 0.35f)
                                 )
                             ) {
                             Row(
@@ -388,7 +399,7 @@ fun CameraScanScreen(
                                 Icon(
                                     imageVector = if (isFlashEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
                                     contentDescription = if (isHindi) "फ़्लैश टॉगल" else "Toggle Flash",
-                                    tint = if (isFlashEnabled) Color(0xFFFFD700) else Color.White,
+                                    tint = if (isFlashEnabled) CameraFlashGold else Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -398,7 +409,7 @@ fun CameraScanScreen(
                                     } else {
                                         if (isFlashEnabled) "Flash ON" else "Flash"
                                     },
-                                    color = if (isFlashEnabled) Color(0xFFFFD700) else Color.White,
+                                    color = if (isFlashEnabled) CameraFlashGold else Color.White,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -407,7 +418,7 @@ fun CameraScanScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xD90B1120),
+                        containerColor = CameraScrimToolbar,
                         titleContentColor = Color.White,
                         navigationIconContentColor = Color.White
                     )
@@ -654,18 +665,18 @@ fun CameraScanScreen(
                 )
 
                 // Live Box Validation, Exact Reticle Scrim & Tap-to-Solve / Tap-to-Focus Overlay
-                val primaryColor = MaterialTheme.colorScheme.primary
-                val hindiBoxColor = Color(0xFF10B981)
-                val mathBoxColor = Color(0xFF38BDF8)
-                val accentColor = Color(0xFFFFD700)
+                val hindiBoxColor = OverlayEmerald
+                val mathBoxColor = OverlaySky
+                val accentColor = CameraFlashGold
                 var selectedBoxId by remember { mutableStateOf<String?>(null) }
                 val activeReticleNorm = reticleNormalizedRectFor(scanScope)
 
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(detectedBoxes) {
+                        .pointerInput(detectedBoxes, isProcessingImage) {
                             detectTapGestures { tapOffset ->
+                                if (isProcessingImage) return@detectTapGestures
                                 val canvasW = size.width
                                 val canvasH = size.height
                                 if (canvasW > 0 && canvasH > 0) {
@@ -734,8 +745,8 @@ fun CameraScanScreen(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        Color(0xFF38BDF8).copy(alpha = 0.85f),
-                                        Color(0xFFA855F7).copy(alpha = 0.85f),
+                                        OverlaySky.copy(alpha = 0.85f),
+                                        CyberPurple.copy(alpha = 0.85f),
                                         Color.Transparent
                                     ),
                                     startX = rLeft + 8.dp.toPx(),
@@ -751,7 +762,7 @@ fun CameraScanScreen(
                         // Bold rounded corner brackets
                         val cornerLen = 28.dp.toPx()
                         val strokeW = 3.8.dp.toPx()
-                        val reticleColor = if (scanScope == CameraScanScope.WORD_PROBLEM_CROP) hindiBoxColor else Color(0xFF38BDF8)
+                        val reticleColor = if (scanScope == CameraScanScope.WORD_PROBLEM_CROP) hindiBoxColor else OverlaySky
 
                         // Top-Left
                         drawLine(reticleColor, Offset(rLeft, rTop), Offset(rLeft + cornerLen, rTop), strokeWidth = strokeW, cap = StrokeCap.Round)
@@ -848,7 +859,7 @@ fun CameraScanScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = Color(0xBF0F172A),
+                            color = CameraScrimPill,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
                         ) {
                             Row(
@@ -858,7 +869,7 @@ fun CameraScanScreen(
                                 Icon(
                                     Icons.Default.Bolt,
                                     contentDescription = null,
-                                    tint = Color(0xFFFFD700),
+                                    tint = CameraFlashGold,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -885,7 +896,7 @@ fun CameraScanScreen(
                         // Live OCR Script Selector (Auto Dual Hindi+En | Hindi | Math/En)
                         Surface(
                             shape = RoundedCornerShape(24.dp),
-                            color = Color(0xB80F172A),
+                            color = CameraScrimChip,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                         ) {
                             Row(
@@ -903,16 +914,18 @@ fun CameraScanScreen(
                                     Surface(
                                         shape = RoundedCornerShape(20.dp),
                                         color = if (selected) {
-                                            if (mode == OcrScriptMode.HINDI_DEVANAGARI) Color(0xFF10B981)
+                                            if (mode == OcrScriptMode.HINDI_DEVANAGARI) OverlayEmerald
                                             else MaterialTheme.colorScheme.primary
                                         } else Color.Transparent,
                                         modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(20.dp))
                                             .clickable { scriptMode = mode }
                                             .testTag("camera_script_${mode.name.lowercase()}")
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                         ) {
                                             if (mode == OcrScriptMode.AUTO_DUAL) {
                                                 Icon(
@@ -957,7 +970,7 @@ fun CameraScanScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = Color(0xD90F172A),
+                                color = CameraScrimSheet,
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -971,7 +984,7 @@ fun CameraScanScreen(
                                     ) {
                                         Text(
                                             text = if (isHindi) "टैप कर हल करें (${detectedBoxes.size})" else "Tap to Solve (${detectedBoxes.size})",
-                                            color = Color(0xFF38BDF8),
+                                            color = OverlaySky,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         )
@@ -979,11 +992,11 @@ fun CameraScanScreen(
                                         if (hasHindiDetected) {
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = Color(0xFF10B981).copy(alpha = 0.22f)
+                                                color = OverlayEmerald.copy(alpha = 0.22f)
                                             ) {
                                                 Text(
                                                     text = if (isHindi) "हिंदी पहचानी गई ✓" else "Hindi Detected ✓",
-                                                    color = Color(0xFF34D399),
+                                                    color = CameraEmeraldBright,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -996,16 +1009,19 @@ fun CameraScanScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         items(detectedBoxes.take(6)) { box ->
-                                            val chipAccent = if (box.isHindiScript) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
+                                            val chipAccent = if (box.isHindiScript) OverlayEmerald else MaterialTheme.colorScheme.primary
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
                                                 color = chipAccent.copy(alpha = 0.22f),
                                                 border = BorderStroke(1.dp, chipAccent.copy(alpha = 0.65f)),
-                                                modifier = Modifier.clickable { onSolveEquation(box.text) }
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { onSolveEquation(box.text) }
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                                 ) {
                                                     Text(
                                                         text = if (box.isHindiScript) "हिं" else "Σ",
@@ -1039,18 +1055,21 @@ fun CameraScanScreen(
                                 val isSelected = filter == selectedFilter
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color(0xB80F172A),
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else CameraScrimChip,
                                     border = BorderStroke(
                                         1.dp,
                                         if (isSelected) Color.White.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.16f)
                                     ),
-                                    modifier = Modifier.clickable {
-                                        selectedFilter = filter
-                                    }
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable {
+                                            selectedFilter = filter
+                                        }
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     ) {
                                         if (isSelected) {
                                             Icon(
@@ -1090,7 +1109,7 @@ fun CameraScanScreen(
                         // Capture Controls Dock (Gallery + Unified Primary Shutter + Smart 3-Way Scope Toggle)
                         Surface(
                             shape = RoundedCornerShape(28.dp),
-                            color = Color(0xCC0F172A),
+                            color = CameraScrimPanel,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1258,7 +1277,7 @@ fun CameraScanScreen(
                                             }
                                         },
                                         containerColor = Color.White,
-                                        contentColor = Color(0xFF0F172A),
+                                        contentColor = CameraDarkInk,
                                         shape = CircleShape,
                                         modifier = Modifier
                                             .size(66.dp)
@@ -1267,7 +1286,7 @@ fun CameraScanScreen(
                                         if (isProcessingImage) {
                                             CircularProgressIndicator(
                                                 modifier = Modifier.size(28.dp),
-                                                color = Color(0xFF0F172A),
+                                                color = CameraDarkInk,
                                                 strokeWidth = 3.dp
                                             )
                                         } else {
@@ -1296,7 +1315,7 @@ fun CameraScanScreen(
                                             .background(
                                                 when (scanScope) {
                                                     CameraScanScope.RETICLE_CROP -> MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-                                                    CameraScanScope.WORD_PROBLEM_CROP -> Color(0xFF10B981).copy(alpha = 0.9f)
+                                                    CameraScanScope.WORD_PROBLEM_CROP -> OverlayEmerald.copy(alpha = 0.9f)
                                                     CameraScanScope.FULL_FRAME -> Color.White.copy(alpha = 0.16f)
                                                 },
                                                 CircleShape

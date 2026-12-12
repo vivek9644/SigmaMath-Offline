@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Functions
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.data.engine.SmartMathEngine
 import com.sigmamath.solver.data.model.MathSolution
+import com.sigmamath.solver.ui.components.sanitizeDisplayText
+import com.sigmamath.solver.ui.theme.OverlayEmerald
+import com.sigmamath.solver.ui.theme.OverlayEmeraldMint
+import com.sigmamath.solver.ui.theme.OverlayEmeraldSurface
 
 @Composable
 internal fun MathSolutionSurface(
@@ -152,13 +155,17 @@ internal fun MathSolutionSurface(
             }
         }
 
-        // Detected Equation Card
+        // Detected Equation Card (1-Tap Editable for any valid or OCR-detected equation)
         item {
             Card(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
                 border = BorderStroke(1.dp, cs.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onEditEquation)
+                    .testTag("floating_detected_equation_card")
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Row(
@@ -172,12 +179,31 @@ internal fun MathSolutionSurface(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = if (isHindi) "गणित" else "MATH",
-                            color = cs.onSurfaceVariant,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = cs.primaryContainer.copy(alpha = 0.85f),
+                            border = BorderStroke(0.8.dp, cs.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("floating_detected_eq_edit_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (isHindi) "संपादित करें" else "Edit",
+                                    color = cs.onPrimaryContainer,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -253,8 +279,8 @@ internal fun MathSolutionSurface(
             } else {
                 Card(
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF042F24)),
-                    border = BorderStroke(1.dp, Color(0xFF10B981)),
+                    colors = CardDefaults.cardColors(containerColor = OverlayEmeraldSurface),
+                    border = BorderStroke(1.dp, OverlayEmerald),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -267,7 +293,7 @@ internal fun MathSolutionSurface(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isHindi) "अंतिम उत्तर" else "FINAL ANSWER",
-                                color = Color(0xFF6EE7B7),
+                                color = OverlayEmeraldMint,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -287,7 +313,7 @@ internal fun MathSolutionSurface(
                                 .heightIn(min = 48.dp)
                                 .testTag("floating_solution_copy_answer_btn"),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Color(0xFF10B981),
+                                containerColor = OverlayEmerald,
                                 contentColor = Color.Black
                             )
                         ) {
@@ -404,7 +430,7 @@ internal fun MathSolutionSurface(
                                             )
                                             Spacer(Modifier.height(2.dp))
                                             Text(
-                                                text = step.explanation,
+                                                text = sanitizeDisplayText(step.explanation),
                                                 color = cs.onSurface,
                                                 fontSize = 11.5.sp
                                             )
@@ -470,14 +496,14 @@ internal fun MathSolutionSurface(
                 )
 
                 FloatingSolutionActionTile(
-                    icon = Icons.Default.Refresh,
-                    label = if (isHindi) "पुनः हल" else "Re-Solve",
+                    icon = Icons.Default.Edit,
+                    label = if (isHindi) "संपादित करें" else "Edit",
                     containerColor = cs.primary,
                     contentColor = cs.onPrimary,
-                    onClick = onRefresh,
+                    onClick = onEditEquation,
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("floating_action_refresh")
+                        .testTag("floating_action_edit")
                 )
             }
         }

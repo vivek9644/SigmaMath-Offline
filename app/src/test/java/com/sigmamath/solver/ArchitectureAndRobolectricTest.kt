@@ -177,7 +177,7 @@ class ArchitectureAndRobolectricTest {
         assertEquals(1, history.size)
 
         appContainer.toggleFavoriteUseCase(history[0].id, history[0].isFavorite)
-        val favorites = dao.getFavoriteProblems().first()
+        val favorites = dao.getAllProblems().first().filter { it.isFavorite }
         assertEquals(1, favorites.size)
     }
 

@@ -34,7 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 open class MathViewModel(
     application: Application,
@@ -76,9 +75,6 @@ open class MathViewModel(
     val language: StateFlow<String> = preferencesManager.language
 
     val allHistory: StateFlow<List<ProblemEntity>> = getHistoryUseCase.getAllHistory()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val favoriteHistory: StateFlow<List<ProblemEntity>> = getHistoryUseCase.getFavoriteHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val customFormulas: StateFlow<List<MathFormula>> = repository.customFormulas
@@ -133,6 +129,10 @@ open class MathViewModel(
                 "Calculus" -> c.contains("calculus") || c.contains("derivative") || c.contains("integral") || c.contains("limit") ||
                         c.contains("series") || c.contains("कलन") || c.contains("अवकलन") || c.contains("समाकलन") || c.contains("सीमा") || c.contains("श्रेणी")
                 "Trigonometry" -> c.contains("trig") || c.contains("त्रिकोणमिति")
+                "Geometry" -> c.contains("geom") || c.contains("area") || c.contains("perimeter") || c.contains("volume") ||
+                        c.contains("triangle") || c.contains("circle") || c.contains("ज्यामिति") || c.contains("क्षेत्रफल") || c.contains("परिमाप") || c.contains("आयतन")
+                "Statistics" -> c.contains("stat") || c.contains("probab") || c.contains("mean") || c.contains("median") ||
+                        c.contains("mode") || c.contains("variance") || c.contains("deviation") || c.contains("सांख्यिकी") || c.contains("प्रायिकता")
                 "Arithmetic" -> c.contains("arithmetic") || c.contains("percent") || c.contains("अंकगणित") || c.contains("प्रतिशत")
                 else -> c.contains(selectedFilter.lowercase())
             }

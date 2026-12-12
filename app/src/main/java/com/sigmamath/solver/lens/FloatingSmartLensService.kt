@@ -183,8 +183,12 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             bubbleViewProvider = { bubbleView },
             hoverLensViewProvider = { hoverLensView },
             onPrepareBubbleRestingEdge = { bx, by -> prepareBubbleRestingEdgeForPillRestore(bx, by) },
-            onPresentMathPill = { eq -> miniPillPresenter.presentMathAnswer(eq) },
-            onPresentTextPill = { txt, scope -> miniPillPresenter.presentTextPreview(txt, scope) },
+            onPresentMathPill = { eq, anchor, onMorphMounted ->
+                miniPillPresenter.presentMathAnswer(eq, morphAnchor = anchor, onMorphMounted = onMorphMounted)
+            },
+            onPresentTextPill = { txt, scope, anchor, onMorphMounted ->
+                miniPillPresenter.presentTextPreview(txt, scope, morphAnchor = anchor, onMorphMounted = onMorphMounted)
+            },
             onSnapBubbleToEdge = { bx, by ->
                 lensGestureController.snapBubbleToEdge(bubbleView, overlayWindowManager.bubbleParams, bx, by)
             },
@@ -339,8 +343,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 startForeground(NOTIFICATION_ID, buildNotification())
             }
         } catch (e: Exception) {
-            Logger.e("Error starting foreground service", e, TAG)
-            startForeground(NOTIFICATION_ID, buildNotification())
+            Logger.e("Error starting foreground service; stopping cleanly", e, TAG)
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         if (!SmartLensManager.isOverlayPermissionGranted(this)) {
@@ -508,12 +513,19 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             closeHub()
         } else {
             val p = overlayWindowManager.bubbleParams
-            val scanX = p?.let { it.x + overlayWindowManager.dpToPx(28f) } ?: (overlayWindowManager.screenWidth / 2)
-            val scanY = p?.let { it.y + overlayWindowManager.dpToPx(28f) } ?: (overlayWindowManager.screenHeight / 3)
+            val screenW = overlayWindowManager.screenWidth.coerceAtLeast(1)
+            val bubbleSize = lensGestureController.getNormalSizePx().coerceAtLeast(1)
+            val scanX = p?.let { it.x + bubbleSize / 2 } ?: (screenW / 2)
+            val scanY = p?.let { it.y + bubbleSize / 2 } ?: (overlayWindowManager.screenHeight / 3)
+            val isParkedAtScreenEdge = scanX < (screenW * 0.18f) || scanX > (screenW * 0.82f)
             val fallbackHoverText = dragController.lastHoverDetectedText
             serviceScope.launch(Dispatchers.Default) {
-                val textNear = SmartLensAccessibilityService.instance?.extractTextAtPosition(scanX, scanY)
-                    ?: fallbackHoverText
+                val textNear = if (isParkedAtScreenEdge) {
+                    fallbackHoverText
+                } else {
+                    SmartLensAccessibilityService.instance?.extractTextAtPosition(scanX, scanY)
+                        ?: fallbackHoverText
+                }
                 val analysis = ContextAnalyzer.analyze(textNear)
                 withContext(Dispatchers.Main) {
                     if (!isOverlayAllowed()) return@withContext
@@ -611,8 +623,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         p: android.view.WindowManager.LayoutParams,
         mode: FloatingOverlayMode
     ) {
-        // QUICK_MENU needs IME keyboard focus even when the hub is pinned so users can type/edit equations.
-        val needsKeyboardFocus = mode == FloatingOverlayMode.QUICK_MENU
+        // QUICK_MENU needs IME keyboard focus even when pinned; SOLUTION_DIALOG also allows inline editing when unpinned.
+        val needsKeyboardFocus = mode == FloatingOverlayMode.QUICK_MENU ||
+            (mode == FloatingOverlayMode.SOLUTION_DIALOG && !isHubPinned)
         if (isHubPinned && !needsKeyboardFocus) {
             p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()) or
                 android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -621,13 +634,13 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) and
                 android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
             p.dimAmount = 0f
-            p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
         } else {
             p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
                 android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
             p.dimAmount = 0.25f
             if (needsKeyboardFocus) {
-                p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
             }
         }
     }
@@ -677,6 +690,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             val isLoading by stateCoordinator.isLoading
             val isHindi by stateCoordinator.isHindiState
             val clipboardSuggestion by stateCoordinator.clipboardMathSuggestion
+            val scanCandidates by stateCoordinator.screenScanCandidates
             val voiceTriggerSeq by autoStartVoiceSeq
             var pinnedState by remember { mutableStateOf(isHubPinned) }
 
@@ -716,13 +730,31 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                     stateCoordinator.overlayMode.value = newMode
                     updateHubDimensions(newMode)
                 },
+                onEditEquation = { eq ->
+                    invalidatePendingOcr()
+                    audioBridge.stop()
+                    stateCoordinator.cancelActiveSolve()
+                    stateCoordinator.equation.value = eq
+                    stateCoordinator.solution.value = null
+                    stateCoordinator.overlayMode.value = FloatingOverlayMode.QUICK_MENU
+                    updateHubDimensions(FloatingOverlayMode.QUICK_MENU)
+                },
                 onStopFloatingService = {
                     closeHub()
                     stopSelf()
                 },
                 isHindiOverride = isHindi,
                 clipboardMathSuggestion = clipboardSuggestion,
-                onDismissClipboardSuggestion = { stateCoordinator.clipboardMathSuggestion.value = null }
+                onDismissClipboardSuggestion = { stateCoordinator.clipboardMathSuggestion.value = null },
+                screenScanCandidates = scanCandidates,
+                onSelectScreenScanCandidate = { selectedEq ->
+                    invalidatePendingOcr()
+                    audioBridge.stop()
+                    stateCoordinator.overlayMode.value = FloatingOverlayMode.SOLUTION_DIALOG
+                    updateHubDimensions(FloatingOverlayMode.SOLUTION_DIALOG)
+                    stateCoordinator.executeSolve(selectedEq)
+                },
+                onDismissScreenScanCandidates = { stateCoordinator.screenScanCandidates.value = emptyList() }
             )
         }
         composeView.setOnTouchListener { _, event ->
@@ -778,70 +810,117 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         if (acc != null) {
             dragController.forceRemoveDragHudTooltip()
             miniPillPresenter.hide(restoreBubble = false)
+            Toast.makeText(
+                this,
+                if (isHi) "🔍 स्क्रीन स्कैन हो रही है..." else "🔍 Scanning screen...",
+                Toast.LENGTH_SHORT
+            ).show()
+
             val prevBubbleVisibility = bubbleView?.visibility ?: View.VISIBLE
             bubbleView?.visibility = View.GONE
+            val scanFinished = java.util.concurrent.atomic.AtomicBoolean(false)
 
-            fun restoreBubbleIfAllowed() {
-                if (isOverlayAllowed() && !lensGestureController.isHiddenForPill) {
-                    bubbleView?.visibility = if (prevBubbleVisibility == View.GONE) View.VISIBLE else prevBubbleVisibility
+            fun restoreBubbleOnce() {
+                if (scanFinished.compareAndSet(false, true)) {
+                    if (isOverlayAllowed() && !lensGestureController.isHiddenForPill) {
+                        bubbleView?.visibility = if (prevBubbleVisibility == View.GONE) View.VISIBLE else prevBubbleVisibility
+                    }
+                }
+            }
+
+            // 5-second watchdog guarantees the floating bubble can NEVER stay stuck hidden if screenshot callback stalls
+            val watchdogJob = serviceScope.launch(Dispatchers.Main) {
+                kotlinx.coroutines.delay(5000L)
+                if (!scanFinished.get()) {
+                    restoreBubbleOnce()
+                    if (ocrRequestEpoch == myEpoch && isOverlayAllowed()) {
+                        Toast.makeText(
+                            this@FloatingSmartLensService,
+                            if (isHi) "स्क्रीन स्कैन समय-सीमा समाप्त — कृपया पुनः प्रयास करें"
+                            else "Screen scan timed out — please try again",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        openHub(FloatingOverlayMode.QUICK_MENU)
+                    }
+                }
+            }
+
+            fun presentScanResults(candidates: List<String>) {
+                watchdogJob.cancel()
+                restoreBubbleOnce()
+                if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) return
+                if (candidates.isNotEmpty()) {
+                    stateCoordinator.screenScanCandidates.value = if (candidates.size >= 2) candidates else emptyList()
+                    val best = candidates.first()
+                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
+                    stateCoordinator.executeSolve(EquationNormalizer.normalize(best).ifBlank { best })
+                } else {
+                    stateCoordinator.screenScanCandidates.value = emptyList()
+                    Toast.makeText(
+                        this@FloatingSmartLensService,
+                        if (isHi) "स्क्रीन पर कोई गणित समीकरण नहीं मिला" else "No math detected on screen",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    openHub(FloatingOverlayMode.QUICK_MENU)
                 }
             }
 
             serviceScope.launch(Dispatchers.Main) {
-                shieldController.awaitCleanCompositorFrames(frameCount = 2)
-                if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) {
-                    restoreBubbleIfAllowed()
-                    return@launch
-                }
-
-                val accCandidates = withContext(Dispatchers.Default) {
-                    acc.extractMathEquationsFromScreen()
-                }
-                if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) {
-                    restoreBubbleIfAllowed()
-                    return@launch
-                }
-
-                val rankedAcc = if (accCandidates.isNotEmpty()) {
-                    SmartLensAccessibilityService.selectBestOcrMathCandidate(accCandidates.joinToString("\n"))
-                        ?: accCandidates
-                            .filter { it.isNotBlank() && EquationNormalizer.isLikelyMathExpression(it) }
-                            .maxByOrNull { candidate ->
-                                val hasEq = if (candidate.contains("=")) 20 else 0
-                                val hasOp = if (Regex("""[+\-*/×÷^√]""").containsMatchIn(candidate)) 10 else 0
-                                hasEq + hasOp + candidate.length.coerceAtMost(40)
-                            }
-                } else null
-
-                if (!rankedAcc.isNullOrBlank()) {
-                    restoreBubbleIfAllowed()
-                    openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                    stateCoordinator.executeSolve(rankedAcc)
-                    return@launch
-                }
-
-                acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
-                    try {
-                        val bestMath = SmartLensAccessibilityService.selectBestOcrMathCandidate(recognizedLines.joinToString("\n"))
-                            ?: recognizedLines.firstOrNull { it.isNotBlank() && EquationNormalizer.isLikelyMathExpression(it) }
-                        serviceScope.launch(Dispatchers.Main) {
-                            restoreBubbleIfAllowed()
-                            if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) return@launch
-                            if (!bestMath.isNullOrBlank()) {
-                                openHub(FloatingOverlayMode.SOLUTION_DIALOG)
-                                stateCoordinator.executeSolve(EquationNormalizer.normalize(bestMath).ifBlank { bestMath })
-                            } else {
-                                Toast.makeText(
-                                    this@FloatingSmartLensService,
-                                    if (isHi) "स्क्रीन पर कोई गणित समीकरण नहीं मिला" else "No math detected on screen",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                openHub(FloatingOverlayMode.QUICK_MENU)
-                            }
-                        }
-                    } finally {
-                        try { if (bitmap != null && !bitmap.isRecycled) bitmap.recycle() } catch (_: Exception) {}
+                try {
+                    shieldController.awaitCleanCompositorFrames(frameCount = 2)
+                    if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) {
+                        watchdogJob.cancel()
+                        restoreBubbleOnce()
+                        return@launch
                     }
+
+                    val accRawCandidates = withContext(Dispatchers.Default) {
+                        acc.extractMathEquationsFromScreen()
+                    }
+                    if (ocrRequestEpoch != myEpoch || !isOverlayAllowed()) {
+                        watchdogJob.cancel()
+                        restoreBubbleOnce()
+                        return@launch
+                    }
+
+                    // Filter out UI noise ("20% off", "1/5", "2024-2025") and verify real solvable equations
+                    val strongAccCandidates = withContext(Dispatchers.Default) {
+                        SmartLensAccessibilityService.collectRankedScreenScanCandidates(accRawCandidates)
+                    }
+
+                    if (strongAccCandidates.isNotEmpty()) {
+                        presentScanResults(strongAccCandidates)
+                        return@launch
+                    }
+
+                    // No strong Accessibility equation found -> run full-screen high-contrast OCR
+                    acc.extractMathWithOcrFullScreen { recognizedLines, bitmap ->
+                        try {
+                            val combinedSource = recognizedLines + accRawCandidates
+                            val rankedOcr = SmartLensAccessibilityService.collectRankedScreenScanCandidates(combinedSource)
+                            val fallbackCandidate = rankedOcr.ifEmpty {
+                                val fallbackBest = SmartLensAccessibilityService.selectBestOcrMathCandidate(
+                                    recognizedLines.joinToString("\n")
+                                )
+                                if (!fallbackBest.isNullOrBlank() &&
+                                    !SmartLensAccessibilityService.isTrivialScreenNoise(fallbackBest)
+                                ) {
+                                    listOf(fallbackBest)
+                                } else {
+                                    emptyList()
+                                }
+                            }
+                            serviceScope.launch(Dispatchers.Main) {
+                                presentScanResults(fallbackCandidate)
+                            }
+                        } finally {
+                            try { if (bitmap != null && !bitmap.isRecycled) bitmap.recycle() } catch (_: Exception) {}
+                        }
+                    }
+                } catch (e: Exception) {
+                    Logger.e("Error during performScreenScan", e, TAG)
+                    watchdogJob.cancel()
+                    restoreBubbleOnce()
                 }
             }
         } else {

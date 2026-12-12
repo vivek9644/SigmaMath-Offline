@@ -29,7 +29,6 @@ class MathRepository(
     private val database: AppDatabase? = null
 ) {
     val allProblems: Flow<List<ProblemEntity>> = problemDao.getAllProblems()
-    val favoriteProblems: Flow<List<ProblemEntity>> = problemDao.getFavoriteProblems()
 
     val customFormulas: Flow<List<MathFormula>> =
         formulaDao?.getAllCustomFormulasFlow()?.map { list -> list.map { it.toMathFormula() } }
@@ -169,16 +168,28 @@ class MathRepository(
     suspend fun clearHistory(
         includeFavorites: Boolean = false,
         categoryFilter: String = "All"
-    ) {
+    ) = withContext(Dispatchers.IO) {
         when {
             categoryFilter == "Favorites" -> {
                 if (includeFavorites) problemDao.clearFavoritesOnly()
             }
             categoryFilter != "All" -> {
-                if (includeFavorites) {
-                    problemDao.clearAllByCategory(categoryFilter)
-                } else {
-                    problemDao.clearNonFavoritesByCategory(categoryFilter)
+                val matchingIds = problemDao.getAllProblemsSnapshot()
+                    .filter { item ->
+                        com.sigmamath.solver.ui.viewmodel.MathViewModel.matchesHistoryCategory(
+                            item.category,
+                            categoryFilter
+                        ) && (includeFavorites || !item.isFavorite)
+                    }
+                    .map { it.id }
+
+                // Chunk to stay well under SQLite's max bind parameter limit (999)
+                matchingIds.chunked(400).forEach { chunk ->
+                    if (includeFavorites) {
+                        problemDao.deleteProblemsByIds(chunk)
+                    } else {
+                        problemDao.deleteNonFavoritesByIds(chunk)
+                    }
                 }
             }
             includeFavorites -> problemDao.clearAll()

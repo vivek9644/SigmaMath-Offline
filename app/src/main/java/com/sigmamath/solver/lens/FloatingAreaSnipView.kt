@@ -10,12 +10,15 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -47,9 +50,12 @@ class FloatingAreaSnipView(
         private set
 
     private val cropRect = RectF()
+    private var topSystemInsetPx: Int = 0
+    private var bottomSystemInsetPx: Int = 0
 
     private lateinit var canvasView: SnipCanvasView
     private lateinit var topBarView: LinearLayout
+    private lateinit var bottomBarScrollView: HorizontalScrollView
     private lateinit var bottomBarView: LinearLayout
     private lateinit var loadingOverlay: LinearLayout
 
@@ -57,12 +63,52 @@ class FloatingAreaSnipView(
         isFocusable = true
         isFocusableInTouchMode = true
         requestFocus()
+        topSystemInsetPx = dpToPx(28f)
+        bottomSystemInsetPx = dpToPx(36f)
 
         setupViews()
+        setupWindowInsets()
     }
 
     private fun dpToPx(dp: Float): Int {
         return (dp * context.resources.displayMetrics.density + 0.5f).toInt()
+    }
+
+    private fun setupWindowInsets() {
+        setOnApplyWindowInsetsListener { _, insets ->
+            val topInset: Int
+            val bottomInset: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sys = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                topInset = sys.top
+                bottomInset = sys.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                topInset = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                bottomInset = insets.systemWindowInsetBottom
+            }
+            topSystemInsetPx = topInset.coerceAtLeast(dpToPx(12f))
+            bottomSystemInsetPx = bottomInset.coerceAtLeast(dpToPx(16f))
+
+            (topBarView.layoutParams as? LayoutParams)?.let { lp ->
+                lp.topMargin = topSystemInsetPx + dpToPx(8f)
+                topBarView.layoutParams = lp
+            }
+            (bottomBarScrollView.layoutParams as? LayoutParams)?.let { lp ->
+                lp.bottomMargin = bottomSystemInsetPx + dpToPx(12f)
+                bottomBarScrollView.layoutParams = lp
+            }
+            canvasView.invalidate()
+            insets
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestApplyInsets()
     }
 
     private fun setupViews() {
@@ -74,7 +120,7 @@ class FloatingAreaSnipView(
         topBarView = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpToPx(14f), dpToPx(10f), dpToPx(14f), dpToPx(10f))
+            setPadding(dpToPx(14f), dpToPx(8f), dpToPx(10f), dpToPx(8f))
 
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#EE0F172A"))
@@ -109,14 +155,15 @@ class FloatingAreaSnipView(
             }
             addView(textColumn)
 
-            // Close button (✖) with accessible touch target
+            // Close button (✖) with 48dp minimum touch target
             val closeBtn = TextView(context).apply {
                 text = "✖"
                 textSize = 15f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                val btnSize = dpToPx(44f)
+                contentDescription = if (isHindi) "बंद करें" else "Close"
+                val btnSize = dpToPx(48f)
                 layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -129,15 +176,15 @@ class FloatingAreaSnipView(
 
         val topParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            setMargins(dpToPx(16f), dpToPx(36f), dpToPx(16f), 0)
+            setMargins(dpToPx(14f), topSystemInsetPx + dpToPx(8f), dpToPx(14f), 0)
         }
         addView(topBarView, topParams)
 
-        // 3. Bottom Action Controls Bar
+        // 3. Bottom Action Controls Bar wrapped in HorizontalScrollView to prevent clipping on narrow 360dp Hindi screens
         bottomBarView = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dpToPx(10f), dpToPx(8f), dpToPx(10f), dpToPx(8f))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpToPx(8f), dpToPx(8f), dpToPx(8f), dpToPx(8f))
 
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#F50F172A"))
@@ -148,11 +195,12 @@ class FloatingAreaSnipView(
             // Cancel Button
             val cancelBtn = TextView(context).apply {
                 text = if (isHindi) "✖ रद्द" else "✖ Cancel"
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                minHeight = dpToPx(44f)
+                minHeight = dpToPx(48f)
+                minWidth = dpToPx(48f)
                 setPadding(dpToPx(12f), dpToPx(10f), dpToPx(12f), dpToPx(10f))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#334155"))
@@ -170,11 +218,12 @@ class FloatingAreaSnipView(
             // Reset Box Button
             val resetBtn = TextView(context).apply {
                 text = if (isHindi) "↺ रीसेट" else "↺ Reset"
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Color.parseColor("#CBD5E1"))
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                minHeight = dpToPx(44f)
+                minHeight = dpToPx(48f)
+                minWidth = dpToPx(48f)
                 setPadding(dpToPx(10f), dpToPx(10f), dpToPx(10f), dpToPx(10f))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#1E293B"))
@@ -193,11 +242,12 @@ class FloatingAreaSnipView(
             // Full Screen Snip Button
             val fullScreenBtn = TextView(context).apply {
                 text = if (isHindi) "📱 पूरी स्क्रीन" else "📱 Full"
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                minHeight = dpToPx(44f)
+                minHeight = dpToPx(48f)
+                minWidth = dpToPx(48f)
                 setPadding(dpToPx(12f), dpToPx(10f), dpToPx(12f), dpToPx(10f))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#1E1B4B"))
@@ -222,7 +272,8 @@ class FloatingAreaSnipView(
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                minHeight = dpToPx(44f)
+                minHeight = dpToPx(48f)
+                minWidth = dpToPx(48f)
                 setPadding(dpToPx(16f), dpToPx(10f), dpToPx(16f), dpToPx(10f))
                 background = GradientDrawable().apply {
                     colors = intArrayOf(Color.parseColor("#4F46E5"), Color.parseColor("#7C3AED"), Color.parseColor("#EC4899"))
@@ -234,11 +285,17 @@ class FloatingAreaSnipView(
             addView(solveBtn)
         }
 
+        bottomBarScrollView = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(bottomBarView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        }
+
         val bottomParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            setMargins(dpToPx(12f), 0, dpToPx(12f), dpToPx(48f))
+            setMargins(dpToPx(10f), 0, dpToPx(10f), bottomSystemInsetPx + dpToPx(12f))
         }
-        addView(bottomBarView, bottomParams)
+        addView(bottomBarScrollView, bottomParams)
 
         // 4. Loading Overlay (shown right after clean screenshot capture while OCR runs)
         loadingOverlay = LinearLayout(context).apply {
@@ -264,10 +321,12 @@ class FloatingAreaSnipView(
             val cancelLoadingBtn = TextView(context).apply {
                 text = if (isHindi) "✖ रद्द करें" else "✖ Cancel"
                 setTextColor(Color.WHITE)
-                textSize = 12f
+                textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(dpToPx(18f), dpToPx(10f), dpToPx(18f), dpToPx(10f))
+                minHeight = dpToPx(48f)
+                minWidth = dpToPx(96f)
+                setPadding(dpToPx(20f), dpToPx(12f), dpToPx(20f), dpToPx(12f))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#334155"))
                     cornerRadius = dpToPx(12f).toFloat()
@@ -301,7 +360,7 @@ class FloatingAreaSnipView(
         canvasView.resetTouchState()
         canvasView.visibility = View.GONE
         topBarView.visibility = View.GONE
-        bottomBarView.visibility = View.GONE
+        bottomBarScrollView.visibility = View.GONE
         loadingOverlay.visibility = View.GONE
         alpha = 0f
         visibility = View.GONE
@@ -319,35 +378,42 @@ class FloatingAreaSnipView(
         visibility = View.VISIBLE
         canvasView.visibility = View.VISIBLE
         topBarView.visibility = View.GONE
-        bottomBarView.visibility = View.GONE
+        bottomBarScrollView.visibility = View.GONE
         loadingOverlay.visibility = View.VISIBLE
         invalidate()
     }
 
     private fun snipFullScreen() {
         if (viewfinderState != SnipViewfinderState.SELECTING_REGION) return
-        enterCapturingState()
-
+        // Read screen position & dimensions BEFORE enterCapturingState() sets View.GONE
         val loc = IntArray(2)
         getLocationOnScreen(loc)
+        val viewW = width.coerceAtLeast(1)
+        val viewH = height.coerceAtLeast(1)
+
+        enterCapturingState()
+
         onSnipConfirmed(
             loc[0].coerceAtLeast(0),
             loc[1].coerceAtLeast(0),
-            width.coerceAtLeast(1),
-            height.coerceAtLeast(1)
+            viewW,
+            viewH
         )
     }
 
     fun confirmSnip() {
         if (viewfinderState != SnipViewfinderState.SELECTING_REGION) return
-        enterCapturingState()
-
+        // Read screen position & dimensions BEFORE enterCapturingState() sets View.GONE
         val loc = IntArray(2)
         getLocationOnScreen(loc)
+        val viewW = width.coerceAtLeast(1)
+        val viewH = height.coerceAtLeast(1)
         val cropLeft = (loc[0] + cropRect.left.toInt()).coerceAtLeast(0)
         val cropTop = (loc[1] + cropRect.top.toInt()).coerceAtLeast(0)
-        val cropW = cropRect.width().toInt().coerceIn(1, width.coerceAtLeast(1))
-        val cropH = cropRect.height().toInt().coerceIn(1, height.coerceAtLeast(1))
+        val cropW = cropRect.width().toInt().coerceIn(1, viewW)
+        val cropH = cropRect.height().toInt().coerceIn(1, viewH)
+
+        enterCapturingState()
 
         onSnipConfirmed(cropLeft, cropTop, cropW, cropH)
     }
@@ -507,16 +573,24 @@ class FloatingAreaSnipView(
                 canvas.drawCircle(cx, cy, handleRadius * 0.52f, handleBorderPaint)
             }
 
-            // 6. Live crop size pill badge directly above the cutout
+            // 6. Live crop size pill badge above (or below when near top) the cutout
             val sizeLabel = "${cropRect.width().toInt()} × ${cropRect.height().toInt()}"
             val pillW = dpToPx(86f).toFloat()
             val pillH = dpToPx(22f).toFloat()
             val pillCx = cropRect.centerX().coerceIn(pillW / 2f + dpToPx(8f), width - pillW / 2f - dpToPx(8f))
-            val pillTop = (cropRect.top - pillH - dpToPx(8f)).coerceAtLeast(dpToPx(92f).toFloat())
+            val aboveTop = cropRect.top - pillH - dpToPx(8f)
+            val pillTop = if (aboveTop >= topSystemInsetPx + dpToPx(4f)) {
+                aboveTop
+            } else {
+                (cropRect.bottom + dpToPx(8f)).coerceAtMost(height - pillH - dpToPx(8f))
+            }
             val badgeRect = RectF(pillCx - pillW / 2f, pillTop, pillCx + pillW / 2f, pillTop + pillH)
             canvas.drawRoundRect(badgeRect, dpToPx(11f).toFloat(), dpToPx(11f).toFloat(), badgeBgPaint)
             canvas.drawText(sizeLabel, badgeRect.centerX(), badgeRect.centerY() + dpToPx(4f), badgeTextPaint)
         }
+
+        private fun minCropTop(): Float = (topSystemInsetPx * 0.25f).coerceAtLeast(0f)
+        private fun maxCropBottom(maxH: Float): Float = (maxH - bottomSystemInsetPx * 0.25f).coerceAtMost(maxH)
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (viewfinderState != SnipViewfinderState.SELECTING_REGION) return false
@@ -538,8 +612,10 @@ class FloatingAreaSnipView(
                         else -> {
                             val w = cropRect.width()
                             val h = cropRect.height()
-                            val newLeft = (x - w / 2f).coerceIn(0f, width.toFloat() - w)
-                            val newTop = (y - h / 2f).coerceIn(dpToPx(70f).toFloat(), height.toFloat() - h - dpToPx(100f))
+                            val minTop = minCropTop()
+                            val maxTop = (maxCropBottom(height.toFloat()) - h).coerceAtLeast(minTop)
+                            val newLeft = (x - w / 2f).coerceIn(0f, (width.toFloat() - w).coerceAtLeast(0f))
+                            val newTop = (y - h / 2f).coerceIn(minTop, maxTop)
                             cropRect.set(newLeft, newTop, newLeft + w, newTop + h)
                             invalidate()
                             TouchMode.DRAG_BOX
@@ -565,31 +641,33 @@ class FloatingAreaSnipView(
 
                     val maxW = width.toFloat()
                     val maxH = height.toFloat()
+                    val minTop = minCropTop()
+                    val maxBottom = maxCropBottom(maxH)
 
                     when (activeTouchMode) {
                         TouchMode.DRAG_BOX -> {
                             val w = cropRect.width()
                             val h = cropRect.height()
 
-                            val newLeft = (cropRect.left + dx).coerceIn(0f, maxW - w)
-                            val newTop = (cropRect.top + dy).coerceIn(dpToPx(70f).toFloat(), maxH - h - dpToPx(100f))
+                            val newLeft = (cropRect.left + dx).coerceIn(0f, (maxW - w).coerceAtLeast(0f))
+                            val newTop = (cropRect.top + dy).coerceIn(minTop, (maxBottom - h).coerceAtLeast(minTop))
                             cropRect.set(newLeft, newTop, newLeft + w, newTop + h)
                         }
                         TouchMode.RESIZE_BR -> {
                             cropRect.right = (cropRect.right + dx).coerceIn(cropRect.left + minBoxWidth, maxW)
-                            cropRect.bottom = (cropRect.bottom + dy).coerceIn(cropRect.top + minBoxHeight, maxH - dpToPx(80f))
+                            cropRect.bottom = (cropRect.bottom + dy).coerceIn(cropRect.top + minBoxHeight, maxBottom)
                         }
                         TouchMode.RESIZE_BL -> {
                             cropRect.left = (cropRect.left + dx).coerceIn(0f, cropRect.right - minBoxWidth)
-                            cropRect.bottom = (cropRect.bottom + dy).coerceIn(cropRect.top + minBoxHeight, maxH - dpToPx(80f))
+                            cropRect.bottom = (cropRect.bottom + dy).coerceIn(cropRect.top + minBoxHeight, maxBottom)
                         }
                         TouchMode.RESIZE_TR -> {
                             cropRect.right = (cropRect.right + dx).coerceIn(cropRect.left + minBoxWidth, maxW)
-                            cropRect.top = (cropRect.top + dy).coerceIn(dpToPx(70f).toFloat(), cropRect.bottom - minBoxHeight)
+                            cropRect.top = (cropRect.top + dy).coerceIn(minTop, cropRect.bottom - minBoxHeight)
                         }
                         TouchMode.RESIZE_TL -> {
                             cropRect.left = (cropRect.left + dx).coerceIn(0f, cropRect.right - minBoxWidth)
-                            cropRect.top = (cropRect.top + dy).coerceIn(dpToPx(70f).toFloat(), cropRect.bottom - minBoxHeight)
+                            cropRect.top = (cropRect.top + dy).coerceIn(minTop, cropRect.bottom - minBoxHeight)
                         }
                         TouchMode.NONE -> {}
                     }

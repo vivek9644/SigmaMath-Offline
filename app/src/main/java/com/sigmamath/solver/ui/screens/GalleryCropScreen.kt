@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.sp
 import com.sigmamath.solver.core.util.ImageOptimizationUtil
 import com.sigmamath.solver.core.util.Logger
 import com.sigmamath.solver.core.util.MathOcrProcessor
+import com.sigmamath.solver.ui.theme.GalleryDarkBar
+import com.sigmamath.solver.ui.theme.GalleryDarkCanvas
+import com.sigmamath.solver.ui.theme.GalleryDarkFrame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,18 +131,13 @@ fun GalleryCropScreen(
         }
     }
 
-    // Recompute rotated preview bitmap whenever rotation changes
+    // Recompute rotated preview bitmap whenever rotation changes (never synchronously recycle Compose-drawn bitmaps)
     LaunchedEffect(sourceBitmap, rotationDegrees) {
         val base = sourceBitmap ?: return@LaunchedEffect
         val normalizedDeg = ((rotationDegrees % 360) + 360) % 360
         if (normalizedDeg == 0) {
-            val prev = synchronized(bitmapLock) {
-                val old = displayBitmap
+            synchronized(bitmapLock) {
                 displayBitmap = base
-                old
-            }
-            if (prev != null && prev !== base && !prev.isRecycled) {
-                synchronized(bitmapLock) { runCatching { prev.recycle() } }
             }
         } else {
             val rotated = withContext(Dispatchers.Default) {
@@ -153,13 +151,10 @@ fun GalleryCropScreen(
                     }
                 }
             } ?: return@LaunchedEffect
-            val prev = synchronized(bitmapLock) {
-                val old = displayBitmap
-                displayBitmap = rotated
-                old
-            }
-            if (prev != null && prev !== base && prev !== rotated && !prev.isRecycled) {
-                synchronized(bitmapLock) { runCatching { prev.recycle() } }
+            synchronized(bitmapLock) {
+                if (!isDisposed.get()) {
+                    displayBitmap = rotated
+                }
             }
         }
     }
@@ -168,16 +163,8 @@ fun GalleryCropScreen(
         onDispose {
             isDisposed.set(true)
             synchronized(bitmapLock) {
-                val disp = displayBitmap
-                val src = sourceBitmap
                 displayBitmap = null
                 sourceBitmap = null
-                if (disp != null && disp !== src && !disp.isRecycled) {
-                    runCatching { disp.recycle() }
-                }
-                if (src != null && !src.isRecycled) {
-                    runCatching { src.recycle() }
-                }
             }
             if (!isOcrRunning.get()) {
                 runCatching { ocrProcessor.close() }
@@ -186,7 +173,7 @@ fun GalleryCropScreen(
     }
 
     Scaffold(
-        containerColor = Color(0xFF050810),
+        containerColor = GalleryDarkCanvas,
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
@@ -221,7 +208,7 @@ fun GalleryCropScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF0A101E),
+                    containerColor = GalleryDarkBar,
                     titleContentColor = Color.White
                 )
             )
@@ -231,7 +218,7 @@ fun GalleryCropScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(Color(0xFF050810))
+                .background(GalleryDarkCanvas)
         ) {
             // 1. Script Mode Bar
             Row(
@@ -279,7 +266,7 @@ fun GalleryCropScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF0B0F19))
+                    .background(GalleryDarkFrame)
                     .onSizeChanged { canvasSize = it },
                 contentAlignment = Alignment.Center
             ) {
@@ -420,7 +407,7 @@ fun GalleryCropScreen(
 
             // 3. Bottom Controls: Rotate Left / Reset / Rotate Right + Scan & Solve CTA
             Surface(
-                color = Color(0xFF0A101E),
+                color = GalleryDarkBar,
                 tonalElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {

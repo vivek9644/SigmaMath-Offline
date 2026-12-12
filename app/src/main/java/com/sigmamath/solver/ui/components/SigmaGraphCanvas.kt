@@ -5,8 +5,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -25,9 +31,15 @@ import com.sigmamath.solver.data.model.MathGraphData
 import com.sigmamath.solver.lens.Compiled2DGraph
 import com.sigmamath.solver.lens.Graph2DMode
 import com.sigmamath.solver.lens.MathGraphEngineCore
+import com.sigmamath.solver.ui.theme.CyberPurple
+import com.sigmamath.solver.ui.theme.GraphIntersectionGold
+import com.sigmamath.solver.ui.theme.GraphIntersectionLabel
+import com.sigmamath.solver.ui.theme.GraphIntersectionPillBg
+import com.sigmamath.solver.ui.theme.GraphTangentGold
+import com.sigmamath.solver.ui.theme.OverlayEmerald
+import com.sigmamath.solver.ui.theme.OverlaySky
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -78,11 +90,39 @@ internal fun SigmaGraphCanvas(
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
+    var localCanvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val implicitSegments = remember(compiled2D, localCanvasSize, scale, offsetX, offsetY) {
+        if (compiled2D.mode != Graph2DMode.IMPLICIT_FXY_ZERO ||
+            localCanvasSize.width <= 4 ||
+            localCanvasSize.height <= 4 ||
+            scale <= 0f
+        ) {
+            emptyList()
+        } else {
+            val w = localCanvasSize.width.toFloat()
+            val h = localCanvasSize.height.toFloat()
+            val originX = w / 2f + offsetX
+            val originY = h / 2f + offsetY
+            MathGraphEngineCore.extractImplicitSegments(
+                compiled = compiled2D,
+                minX = (-originX / scale).toDouble(),
+                maxX = ((w - originX) / scale).toDouble(),
+                minY = (-(h - originY) / scale).toDouble(),
+                maxY = (originY / scale).toDouble(),
+                gridCols = 56,
+                gridRows = 56
+            )
+        }
+    }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged(onCanvasSizeChanged)
+            .onSizeChanged { newSize ->
+                localCanvasSize = newSize
+                onCanvasSizeChanged(newSize)
+            }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     onTransform(zoom, pan)
@@ -253,16 +293,7 @@ internal fun SigmaGraphCanvas(
         when (compiled2D.mode) {
             Graph2DMode.EXPLICIT_Y_FX -> drawExplicitCurve(compiled2D, curve2DColor, 2.5f)
             Graph2DMode.IMPLICIT_FXY_ZERO -> {
-                val segments = MathGraphEngineCore.extractImplicitSegments(
-                    compiled = compiled2D,
-                    minX = minMathX,
-                    maxX = maxMathX,
-                    minY = minMathY,
-                    maxY = maxMathY,
-                    gridCols = 56,
-                    gridRows = 56
-                )
-                for (seg in segments) {
+                for (seg in implicitSegments) {
                     drawLine(
                         color = curve2DColor,
                         start = Offset(toScreenX(seg.x1.toDouble()), toScreenY(seg.y1.toDouble())),
@@ -294,23 +325,33 @@ internal fun SigmaGraphCanvas(
             Graph2DMode.INVALID -> Unit
         }
 
-        // 5. Optional 2nd Curve g(x) + Intersection Markers
+        // 5. Optional 2nd Curve g(x) + High-Contrast Intersection Markers
         if (secondCompiled2D != null && secondCompiled2D.mode == Graph2DMode.EXPLICIT_Y_FX) {
             drawExplicitCurve(secondCompiled2D, secondCurveColor, 2.2f)
             intersections.forEach { (ix, iy) ->
                 val sx = toScreenX(ix)
                 val sy = toScreenY(iy)
                 if (sx in 0f..w && sy in 0f..h) {
-                    drawCircle(Color(0xFFFBBF24), radius = 5.5.dp.toPx(), center = Offset(sx, sy))
+                    drawCircle(GraphIntersectionGold, radius = 5.5.dp.toPx(), center = Offset(sx, sy))
                     drawCircle(Color.Black, radius = 2.2.dp.toPx(), center = Offset(sx, sy))
                     val coord = String.format(Locale.US, "(%.2f, %.2f)", ix, iy)
                     val layout = textMeasurer.measure(
                         coord,
-                        style = TextStyle(color = Color(0xFFFDE047), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                        style = TextStyle(color = GraphIntersectionLabel, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                     )
-                    val tx = (sx + 6f).coerceIn(4f, (w - layout.size.width - 4f).coerceAtLeast(4f))
-                    val ty = (sy - layout.size.height - 4f).coerceIn(4f, (h - layout.size.height - 4f).coerceAtLeast(4f))
-                    drawText(layout, topLeft = Offset(tx, ty))
+                    val padH = 4.dp.toPx()
+                    val padV = 2.dp.toPx()
+                    val pillW = layout.size.width + padH * 2f
+                    val pillH = layout.size.height + padV * 2f
+                    val tx = (sx + 6f).coerceIn(4f, (w - pillW - 4f).coerceAtLeast(4f))
+                    val ty = (sy - pillH - 4f).coerceIn(4f, (h - pillH - 4f).coerceAtLeast(4f))
+                    drawRoundRect(
+                        color = GraphIntersectionPillBg,
+                        topLeft = Offset(tx, ty),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                    )
+                    drawText(layout, topLeft = Offset(tx + padH, ty + padV))
                 }
             }
         }
@@ -320,21 +361,21 @@ internal fun SigmaGraphCanvas(
             val sx = toScreenX(rootX)
             val sy = toScreenY(0.0)
             if (sx in 0f..w && sy in 0f..h) {
-                drawCircle(Color(0xFF10B981), radius = 4.5.dp.toPx(), center = Offset(sx, sy))
+                drawCircle(OverlayEmerald, radius = 4.5.dp.toPx(), center = Offset(sx, sy))
             }
         }
         graphData?.vertex?.let { (vx, vy) ->
             val sx = toScreenX(vx)
             val sy = toScreenY(vy)
             if (sx in 0f..w && sy in 0f..h) {
-                drawCircle(Color(0xFFA855F7), radius = 5.dp.toPx(), center = Offset(sx, sy))
+                drawCircle(CyberPurple, radius = 5.dp.toPx(), center = Offset(sx, sy))
             }
         }
         graphData?.yIntercept?.let { yi ->
             val sx = toScreenX(0.0)
             val sy = toScreenY(yi)
             if (sx in 0f..w && sy in 0f..h) {
-                drawCircle(Color(0xFF38BDF8), radius = 4.5.dp.toPx(), center = Offset(sx, sy))
+                drawCircle(OverlaySky, radius = 4.5.dp.toPx(), center = Offset(sx, sy))
             }
         }
 
@@ -353,13 +394,13 @@ internal fun SigmaGraphCanvas(
                     val xB = maxMathX
                     val yB = y0 + slope * (xB - x0)
                     drawLine(
-                        color = Color(0xFFE3B341),
+                        color = GraphTangentGold,
                         start = Offset(toScreenX(xA), toScreenY(yA)),
                         end = Offset(toScreenX(xB), toScreenY(yB)),
                         strokeWidth = 1.8.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                     )
-                    drawCircle(Color(0xFFE3B341), radius = 5.dp.toPx(), center = Offset(toScreenX(x0), toScreenY(y0)))
+                    drawCircle(GraphTangentGold, radius = 5.dp.toPx(), center = Offset(toScreenX(x0), toScreenY(y0)))
                 }
             }
         }
@@ -373,7 +414,7 @@ internal fun SigmaGraphCanvas(
                 drawLine(primaryTextColor.copy(alpha = 0.4f), Offset(sx, 0f), Offset(sx, h), strokeWidth = 1f, pathEffect = dash)
                 drawLine(primaryTextColor.copy(alpha = 0.4f), Offset(0f, sy), Offset(w, sy), strokeWidth = 1f, pathEffect = dash)
                 drawCircle(
-                    color = if (info.isRoot) Color(0xFF10B981) else Color(0xFF38BDF8),
+                    color = if (info.isRoot) OverlayEmerald else OverlaySky,
                     radius = 5.5.dp.toPx(),
                     center = Offset(sx, sy)
                 )

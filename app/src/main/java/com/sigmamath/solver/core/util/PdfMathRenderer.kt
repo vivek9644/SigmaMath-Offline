@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Pure-Kotlin 2D Mathematical AST and Canvas Vector Typesetter for PDF Export.

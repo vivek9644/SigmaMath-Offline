@@ -134,7 +134,7 @@ internal fun SolverToolsBottomSheet(
             SolverToolRow(
                 icon = Icons.Default.GridOn,
                 title = if (isHindi) "आव्यूह (Matrix) बिल्डर" else "Visual Matrix Builder",
-                subtitle = if (isHindi) "2×2 और 3×3 सारणिक, व्युत्क्रम व गुणनफल आसानी से बनाएँ" else "Build 2×2 or 3×3 determinant, inverse & matrix ops",
+                subtitle = if (isHindi) "2×2 और 3×3 सारणिक (det), व्युत्क्रम (inv) व ट्रेस (trace) आसानी से बनाएँ" else "Build 2×2 or 3×3 determinant, inverse & trace easily",
                 testTag = "tool_matrix_builder",
                 onClick = onOpenMatrixBuilder
             )

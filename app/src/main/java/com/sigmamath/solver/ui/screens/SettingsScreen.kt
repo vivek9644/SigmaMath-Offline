@@ -87,7 +87,6 @@ fun SettingsScreen(
     val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
     val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
-    val permissionState by SmartLensManager.permissionState.collectAsStateWithLifecycle()
 
     var activeDialog by remember { mutableStateOf(SettingsDialogState.NONE) }
     var searchQuery by remember { mutableStateOf("") }

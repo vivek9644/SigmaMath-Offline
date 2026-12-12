@@ -8,9 +8,6 @@
     <string name="terms_of_service_url" translatable="false">https://sigmamath-offline.vercel.app/terms</string>
 
     <!-- Camera OCR Scan -->
-    <string name="camera_filter_auto">Auto Enhance</string>
-    <string name="camera_filter_bw">B&amp;W Document</string>
-    <string name="camera_filter_original">Original</string>
     <string name="camera_processing_vision">Scanning equation on device...</string>
 
     <!-- Home-Screen Widget -->

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -18,7 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +42,7 @@ fun HistoryScreen(
     val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
 
+    val allHistory by viewModel.allHistory.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
     val displayList by viewModel.filteredHistory.collectAsStateWithLifecycle()
@@ -54,6 +56,8 @@ fun HistoryScreen(
             "Algebra" to "बीजगणित",
             "Calculus" to "कलन",
             "Trigonometry" to "त्रिकोणमिति",
+            "Geometry" to "ज्यामिति",
+            "Statistics" to "सांख्यिकी",
             "Arithmetic" to "अंकगणित",
             "Matrices" to "आव्यूह",
             "Logarithms" to "लघुगणक",
@@ -69,6 +73,8 @@ fun HistoryScreen(
             "Algebra" to "Algebra",
             "Calculus" to "Calculus",
             "Trigonometry" to "Trigonometry",
+            "Geometry" to "Geometry",
+            "Statistics" to "Statistics",
             "Arithmetic" to "Arithmetic",
             "Matrices" to "Matrices",
             "Logarithms" to "Logarithms",
@@ -258,6 +264,8 @@ fun HistoryScreen(
 
         // History Items List
         if (displayList.isEmpty()) {
+            val hasActiveFilter = searchQuery.isNotBlank() || categoryFilter != "All"
+            val isFilteredEmpty = hasActiveFilter && allHistory.isNotEmpty()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -266,26 +274,51 @@ fun HistoryScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        Icons.Default.HistoryEdu,
+                        if (isFilteredEmpty) Icons.Default.FilterAltOff else Icons.Default.HistoryEdu,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                         modifier = Modifier.size(64.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = if (isHindi) "कोई सहेजा गया प्रश्न नहीं मिला" else "No history items yet",
+                        text = if (isFilteredEmpty) {
+                            if (isHindi) "इस खोज या फ़िल्टर में कोई प्रश्न नहीं मिला" else "No matching problems found"
+                        } else {
+                            if (isHindi) "कोई सहेजा गया प्रश्न नहीं मिला" else "No history items yet"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (isHindi) "समीकरण हल करें और वे यहाँ अपने आप सहेज लिए जाएँगे।"
-                        else "Solve equations and they will be saved here automatically.",
+                        text = if (isFilteredEmpty) {
+                            if (isHindi) "सभी सहेजे गए प्रश्न देखने के लिए फ़िल्टर रीसेट करें।"
+                            else "Reset your search or category filter to view all saved items."
+                        } else {
+                            if (isHindi) "समीकरण हल करें और वे यहाँ अपने आप सहेज लिए जाएँगे।"
+                            else "Solve equations and they will be saved here automatically."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
-                    if (onOpenBackupSettings != null) {
+                    if (isFilteredEmpty) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Button(
+                            onClick = {
+                                viewModel.setSearchQuery("")
+                                viewModel.setCategoryFilter("All")
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("history_reset_filter_btn")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isHindi) "फ़िल्टर रीसेट करें" else "Reset Filter")
+                        }
+                    } else if (onOpenBackupSettings != null) {
                         Spacer(modifier = Modifier.height(14.dp))
                         OutlinedButton(
                             onClick = onOpenBackupSettings,
@@ -379,12 +412,16 @@ fun HistoryScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { alsoDeleteFavorites = !alsoDeleteFavorites }
+                                .toggleable(
+                                    value = alsoDeleteFavorites,
+                                    role = Role.Checkbox,
+                                    onValueChange = { alsoDeleteFavorites = it }
+                                )
                                 .testTag("clear_history_include_favorites_checkbox")
                         ) {
                             Checkbox(
                                 checked = alsoDeleteFavorites,
-                                onCheckedChange = { alsoDeleteFavorites = it }
+                                onCheckedChange = null
                             )
                             Text(
                                 text = if (isHindi) "पसंदीदा (⭐) सवाल भी हटाएँ" else "Also delete Favorites (⭐)",
@@ -477,6 +514,7 @@ fun HistoryItemCard(
                             lowerCat.contains("trig") -> "त्रिकोणमिति"
                             lowerCat.contains("arithmetic") || lowerCat.contains("percent") -> "अंकगणित"
                             lowerCat.contains("geometry") -> "ज्यामिति"
+                            lowerCat.contains("stat") -> "सांख्यिकी"
                             else -> item.category
                         }
                     } else item.category

@@ -586,5 +586,67 @@ class SmartMagnifierAndEdgeDockTest {
         assertNotNull(saved)
         assertEquals("Saved resting edge X must not be overwritten by mid-screen drop X", expectedEdgeX, saved!!.first)
     }
+
+    // 20. In-Place Preview HUD -> Answer Pill Morph Anchoring
+    @Test
+    fun test20_previewMorphAnchor_transformsInPlaceWithoutDroppingBelowQuestion() {
+        val centerX = windowManager.screenWidth / 2
+        val questionY = (windowManager.screenHeight * 0.72f).toInt()
+        val hudParams = windowManager.createHudLayoutParams(centerX, questionY, isFlippedBelow = false)
+        val hudHeightPx = windowManager.dpToPx(84f)
+        val anchorAbove = OverlayWindowManager.PillMorphAnchor(
+            hudX = hudParams.x,
+            hudY = hudParams.y,
+            hudWidth = hudParams.width,
+            hudHeight = hudHeightPx,
+            isFlippedBelow = false
+        )
+
+        val morphedParams = windowManager.createPillLayoutParamsForAnchor(anchorAbove)
+        val estimatedPillHeight = windowManager.dpToPx(128f)
+        assertTrue(
+            "Morphed pill must remain above the question instead of spawning below it (pillBottom=${morphedParams.y + estimatedPillHeight}, questionY=$questionY)",
+            morphedParams.y + estimatedPillHeight <= questionY
+        )
+        assertTrue(
+            "Morphed pill bottom edge should align with the preview HUD bottom edge",
+            kotlin.math.abs((morphedParams.y + estimatedPillHeight) - anchorAbove.bottomY) <= 2
+        )
+        assertTrue(
+            "Morphed pill must stay within horizontal screen bounds",
+            morphedParams.x >= windowManager.cutoutInsetLeft &&
+                morphedParams.x + morphedParams.width <= windowManager.screenWidth - windowManager.cutoutInsetRight
+        )
+
+        // When preview was flipped below near the top bar, keep top edge aligned to anchor.hudY
+        val topQuestionY = windowManager.cutoutInsetTop + windowManager.dpToPx(48f)
+        val flippedHud = windowManager.createHudLayoutParams(centerX, topQuestionY, isFlippedBelow = true)
+        val anchorBelow = OverlayWindowManager.PillMorphAnchor(
+            hudX = flippedHud.x,
+            hudY = flippedHud.y,
+            hudWidth = flippedHud.width,
+            hudHeight = hudHeightPx,
+            isFlippedBelow = true
+        )
+        val flippedMorphed = windowManager.createPillLayoutParamsForAnchor(anchorBelow)
+        assertEquals("Flipped-below morphed pill should anchor its top edge to the preview HUD", anchorBelow.hudY, flippedMorphed.y)
+
+        // Morphed FloatingMiniAnswerPillView starts opaque (alpha == 1f) without fade-out/fade-in blink
+        val morphedPill = FloatingMiniAnswerPillView(
+            context = context,
+            isHindi = true,
+            onOpenSteps = {},
+            onCopyAnswer = {},
+            onExplain = {},
+            onDismiss = {},
+            morphFromPreview = true
+        )
+        assertEquals("Morphed pill must start opaque for seamless swap", 1f, morphedPill.alpha, 0.01f)
+        morphedPill.setSolution("45 + 82", "127", isCalculating = false, isError = false)
+        assertEquals("45 + 82", morphedPill.getCurrentEquation())
+        assertTrue(morphedPill.isFillButtonVisible())
+        assertTrue(morphedPill.isExplainButtonVisible())
+        morphedPill.cancelImmediate()
+    }
 }
 

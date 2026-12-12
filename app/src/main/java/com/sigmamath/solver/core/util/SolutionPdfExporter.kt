@@ -16,6 +16,8 @@ import com.sigmamath.solver.data.engine.SmartMathEngine
 import com.sigmamath.solver.data.model.MathGraphData
 import com.sigmamath.solver.data.model.MathSolution
 import com.sigmamath.solver.ui.components.formatMathForPlainText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -28,12 +30,29 @@ import kotlin.math.min
 object SolutionPdfExporter {
 
     /**
-     * Generates a PDF of the solution (including wrapped formulas, vector 2D graph,
-     * Core Concept, Verification, Pro-Tip, and Common Mistakes) and launches the Android Share Sheet.
+     * Suspends and generates the solution PDF on [Dispatchers.IO], then opens the Android Share Sheet on [Dispatchers.Main].
      */
-    fun exportAndSharePdf(context: Context, solution: MathSolution, isHindi: Boolean) {
+    suspend fun exportAndSharePdfAsync(context: Context, solution: MathSolution, isHindi: Boolean) {
+        val pdfFile = withContext(Dispatchers.IO) {
+            try {
+                generatePdfFile(context, solution, isHindi)
+            } catch (e: Exception) {
+                Logger.e("Failed to generate solution PDF", e, "SolutionPdfExporter")
+                null
+            }
+        }
+        withContext(Dispatchers.Main) {
+            shareGeneratedPdfFile(context, pdfFile, solution, isHindi)
+        }
+    }
+
+    private fun shareGeneratedPdfFile(
+        context: Context,
+        pdfFile: File?,
+        solution: MathSolution,
+        isHindi: Boolean
+    ) {
         try {
-            val pdfFile = generatePdfFile(context, solution, isHindi)
             if (pdfFile != null && pdfFile.exists()) {
                 val uri: Uri = FileProvider.getUriForFile(
                     context,
@@ -67,7 +86,7 @@ object SolutionPdfExporter {
                 ).show()
             }
         } catch (e: Exception) {
-            Logger.e("Failed to export or share solution PDF", e, "SolutionPdfExporter")
+            Logger.e("Failed to share solution PDF", e, "SolutionPdfExporter")
             Toast.makeText(
                 context,
                 if (isHindi) "PDF एक्सपोर्ट करने में समस्या आई। कृपया पुनः प्रयास करें।"
@@ -214,6 +233,7 @@ object SolutionPdfExporter {
 
     private fun generatePdfFile(context: Context, solution: MathSolution, isHindi: Boolean): File? {
         val pdfDoc = PdfDocument()
+        try {
         val pageWidth = 595
         val pageHeight = 842
         val margin = 36f
@@ -586,9 +606,10 @@ object SolutionPdfExporter {
         FileOutputStream(file).use { outStream ->
             pdfDoc.writeTo(outStream)
         }
-        pdfDoc.close()
-
         return file
+        } finally {
+            runCatching { pdfDoc.close() }
+        }
     }
 
     private fun drawPdfFunctionGraph(

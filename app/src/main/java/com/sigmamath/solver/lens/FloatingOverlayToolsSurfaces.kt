@@ -63,10 +63,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sigmamath.solver.ui.theme.OverlayCyan
+import com.sigmamath.solver.ui.theme.OverlayCyanDeep
+import com.sigmamath.solver.ui.theme.OverlayEmerald
+import com.sigmamath.solver.ui.theme.OverlayEmeraldDeep
+import com.sigmamath.solver.ui.theme.OverlayIndigo
+import com.sigmamath.solver.ui.theme.OverlayIndigoDeep
+import com.sigmamath.solver.ui.theme.OverlayPink
+import com.sigmamath.solver.ui.theme.OverlayPinkDeep
 
 internal fun formatFloatingSymbolInsert(sym: String): String = when (sym) {
     "×" -> "*"
@@ -156,8 +166,8 @@ internal fun RadialQuickMenuSurface(
                 icon = Icons.Default.Crop,
                 label = if (isHindi) "एरिया स्निप" else "Area Snip",
                 subtitle = if (isHindi) "बॉक्स से सवाल चुनें" else "Crop from screen",
-                accentColor = Color(0xFF06B6D4),
-                gradientColors = listOf(Color(0xFF0E7490), Color(0xFF06B6D4)),
+                accentColor = OverlayCyan,
+                gradientColors = listOf(OverlayCyanDeep, OverlayCyan),
                 onClick = onAreaSnip,
                 modifier = Modifier
                     .weight(1f)
@@ -168,8 +178,8 @@ internal fun RadialQuickMenuSurface(
                 icon = Icons.Default.Calculate,
                 label = if (isHindi) "टाइप / वॉइस" else "Type / Voice",
                 subtitle = if (isHindi) "तुरंत समीकरण हल" else "Quick offline solve",
-                accentColor = Color(0xFF6366F1),
-                gradientColors = listOf(Color(0xFF4338CA), Color(0xFF6366F1)),
+                accentColor = OverlayIndigo,
+                gradientColors = listOf(OverlayIndigoDeep, OverlayIndigo),
                 onClick = onSolve,
                 modifier = Modifier
                     .weight(1f)
@@ -185,8 +195,8 @@ internal fun RadialQuickMenuSurface(
                 icon = Icons.Default.TrackChanges,
                 label = if (isHindi) "स्क्रीन स्कैन" else "Screen Scan",
                 subtitle = if (isHindi) "पूरे स्क्रीन से सवाल" else "Scan visible math",
-                accentColor = Color(0xFF10B981),
-                gradientColors = listOf(Color(0xFF047857), Color(0xFF10B981)),
+                accentColor = OverlayEmerald,
+                gradientColors = listOf(OverlayEmeraldDeep, OverlayEmerald),
                 onClick = onScreenScan,
                 modifier = Modifier
                     .weight(1f)
@@ -197,8 +207,8 @@ internal fun RadialQuickMenuSurface(
                 icon = Icons.AutoMirrored.Filled.ShowChart,
                 label = if (isHindi) "2D ग्राफ़" else "2D Graph",
                 subtitle = if (isHindi) "कर्व व रूट्स प्रीव्यू" else "Quick curve preview",
-                accentColor = Color(0xFFEC4899),
-                gradientColors = listOf(Color(0xFFBE185D), Color(0xFFEC4899)),
+                accentColor = OverlayPink,
+                gradientColors = listOf(OverlayPinkDeep, OverlayPink),
                 onClick = onOpenGraph,
                 modifier = Modifier
                     .weight(1f)
@@ -381,7 +391,9 @@ internal fun QuickSolverInputSurface(
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    var inputEquation by remember(currentEquation) { mutableStateOf(currentEquation) }
+    var inputFieldValue by remember(currentEquation) {
+        mutableStateOf(TextFieldValue(currentEquation, TextRange(currentEquation.length)))
+    }
     val voiceRecognizer = remember { FloatingVoiceRecognizer(context) }
     val voiceState by voiceRecognizer.voiceState.collectAsState()
     val voicePartial by voiceRecognizer.partialText.collectAsState()
@@ -428,7 +440,7 @@ internal fun QuickSolverInputSurface(
             }
             is VoiceState.Success -> {
                 offlineVoiceError = null
-                inputEquation = st.recognizedText
+                inputFieldValue = TextFieldValue(st.recognizedText, TextRange(st.recognizedText.length))
                 voiceRecognizer.resetState()
                 Toast.makeText(
                     context,
@@ -513,8 +525,8 @@ internal fun QuickSolverInputSurface(
         }
 
         OutlinedTextField(
-            value = inputEquation,
-            onValueChange = { inputEquation = it },
+            value = inputFieldValue,
+            onValueChange = { inputFieldValue = it },
             placeholder = {
                 Text(
                     if (isHindi) "यहाँ गणितीय प्रश्न लिखें या बोलें..." else "Type, paste, or speak equation...",
@@ -523,35 +535,16 @@ internal fun QuickSolverInputSurface(
             },
             singleLine = true,
             trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (inputEquation.isNotBlank()) {
-                        IconButton(
-                            onClick = { inputEquation = "" },
-                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = if (isHindi) "साफ़ करें" else "Clear", modifier = Modifier.size(18.dp))
-                        }
-                    }
+                if (inputFieldValue.text.isNotBlank()) {
                     IconButton(
-                        onClick = startVoiceInput,
+                        onClick = { inputFieldValue = TextFieldValue("") },
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(
-                            if (isVoiceActive) Icons.Default.MicOff else Icons.Default.Mic,
-                            contentDescription = if (isHindi) "बोलकर लिखें" else "Voice input",
-                            tint = if (isVoiceActive) cs.error else cs.primary,
-                            modifier = Modifier.size(20.dp)
+                            Icons.Default.Close,
+                            contentDescription = if (isHindi) "साफ़ करें" else "Clear",
+                            modifier = Modifier.size(18.dp)
                         )
-                    }
-                    IconButton(
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val text = cm?.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-                            if (text.isNotBlank()) inputEquation = text
-                        },
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = if (isHindi) "पेस्ट करें" else "Paste", tint = cs.primary, modifier = Modifier.size(18.dp))
                     }
                 }
             },
@@ -560,10 +553,86 @@ internal fun QuickSolverInputSurface(
                 .testTag("floating_quick_input_field")
         )
 
+        // Clean Voice & Paste row so the equation input box stays wide and readable
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilledTonalButton(
+                onClick = startVoiceInput,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("floating_quick_voice_btn")
+            ) {
+                Icon(
+                    if (isVoiceActive) Icons.Default.MicOff else Icons.Default.Mic,
+                    contentDescription = null,
+                    tint = if (isVoiceActive) cs.error else cs.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isVoiceActive) {
+                        if (isHindi) "रोकें" else "Stop"
+                    } else {
+                        if (isHindi) "बोलकर लिखें" else "Voice"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FilledTonalButton(
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val text = cm?.primaryClip
+                        ?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)
+                        ?.text
+                        ?.toString()
+                        ?.trim()
+                        .orEmpty()
+                    if (text.isNotBlank()) {
+                        inputFieldValue = TextFieldValue(text, TextRange(text.length))
+                    } else {
+                        Toast.makeText(
+                            context,
+                            if (isHindi) "क्लिपबोर्ड खाली है" else "Clipboard is empty",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("floating_quick_paste_btn")
+            ) {
+                Icon(
+                    Icons.Default.ContentPaste,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isHindi) "पेस्ट करें" else "Paste",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
         Button(
             onClick = {
-                if (inputEquation.isNotBlank()) {
-                    onSolveEquation(inputEquation)
+                val target = inputFieldValue.text.trim()
+                if (target.isNotBlank()) {
+                    onSolveEquation(target)
                 }
             },
             shape = RoundedCornerShape(12.dp),
@@ -595,9 +664,17 @@ internal fun QuickSolverInputSurface(
                     color = cs.surfaceContainerHigh,
                     border = BorderStroke(0.5.dp, cs.outlineVariant),
                     modifier = Modifier
-                        .sizeIn(minWidth = 40.dp, minHeight = 40.dp)
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { inputEquation += formatFloatingSymbolInsert(sym) }
+                        .clickable {
+                            val insert = formatFloatingSymbolInsert(sym)
+                            val curText = inputFieldValue.text
+                            val start = inputFieldValue.selection.min.coerceIn(0, curText.length)
+                            val end = inputFieldValue.selection.max.coerceIn(start, curText.length)
+                            val updated = curText.substring(0, start) + insert + curText.substring(end)
+                            val newCursor = start + insert.length
+                            inputFieldValue = TextFieldValue(updated, TextRange(newCursor))
+                        }
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                         Text(

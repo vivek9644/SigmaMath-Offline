@@ -31,8 +31,8 @@ internal class FloatingMagnifierDragController(
     private val bubbleViewProvider: () -> View?,
     private val hoverLensViewProvider: () -> HoverLensView?,
     private val onPrepareBubbleRestingEdge: (Int, Int) -> Unit,
-    private val onPresentMathPill: (String) -> Unit,
-    private val onPresentTextPill: (String, TextRecognitionScope) -> Unit,
+    private val onPresentMathPill: (String, OverlayWindowManager.PillMorphAnchor?, () -> Unit) -> Unit,
+    private val onPresentTextPill: (String, TextRecognitionScope, OverlayWindowManager.PillMorphAnchor?, () -> Unit) -> Unit,
     private val onSnapBubbleToEdge: (Int, Int) -> Unit,
     private val onHideMiniPillForDrag: () -> Unit,
     private val nextOcrEpoch: () -> Long,
@@ -156,6 +156,51 @@ internal class FloatingMagnifierDragController(
 
     fun forceRemoveDragHudTooltip() {
         cancelHoverDwellOcr()
+        isDragHudHiding = false
+        dragHudTooltipView?.let { hud ->
+            hud.cancelImmediate()
+            overlayWindowManager.removeViewSafe(hud)
+        }
+        dragHudTooltipView = null
+    }
+
+    /**
+     * Captures the exact screen-space geometry of the active Preview HUD (or computes its
+     * exact target rect above the drop point) so the Answer Pill morphs seamlessly in-place.
+     */
+    private fun captureCurrentHudAnchor(
+        fallbackAimX: Int,
+        fallbackAimY: Int
+    ): OverlayWindowManager.PillMorphAnchor {
+        val isFlipped = isMagnifierFlippedBelowProvider()
+        val hud = dragHudTooltipView
+        val hp = overlayWindowManager.hudParams
+        if (hud != null && hp != null && hud.isAttachedToWindow) {
+            val w = hud.width.takeIf { it > 0 } ?: hp.width.takeIf { it > 0 } ?: overlayWindowManager.dpToPx(284f)
+            val h = hud.height.takeIf { it > 0 } ?: overlayWindowManager.dpToPx(84f)
+            return OverlayWindowManager.PillMorphAnchor(
+                hudX = hp.x,
+                hudY = hp.y,
+                hudWidth = w,
+                hudHeight = h,
+                isFlippedBelow = isFlipped
+            )
+        }
+        val computed = overlayWindowManager.createHudLayoutParams(fallbackAimX, fallbackAimY, isFlipped)
+        return OverlayWindowManager.PillMorphAnchor(
+            hudX = computed.x,
+            hudY = computed.y,
+            hudWidth = computed.width.takeIf { it > 0 } ?: overlayWindowManager.dpToPx(284f),
+            hudHeight = overlayWindowManager.dpToPx(84f),
+            isFlippedBelow = isFlipped
+        )
+    }
+
+    /**
+     * Synchronously removes the Preview HUD on the exact same frame the morphed Answer Pill mounts
+     * so there is zero blank frame or double-overlay overlap.
+     */
+    private fun removeDragHudImmediatelyForMorph() {
         isDragHudHiding = false
         dragHudTooltipView?.let { hud ->
             hud.cancelImmediate()
@@ -427,12 +472,13 @@ internal class FloatingMagnifierDragController(
 
     fun onDropped(dropX: Int, dropY: Int, bubbleX: Int, bubbleY: Int) {
         cancelHoverDwellOcr()
-        hideDragHudTooltip()
+        val hudAnchor = captureCurrentHudAnchor(dropX, dropY)
         val cachedCtx = lastHoverDetectedContext
         lastHoverFromOcr = false
 
         if (cachedCtx != null && cachedCtx.text.isNotBlank()) {
             if (InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent(cachedCtx.text)) {
+                hideDragHudTooltip()
                 onSnapBubbleToEdge(bubbleX, bubbleY)
                 return
             }
@@ -440,9 +486,9 @@ internal class FloatingMagnifierDragController(
             onPrepareBubbleRestingEdge(bubbleX, bubbleY)
             if (detectedCtx.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(detectedCtx.text)) {
                 val normalized = EquationNormalizer.normalize(detectedCtx.text).ifBlank { detectedCtx.text }
-                onPresentMathPill(normalized)
+                onPresentMathPill(normalized, hudAnchor) { removeDragHudImmediatelyForMorph() }
             } else {
-                onPresentTextPill(detectedCtx.text, detectedCtx.scope)
+                onPresentTextPill(detectedCtx.text, detectedCtx.scope, hudAnchor) { removeDragHudImmediatelyForMorph() }
             }
             return
         }
@@ -451,21 +497,30 @@ internal class FloatingMagnifierDragController(
         val isRestingEdgeDrop = bubbleX <= overlayWindowManager.safeRestingLeftX() + edgeBand ||
             bubbleX >= overlayWindowManager.screenWidth - overlayWindowManager.cutoutInsetRight - edgeBand
         if (isRestingEdgeDrop) {
+            hideDragHudTooltip()
             onSnapBubbleToEdge(bubbleX, bubbleY)
         } else {
-            handleDropCapture(dropX, dropY, bubbleX, bubbleY)
+            handleDropCapture(dropX, dropY, bubbleX, bubbleY, hudAnchor)
         }
     }
 
-    private fun handleDropCapture(dropX: Int, dropY: Int, currentBubbleX: Int, currentBubbleY: Int) {
+    private fun handleDropCapture(
+        dropX: Int,
+        dropY: Int,
+        currentBubbleX: Int,
+        currentBubbleY: Int,
+        hudAnchor: OverlayWindowManager.PillMorphAnchor
+    ) {
         val accessibility = SmartLensAccessibilityService.instance
         val isHi = stateCoordinator.getLanguage() == "hi"
         if (!throttlingCoordinator.canExecuteScan()) {
+            hideDragHudTooltip()
             onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
             return
         }
 
         if (accessibility == null) {
+            hideDragHudTooltip()
             Toast.makeText(
                 context,
                 if (isHi) "कृपया सेटिंग्स से एक्सेसिबिलिटी सेवा चालू करें" else "Please enable Accessibility Service in Settings",
@@ -486,15 +541,18 @@ internal class FloatingMagnifierDragController(
                         !InputIntelligenceManager.SensitiveClipboardFilter.isSensitiveContent(it.text)
                 }?.let { enrichContextAndPreviewAnswer(it).first }
             }
-            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) return@launch
+            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) {
+                hideDragHudTooltip()
+                return@launch
+            }
 
             if (enrichedAcc != null) {
                 onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
                 if (enrichedAcc.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(enrichedAcc.text)) {
                     val normalized = EquationNormalizer.normalize(enrichedAcc.text).ifBlank { enrichedAcc.text }
-                    onPresentMathPill(normalized)
+                    onPresentMathPill(normalized, hudAnchor) { removeDragHudImmediatelyForMorph() }
                 } else {
-                    onPresentTextPill(enrichedAcc.text, enrichedAcc.scope)
+                    onPresentTextPill(enrichedAcc.text, enrichedAcc.scope, hudAnchor) { removeDragHudImmediatelyForMorph() }
                 }
                 return@launch
             }
@@ -514,6 +572,7 @@ internal class FloatingMagnifierDragController(
 
             if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) {
                 isTemporarilyHiddenForOcr = false
+                hideDragHudTooltip()
                 if (isActiveAllowed()) {
                     bubble?.visibility = View.VISIBLE
                     onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
@@ -530,6 +589,10 @@ internal class FloatingMagnifierDragController(
                     serviceScope.launch(Dispatchers.Main) {
                         isTemporarilyHiddenForOcr = false
                         if (isActiveAllowed() && currentOcrEpoch() == myEpoch) {
+                            dragHudTooltipView?.apply {
+                                showScanningOcrState()
+                                visibility = View.VISIBLE
+                            }
                             bubbleViewProvider()?.visibility = View.VISIBLE
                             onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
                         }
@@ -543,15 +606,19 @@ internal class FloatingMagnifierDragController(
                         }?.let { enrichContextAndPreviewAnswer(it).first }
                         serviceScope.launch(Dispatchers.Main) {
                             isTemporarilyHiddenForOcr = false
-                            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) return@launch
+                            if (currentOcrEpoch() != myEpoch || !isActiveAllowed()) {
+                                hideDragHudTooltip()
+                                return@launch
+                            }
                             if (safeOcr != null) {
                                 onPrepareBubbleRestingEdge(currentBubbleX, currentBubbleY)
                                 if (safeOcr.isMath && InputIntelligenceManager.SensitiveClipboardFilter.isSafeMathExpression(safeOcr.text)) {
-                                    onPresentMathPill(safeOcr.text)
+                                    onPresentMathPill(safeOcr.text, hudAnchor) { removeDragHudImmediatelyForMorph() }
                                 } else {
-                                    onPresentTextPill(safeOcr.text, safeOcr.scope)
+                                    onPresentTextPill(safeOcr.text, safeOcr.scope, hudAnchor) { removeDragHudImmediatelyForMorph() }
                                 }
                             } else {
+                                hideDragHudTooltip()
                                 bubbleViewProvider()?.visibility = View.VISIBLE
                                 onSnapBubbleToEdge(currentBubbleX, currentBubbleY)
                                 if (ocrCtx == null || ocrCtx.text.isBlank()) {

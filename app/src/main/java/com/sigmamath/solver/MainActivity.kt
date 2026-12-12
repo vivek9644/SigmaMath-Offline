@@ -3,7 +3,6 @@ package com.sigmamath.solver
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -408,7 +407,11 @@ fun SigmaMathApp(
 
             Scaffold(
                 modifier = Modifier.weight(1f),
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = if (useNavigationRail) {
+                    WindowInsets.safeDrawing
+                } else {
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                },
                 bottomBar = {
                     if (!useNavigationRail) {
                         // Modern Floating Pill Navigation Dock with Material Ripple & clear labels on all 5 tabs

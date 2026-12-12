@@ -151,15 +151,6 @@ object SmartLensManager {
         return InputIntelligenceManager.OEMAutoStartHelper.isBatteryOptimizationIgnored(context)
     }
 
-    fun requestIgnoreBatteryOptimizations(context: Context) {
-        try {
-            val intent = InputIntelligenceManager.OEMAutoStartHelper.createIgnoreBatteryOptimizationsIntent(context)
-            context.startActivity(intent)
-        } catch (e: Exception) {
-            Logger.e("Failed to launch battery optimization request", e, TAG)
-        }
-    }
-
     fun openOEMAutoStartSettings(context: Context): Boolean {
         return InputIntelligenceManager.OEMAutoStartHelper.openOEMAutoStartSettings(context)
     }

@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -48,6 +50,14 @@ class FloatingVoiceRecognizer(private val context: Context) {
 
     @Volatile
     private var currentSessionId = 0L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var stopTimeoutRunnable: Runnable? = null
+
+    private fun cancelStopTimeout() {
+        stopTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        stopTimeoutRunnable = null
+    }
 
     fun hasAudioPermission(): Boolean {
         return hasAudioPermission(context)
@@ -342,17 +352,17 @@ class FloatingVoiceRecognizer(private val context: Context) {
                 .replace(Regex("""(?U)(?<=^|\s)वाई(?=\s|$)"""), "y")
                 .replace(Regex("""(?U)(?<=^|\s)(जेड|ज़ेड)(?=\s|$)"""), "z")
 
-            // 1. Multi-word phrases and roots first (prevents partial word collisions)
+            // 1. Multi-word phrases and roots first (prevents partial word collisions; (?U) enables Devanagari \b)
             // Tag "square root of" / "cube root of" with temporary markers so we can wrap their arguments in (...)
-            res = res.replace(Regex("""\b(square\s+root\s+of|स्क्वायर\s*रूट\s+ऑफ)\b""", RegexOption.IGNORE_CASE), " __SQRT_OF__ ")
-                .replace(Regex("""\b(square\s+root|स्क्वायर\s*रूट|वर्गमूल)\b""", RegexOption.IGNORE_CASE), " __SQRT__ ")
-                .replace(Regex("""\b(cube\s+root\s+of|क्यूब\s*रूट\s+ऑफ)\b""", RegexOption.IGNORE_CASE), " __CBRT_OF__ ")
-                .replace(Regex("""\b(cube\s+root|क्यूब\s*रूट|घनमूल)\b""", RegexOption.IGNORE_CASE), " __CBRT__ ")
-                .replace(Regex("""\b(percent\s+of|प्रतिशत\s+का)\b""", RegexOption.IGNORE_CASE), "% *")
+            res = res.replace(Regex("""(?U)\b(square\s+root\s+of|स्क्वायर\s*रूट\s+ऑफ)\b""", RegexOption.IGNORE_CASE), " __SQRT_OF__ ")
+                .replace(Regex("""(?U)\b(square\s+root|स्क्वायर\s*रूट|वर्गमूल)\b""", RegexOption.IGNORE_CASE), " __SQRT__ ")
+                .replace(Regex("""(?U)\b(cube\s+root\s+of|क्यूब\s*रूट\s+ऑफ)\b""", RegexOption.IGNORE_CASE), " __CBRT_OF__ ")
+                .replace(Regex("""(?U)\b(cube\s+root|क्यूब\s*रूट|घनमूल)\b""", RegexOption.IGNORE_CASE), " __CBRT__ ")
+                .replace(Regex("""(?U)\b(percent\s+of|प्रतिशत\s+का)\b""", RegexOption.IGNORE_CASE), "% *")
                 .replace(Regex("""\b(multiplied\s+by)\b""", RegexOption.IGNORE_CASE), "*")
                 .replace(Regex("""\b(divided\s+by)\b""", RegexOption.IGNORE_CASE), "/")
                 .replace(Regex("""\b(equal\s+to|is\s+equal\s+to)\b""", RegexOption.IGNORE_CASE), "=")
-                .replace(Regex("""\b(to\s+the\s+power\s+of|to\s+the\s+power|raised\s+to|की\s+घात)\b""", RegexOption.IGNORE_CASE), "^")
+                .replace(Regex("""(?U)\b(to\s+the\s+power\s+of|to\s+the\s+power|raised\s+to|की\s+घात)\b""", RegexOption.IGNORE_CASE), "^")
 
             // 2. Convert spoken English/Hindi/Hinglish number words -> digits BEFORE context-aware math rules
             res = convertSpokenNumbersToDigits(res)
@@ -574,7 +584,18 @@ class FloatingVoiceRecognizer(private val context: Context) {
             if (_voiceState.value is VoiceState.Starting) {
                 destroy()
             } else {
+                val expectedSession = currentSessionId
                 speechRecognizer?.stopListening()
+                cancelStopTimeout()
+                val timeout = Runnable {
+                    if (currentSessionId == expectedSession &&
+                        (_voiceState.value is VoiceState.Listening || _voiceState.value is VoiceState.Starting)
+                    ) {
+                        destroy()
+                    }
+                }
+                stopTimeoutRunnable = timeout
+                mainHandler.postDelayed(timeout, 1500L)
             }
         } catch (e: Exception) {
             Logger.w("Error stopping listening: ${e.message}", "FloatingVoiceRecognizer")
@@ -592,6 +613,7 @@ class FloatingVoiceRecognizer(private val context: Context) {
     }
 
     fun destroy() {
+        cancelStopTimeout()
         currentSessionId++
         _rmsLevel.value = 0f
         _partialText.value = ""

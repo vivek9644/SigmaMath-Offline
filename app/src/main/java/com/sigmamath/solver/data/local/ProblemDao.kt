@@ -11,9 +11,6 @@ interface ProblemDao {
     @Query("SELECT * FROM math_problems ORDER BY timestamp DESC")
     fun getAllProblems(): Flow<List<ProblemEntity>>
 
-    @Query("SELECT * FROM math_problems WHERE isFavorite = 1 ORDER BY timestamp DESC")
-    fun getFavoriteProblems(): Flow<List<ProblemEntity>>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProblem(problem: ProblemEntity): Long
 
@@ -47,11 +44,11 @@ interface ProblemDao {
     @Query("DELETE FROM math_problems WHERE isFavorite = 0")
     suspend fun clearNonFavorites()
 
-    @Query("DELETE FROM math_problems WHERE isFavorite = 0 AND LOWER(category) LIKE '%' || LOWER(:category) || '%'")
-    suspend fun clearNonFavoritesByCategory(category: String)
+    @Query("DELETE FROM math_problems WHERE isFavorite = 0 AND id IN (:ids)")
+    suspend fun deleteNonFavoritesByIds(ids: List<Long>)
 
-    @Query("DELETE FROM math_problems WHERE LOWER(category) LIKE '%' || LOWER(:category) || '%'")
-    suspend fun clearAllByCategory(category: String)
+    @Query("DELETE FROM math_problems WHERE id IN (:ids)")
+    suspend fun deleteProblemsByIds(ids: List<Long>)
 
     @Query("DELETE FROM math_problems WHERE isFavorite = 1")
     suspend fun clearFavoritesOnly()

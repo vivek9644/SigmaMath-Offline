@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.sigmamath.solver.ui.theme.AmberWarning
+import com.sigmamath.solver.ui.theme.EmeraldSuccess
 
 /**
  * Interactive 4-step Visual Setup Walkthrough for Floating Smart Lens.
@@ -266,7 +268,7 @@ fun SmartLensWalkthroughDialog(
                         OutlinedButton(
                             onClick = { currentStep-- },
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.heightIn(min = 44.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -275,7 +277,7 @@ fun SmartLensWalkthroughDialog(
                     } else {
                         TextButton(
                             onClick = onDismiss,
-                            modifier = Modifier.heightIn(min = 44.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(if (isHindi) "बंद करें" else "Close")
                         }
@@ -287,7 +289,7 @@ fun SmartLensWalkthroughDialog(
                         },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("walkthrough_next_btn")
                     ) {
                         Text(
@@ -311,7 +313,7 @@ fun SmartLensWalkthroughDialog(
 
 @Composable
 private fun WalkthroughStatusPill(isGranted: Boolean, isHindi: Boolean) {
-    val color = if (isGranted) Color(0xFF10B981) else Color(0xFFF59E0B)
+    val color = if (isGranted) EmeraldSuccess else AmberWarning
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = color.copy(alpha = 0.16f),
@@ -336,7 +338,7 @@ private fun WalkthroughIllustrationBox(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val surfaceVar = MaterialTheme.colorScheme.surfaceVariant
-    val emerald = Color(0xFF10B981)
+    val emerald = EmeraldSuccess
 
     Box(
         modifier = Modifier

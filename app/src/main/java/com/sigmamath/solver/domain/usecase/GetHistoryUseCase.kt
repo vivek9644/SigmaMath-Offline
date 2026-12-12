@@ -11,5 +11,4 @@ class GetHistoryUseCase(
     private val repository: MathRepository
 ) {
     fun getAllHistory(): Flow<List<ProblemEntity>> = repository.allProblems
-    fun getFavoriteHistory(): Flow<List<ProblemEntity>> = repository.favoriteProblems
 }

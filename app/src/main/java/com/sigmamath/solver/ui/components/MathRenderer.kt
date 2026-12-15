@@ -466,11 +466,12 @@ fun parseMathToAnnotatedString(
                     }
                 }
 
-                // Superscripts: x^2 or x^(n+1)
+                // Superscripts: x^2, x^12, x^-2, x^(n+1), x^{n+1} (single BaselineShift without double-shifting)
                 c == '^' -> {
                     i++
-                    if (i < len && clean[i] == '(') {
-                        val closeIdx = clean.indexOf(')', i)
+                    if (i < len && (clean[i] == '(' || clean[i] == '{')) {
+                        val closeChar = if (clean[i] == '(') ')' else '}'
+                        val closeIdx = clean.indexOf(closeChar, i)
                         if (closeIdx != -1) {
                             val supText = clean.substring(i + 1, closeIdx)
                             pushStyle(
@@ -488,7 +489,16 @@ fun parseMathToAnnotatedString(
                             append(c)
                         }
                     } else if (i < len) {
-                        val supChar = clean[i]
+                        val startSup = i
+                        if ((clean[i] == '-' || clean[i] == '+') && i + 1 < len && (clean[i + 1].isDigit() || clean[i + 1].isLetter())) {
+                            i++
+                        }
+                        if (i < len && clean[i].isDigit()) {
+                            while (i < len && clean[i].isDigit()) i++
+                        } else if (i < len) {
+                            i++
+                        }
+                        val supText = clean.substring(startSup, i)
                         pushStyle(
                             SpanStyle(
                                 fontSize = 11.sp,
@@ -497,17 +507,17 @@ fun parseMathToAnnotatedString(
                                 color = baseColor
                             )
                         )
-                        append(toUnicodeSuperscript(supChar))
+                        append(supText)
                         pop()
-                        i++
                     }
                 }
 
-                // Subscripts: x_1 or a_(ij)
+                // Subscripts: x_1, a_12, a_(ij), a_{ij}
                 c == '_' -> {
                     i++
-                    if (i < len && clean[i] == '(') {
-                        val closeIdx = clean.indexOf(')', i)
+                    if (i < len && (clean[i] == '(' || clean[i] == '{')) {
+                        val closeChar = if (clean[i] == '(') ')' else '}'
+                        val closeIdx = clean.indexOf(closeChar, i)
                         if (closeIdx != -1) {
                             val subText = clean.substring(i + 1, closeIdx)
                             pushStyle(
@@ -524,7 +534,13 @@ fun parseMathToAnnotatedString(
                             append(c)
                         }
                     } else if (i < len) {
-                        val subChar = clean[i]
+                        val startSub = i
+                        if (clean[i].isDigit()) {
+                            while (i < len && clean[i].isDigit()) i++
+                        } else {
+                            i++
+                        }
+                        val subText = clean.substring(startSub, i)
                         pushStyle(
                             SpanStyle(
                                 fontSize = 11.sp,
@@ -532,18 +548,15 @@ fun parseMathToAnnotatedString(
                                 color = accentColor
                             )
                         )
-                        append(toUnicodeSubscript(subChar))
+                        append(subText)
                         pop()
-                        i++
                     }
                 }
 
-                // Unicode Superscripts directly embedded: ², ³, ⁴, ⁿ, etc.
+                // Unicode Superscripts directly embedded: ², ³, ⁴, ⁿ, etc. (already superscript glyphs — do not double-shift)
                 c in "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿˣ" -> {
                     pushStyle(
                         SpanStyle(
-                            fontSize = 11.sp,
-                            baselineShift = BaselineShift.Superscript,
                             fontWeight = FontWeight.Bold,
                             color = baseColor
                         )
@@ -553,12 +566,10 @@ fun parseMathToAnnotatedString(
                     i++
                 }
 
-                // Unicode Subscripts directly embedded: ₀, ₁, ₂, etc.
+                // Unicode Subscripts directly embedded: ₀, ₁, ₂, etc. (already subscript glyphs — do not double-shift)
                 c in "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢⱼₒ" -> {
                     pushStyle(
                         SpanStyle(
-                            fontSize = 11.sp,
-                            baselineShift = BaselineShift.Subscript,
                             color = baseColor
                         )
                     )
@@ -590,26 +601,35 @@ fun parseMathToAnnotatedString(
                     i += 4
                 }
 
-                // Trigonometric & Logarithmic function identifiers (never italicized as variables)
-                c == 's' && clean.startsWith("sin", i) && (i + 3 >= len || !clean[i + 3].isLetter()) -> {
+                // Trigonometric & Logarithmic function identifiers (strict word boundaries; never highlight mid-word)
+                c == 's' && clean.startsWith("sin", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) &&
+                    (i + 3 >= len || !clean[i + 3].isLetter()) -> {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor))
                     append("sin")
                     pop()
                     i += 3
                 }
-                c == 'c' && clean.startsWith("cos", i) && (i + 3 >= len || !clean[i + 3].isLetter()) -> {
+                c == 'c' && clean.startsWith("cos", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) &&
+                    (i + 3 >= len || !clean[i + 3].isLetter()) -> {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor))
                     append("cos")
                     pop()
                     i += 3
                 }
-                c == 't' && clean.startsWith("tan", i) && (i + 3 >= len || !clean[i + 3].isLetter()) -> {
+                c == 't' && clean.startsWith("tan", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) &&
+                    (i + 3 >= len || !clean[i + 3].isLetter()) -> {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor))
                     append("tan")
                     pop()
                     i += 3
                 }
-                c == 'l' && (clean.startsWith("log", i) || clean.startsWith("ln", i)) -> {
+                c == 'l' && (i == 0 || !clean[i - 1].isLetter()) && (
+                    (clean.startsWith("log", i) && (i + 3 >= len || !clean[i + 3].isLetter())) ||
+                        (clean.startsWith("ln", i) && (i + 2 >= len || !clean[i + 2].isLetter()))
+                    ) -> {
                     val fn = if (clean.startsWith("log", i)) "log" else "ln"
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor))
                     append(fn)
@@ -662,49 +682,92 @@ fun parseMathToAnnotatedString(
                     }
                 }
 
-                // Mathematical Operators and Equal signs
-                c == '=' || c == '+' || c == '-' || c == '*' || c == '/' || c == '±' || c == '×' || c == '÷' || c == '−' -> {
+                // Mathematical Operators and Equal signs (preserve unary minus & scientific notation like -5, (-3), 1e-5)
+                c == '-' || c == '−' -> {
+                    val isScientificExpSign = i >= 2 &&
+                        (clean[i - 1] == 'e' || clean[i - 1] == 'E') &&
+                        clean[i - 2].isDigit() &&
+                        (i + 1 < len && clean[i + 1].isDigit())
+                    var prevIdx = i - 1
+                    while (prevIdx >= 0 && clean[prevIdx].isWhitespace()) prevIdx--
+                    val prevNonSpace = if (prevIdx >= 0) clean[prevIdx] else null
+                    val isUnaryMinus = isScientificExpSign ||
+                        prevNonSpace == null ||
+                        prevNonSpace in "([{,;=+-−*/×÷^<>≤≥≠:±→⇒≈"
+
+                    if (isScientificExpSign) {
+                        append("-")
+                    } else if (isUnaryMinus) {
+                        pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor))
+                        append("−")
+                        pop()
+                    } else {
+                        val hasLeadingSpace = i > 0 && clean[i - 1] == ' '
+                        val hasTrailingSpace = i + 1 < len && clean[i + 1] == ' '
+                        pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor))
+                        append(
+                            buildString {
+                                if (!hasLeadingSpace) append(' ')
+                                append('−')
+                                if (!hasTrailingSpace) append(' ')
+                            }
+                        )
+                        pop()
+                    }
+                    i++
+                }
+
+                c == '=' || c == '+' || c == '*' || c == '/' || c == '±' || c == '×' || c == '÷' -> {
                     pushStyle(
                         SpanStyle(
                             fontWeight = FontWeight.Bold,
                             color = accentColor
                         )
                     )
-                    append(if (c == '*') " · " else if (c == '=') " = " else if (c == '+') " + " else if (c == '-' || c == '−') " − " else "$c")
+                    append(if (c == '*') " · " else if (c == '=') " = " else if (c == '+') " + " else "$c")
                     pop()
                     i++
                 }
 
-                // Greek letters and math symbols replacement
-                c == 'p' && clean.startsWith("pi", i) && (i + 2 >= len || !clean[i + 2].isLetter()) -> {
+                // Greek letters and math symbols replacement (strict word boundaries)
+                c == 'p' && clean.startsWith("pi", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) &&
+                    (i + 2 >= len || !clean[i + 2].isLetter()) -> {
                     pushStyle(SpanStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold))
                     append("π")
                     pop()
                     i += 2
                 }
 
-                c == 't' && clean.startsWith("theta", i) -> {
+                c == 't' && clean.startsWith("theta", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) &&
+                    (i + 5 >= len || !clean[i + 5].isLetter()) -> {
                     pushStyle(SpanStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold))
                     append("θ")
                     pop()
                     i += 5
                 }
 
-                c == 's' && clean.startsWith("sqrt", i) -> {
+                c == 's' && clean.startsWith("sqrt", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) -> {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor))
                     append("√")
                     pop()
                     i += 4
                 }
 
-                c == 'i' && clean.startsWith("int", i) && (i + 3 >= len || !clean[i + 3].isLetter()) -> {
+                c == 'i' && clean.startsWith("int", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) &&
+                    (i + 3 >= len || !clean[i + 3].isLetter()) -> {
                     pushStyle(SpanStyle(fontFamily = FontFamily.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = accentColor))
                     append("∫ ")
                     pop()
                     i += 3
                 }
 
-                c == 'l' && clean.startsWith("lim", i) && (i + 3 >= len || !clean[i + 3].isLetter()) -> {
+                c == 'l' && clean.startsWith("lim", i) &&
+                    (i == 0 || !clean[i - 1].isLetter()) &&
+                    (i + 3 >= len || !clean[i + 3].isLetter()) -> {
                     pushStyle(SpanStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, color = accentColor))
                     append("lim ")
                     pop()
@@ -718,55 +781,6 @@ fun parseMathToAnnotatedString(
             }
         }
     }
-}
-
-private fun toUnicodeSuperscript(c: Char): String = when (c) {
-    '0' -> "⁰"
-    '1' -> "¹"
-    '2' -> "²"
-    '3' -> "³"
-    '4' -> "⁴"
-    '5' -> "⁵"
-    '6' -> "⁶"
-    '7' -> "⁷"
-    '8' -> "⁸"
-    '9' -> "⁹"
-    '+' -> "⁺"
-    '-' -> "⁻"
-    '=' -> "⁼"
-    '(' -> "⁽"
-    ')' -> "⁾"
-    'n' -> "ⁿ"
-    'x' -> "ˣ"
-    else -> "$c"
-}
-
-private fun toUnicodeSubscript(c: Char): String = when (c) {
-    '0' -> "₀"
-    '1' -> "₁"
-    '2' -> "₂"
-    '3' -> "₃"
-    '4' -> "₄"
-    '5' -> "₅"
-    '6' -> "₆"
-    '7' -> "₇"
-    '8' -> "₈"
-    '9' -> "₉"
-    '+' -> "₊"
-    '-' -> "₋"
-    '=' -> "₌"
-    '(' -> "₍"
-    ')' -> "₎"
-    'a' -> "ₐ"
-    'e' -> "ₑ"
-    'i' -> "ᵢ"
-    'j' -> "ⱼ"
-    'o' -> "ₒ"
-    'r' -> "ᵣ"
-    'u' -> "ᵤ"
-    'v' -> "ᵥ"
-    'x' -> "ₓ"
-    else -> "$c"
 }
 
 /**

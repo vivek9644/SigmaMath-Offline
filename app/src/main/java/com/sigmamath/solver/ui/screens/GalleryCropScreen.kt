@@ -77,6 +77,7 @@ fun GalleryCropScreen(
 
     var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var displayBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val allocatedBitmaps = remember { mutableListOf<Bitmap>() }
     var rotationDegrees by remember { mutableIntStateOf(0) }
     var isLoadingImage by remember { mutableStateOf(true) }
     var isScanning by remember { mutableStateOf(false) }
@@ -117,10 +118,23 @@ fun GalleryCropScreen(
                 null
             }
         }
-        sourceBitmap = loaded
-        displayBitmap = loaded
+        val oldBitmaps = synchronized(bitmapLock) {
+            val stale = allocatedBitmaps.toList()
+            allocatedBitmaps.clear()
+            if (loaded != null) allocatedBitmaps.add(loaded)
+            sourceBitmap = loaded
+            displayBitmap = loaded
+            stale
+        }
         rotationDegrees = 0
         isLoadingImage = false
+        // Recycle previous image's bitmaps after Compose drops references on the next frame
+        if (oldBitmaps.isNotEmpty()) {
+            kotlinx.coroutines.delay(150L)
+            oldBitmaps.forEach { old ->
+                if (old !== loaded && !old.isRecycled) runCatching { old.recycle() }
+            }
+        }
         if (loaded == null) {
             Toast.makeText(
                 context,
@@ -131,12 +145,15 @@ fun GalleryCropScreen(
         }
     }
 
-    // Recompute rotated preview bitmap whenever rotation changes (never synchronously recycle Compose-drawn bitmaps)
+    // Recompute rotated preview bitmap whenever rotation changes (defer recycling until after Compose frame swap)
     LaunchedEffect(sourceBitmap, rotationDegrees) {
         val base = sourceBitmap ?: return@LaunchedEffect
         val normalizedDeg = ((rotationDegrees % 360) + 360) % 360
+        var staleRotated: Bitmap? = null
         if (normalizedDeg == 0) {
             synchronized(bitmapLock) {
+                val prev = displayBitmap
+                if (prev != null && prev !== base) staleRotated = prev
                 displayBitmap = base
             }
         } else {
@@ -153,7 +170,21 @@ fun GalleryCropScreen(
             } ?: return@LaunchedEffect
             synchronized(bitmapLock) {
                 if (!isDisposed.get()) {
+                    val prev = displayBitmap
+                    if (prev != null && prev !== base && prev !== rotated) staleRotated = prev
+                    if (rotated !== base) allocatedBitmaps.add(rotated)
                     displayBitmap = rotated
+                } else if (rotated !== base && !rotated.isRecycled) {
+                    runCatching { rotated.recycle() }
+                }
+            }
+        }
+        staleRotated?.let { stale ->
+            kotlinx.coroutines.delay(150L)
+            synchronized(bitmapLock) {
+                allocatedBitmaps.remove(stale)
+                if (displayBitmap !== stale && sourceBitmap !== stale && !stale.isRecycled) {
+                    runCatching { stale.recycle() }
                 }
             }
         }
@@ -162,12 +193,22 @@ fun GalleryCropScreen(
     DisposableEffect(Unit) {
         onDispose {
             isDisposed.set(true)
-            synchronized(bitmapLock) {
+            val toRecycle = synchronized(bitmapLock) {
                 displayBitmap = null
                 sourceBitmap = null
+                if (!isOcrRunning.get()) {
+                    val list = allocatedBitmaps.toList()
+                    allocatedBitmaps.clear()
+                    list
+                } else {
+                    emptyList()
+                }
             }
             if (!isOcrRunning.get()) {
                 runCatching { ocrProcessor.close() }
+                toRecycle.forEach { bmp ->
+                    if (!bmp.isRecycled) runCatching { bmp.recycle() }
+                }
             }
         }
     }
@@ -526,6 +567,14 @@ fun GalleryCropScreen(
                                         }
                                         if (isDisposed.get()) {
                                             runCatching { ocrProcessor.close() }
+                                            val remaining = synchronized(bitmapLock) {
+                                                val list = allocatedBitmaps.toList()
+                                                allocatedBitmaps.clear()
+                                                list
+                                            }
+                                            remaining.forEach { bmp ->
+                                                if (!bmp.isRecycled) runCatching { bmp.recycle() }
+                                            }
                                         }
                                     }
                                 }

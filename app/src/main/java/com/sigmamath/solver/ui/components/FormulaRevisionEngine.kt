@@ -34,12 +34,18 @@ object FormulaRevisionEngine {
         maxQuestions: Int = 8,
         random: Random = Random.Default
     ): List<FormulaQuizQuestion> {
-        if (deck.isEmpty()) return emptyList()
+        if (deck.isEmpty() || maxQuestions <= 0) return emptyList()
 
         val uniquePool = (deck + allFormulas).distinctBy { it.id }
         val shuffledTargets = deck.distinctBy { it.id }.shuffled(random).take(maxQuestions)
 
         return shuffledTargets.mapIndexed { idx, target ->
+            val questionType = if (idx % 2 == 0) {
+                QuizQuestionType.FORMULA_FROM_TITLE
+            } else {
+                QuizQuestionType.TITLE_FROM_FORMULA
+            }
+
             val sameCategoryDistractors = uniquePool
                 .filter { it.id != target.id && it.category.equals(target.category, ignoreCase = true) }
                 .shuffled(random)
@@ -48,18 +54,34 @@ object FormulaRevisionEngine {
                 .filter { it.id != target.id && !it.category.equals(target.category, ignoreCase = true) }
                 .shuffled(random)
 
-            val distractors = (sameCategoryDistractors + otherDistractors)
-                .distinctBy { it.formula.trim() }
-                .filter { it.formula.trim() != target.formula.trim() }
-                .take(3)
+            val targetExpr = target.formula.trim()
+            val targetTitleEn = target.title.trim().lowercase()
+            val targetTitleHi = target.titleHi.trim().lowercase()
+
+            val seenExprs = mutableSetOf(targetExpr)
+            val seenTitlesEn = mutableSetOf(targetTitleEn)
+            val seenTitlesHi = mutableSetOf<String>().apply {
+                if (targetTitleHi.isNotEmpty()) add(targetTitleHi)
+            }
+
+            val distractors = mutableListOf<MathFormula>()
+            for (candidate in (sameCategoryDistractors + otherDistractors)) {
+                if (distractors.size >= 3) break
+                val expr = candidate.formula.trim()
+                val titleEn = candidate.title.trim().lowercase()
+                val titleHi = candidate.titleHi.trim().lowercase()
+
+                if (expr in seenExprs || titleEn in seenTitlesEn) continue
+                if (titleHi.isNotEmpty() && titleHi in seenTitlesHi) continue
+
+                distractors.add(candidate)
+                seenExprs.add(expr)
+                seenTitlesEn.add(titleEn)
+                if (titleHi.isNotEmpty()) seenTitlesHi.add(titleHi)
+            }
 
             val options = (listOf(target) + distractors).shuffled(random)
             val correctIndex = options.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
-            val questionType = if (idx % 2 == 0) {
-                QuizQuestionType.FORMULA_FROM_TITLE
-            } else {
-                QuizQuestionType.TITLE_FROM_FORMULA
-            }
 
             FormulaQuizQuestion(
                 targetFormula = target,

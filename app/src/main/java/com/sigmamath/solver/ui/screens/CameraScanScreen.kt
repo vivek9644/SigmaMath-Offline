@@ -142,6 +142,7 @@ fun CameraScanScreen(
     var isFlashEnabled by remember { mutableStateOf(false) }
     var hasFlashUnit by remember { mutableStateOf(true) }
     var zoomLevel by remember { mutableFloatStateOf(1f) }
+    var maxZoomRatio by remember { mutableFloatStateOf(2f) }
     var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
     var detectedBoxes by remember { mutableStateOf<List<DetectedLiveBox>>(emptyList()) }
     var scanState by remember { mutableStateOf<CameraScanState>(CameraScanState.LiveScanning) }
@@ -256,9 +257,9 @@ fun CameraScanScreen(
         } catch (_: Exception) {}
     }
 
-    LaunchedEffect(zoomLevel, cameraControlRef) {
+    LaunchedEffect(zoomLevel, maxZoomRatio, cameraControlRef) {
         try {
-            cameraControlRef?.setZoomRatio(zoomLevel)
+            cameraControlRef?.setZoomRatio(zoomLevel.coerceIn(1f, maxZoomRatio.coerceAtLeast(1f)))
         } catch (_: Exception) {}
     }
 
@@ -336,9 +337,11 @@ fun CameraScanScreen(
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
+                                    val supportedMax = maxZoomRatio.coerceAtLeast(1f)
                                     zoomLevel = when {
-                                        zoomLevel < 1.3f -> 1.5f
-                                        zoomLevel < 1.8f -> 2.0f
+                                        supportedMax < 1.25f -> 1.0f
+                                        zoomLevel < 1.3f -> minOf(1.5f, supportedMax)
+                                        zoomLevel < 1.8f && supportedMax >= 1.8f -> minOf(2.0f, supportedMax)
                                         else -> 1.0f
                                     }
                                 }
@@ -353,8 +356,13 @@ fun CameraScanScreen(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                 ) {
+                                    val zoomLabel = when {
+                                        kotlin.math.abs(zoomLevel - 1f) < 0.05f -> "1×"
+                                        kotlin.math.abs(zoomLevel - 2f) < 0.05f -> "2×"
+                                        else -> String.format(java.util.Locale.US, "%.1f×", zoomLevel)
+                                    }
                                     Text(
-                                        text = "${if (zoomLevel == 1f) "1" else if (zoomLevel == 2f) "2" else "1.5"}×",
+                                        text = zoomLabel,
                                         color = Color.White,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -646,6 +654,11 @@ fun CameraScanScreen(
                                 )
                                 cameraControlRef = camera.cameraControl
                                 hasFlashUnit = camera.cameraInfo.hasFlashUnit()
+                                val hwMaxZoom = camera.cameraInfo.zoomState.value?.maxZoomRatio?.coerceAtLeast(1f) ?: 2f
+                                maxZoomRatio = hwMaxZoom
+                                if (zoomLevel > hwMaxZoom) {
+                                    zoomLevel = 1f
+                                }
                             } catch (exc: Exception) {
                                 Logger.e("Use case binding failed", exc, "CameraScan")
                             }

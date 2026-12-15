@@ -406,6 +406,36 @@ class FloatingVoiceRecognizer(private val context: Context) {
             res = res.replace(Regex("""(?<=\d|%|\)|\b[a-zA-Z])\s*\bka\b\s*(?=\d|\(|[a-zA-Z]\b)""", RegexOption.IGNORE_CASE), " * ")
                 .replace(Regex("""(?U)(?<=\d|%|\)|[a-z])\s*का\s*(?=\d|\(|[a-z])"""), " * ")
 
+            // 6b. Spoken trig, log, factorial, and pi (English + Hindi Devanagari)
+            res = res
+                .replace(Regex("""(?U)(?<=^|\s)पाई(?=\s|$)"""), "pi")
+                .replace(Regex("""(?<=\d|[+\-*/=(])\s*\bpie\b""", RegexOption.IGNORE_CASE), " pi")
+                .replace(Regex("""(?U)(?<=\d|\))\s*(?:factorial|फैक्टोरियल|फ़ैक्टोरियल)(?=\s|$)""", RegexOption.IGNORE_CASE), "!")
+                .replace(Regex("""(?U)\b(?:natural\s+log\s+of|natural\s+log|नेचुरल\s+लॉग)\s+(\([^)]+\)|[0-9a-zA-Z.]+)""", RegexOption.IGNORE_CASE)) { m ->
+                    val arg = m.groupValues[1].trim()
+                    if (arg.startsWith("(") && arg.endsWith(")")) "ln$arg" else "ln($arg)"
+                }
+                .replace(Regex("""(?U)(?:\b(?:sine|sin)\s+(?:of\s+)?|(?<=^|\s)साइन\s+)(\([^)]+\)|[0-9a-zA-Z.]+)""", RegexOption.IGNORE_CASE)) { m ->
+                    val arg = m.groupValues[1].trim()
+                    if (arg.startsWith("(") && arg.endsWith(")")) "sin$arg" else "sin($arg)"
+                }
+                .replace(Regex("""(?U)(?:\b(?:cosine|cos)\s+(?:of\s+)?|(?<=^|\s)कॉस\s+)(\([^)]+\)|[0-9a-zA-Z.]+)""", RegexOption.IGNORE_CASE)) { m ->
+                    val arg = m.groupValues[1].trim()
+                    if (arg.startsWith("(") && arg.endsWith(")")) "cos$arg" else "cos($arg)"
+                }
+                .replace(Regex("""(?U)(?:\b(?:tangent|tan)\s+(?:of\s+)?|(?<=^|\s)टैन\s+)(\([^)]+\)|[0-9a-zA-Z.]+)""", RegexOption.IGNORE_CASE)) { m ->
+                    val arg = m.groupValues[1].trim()
+                    if (arg.startsWith("(") && arg.endsWith(")")) "tan$arg" else "tan($arg)"
+                }
+                .replace(Regex("""(?U)(?:\blog\s+(?:of\s+)?|(?<=^|\s)लॉग\s+)(\([^)]+\)|[0-9a-zA-Z.]+)""", RegexOption.IGNORE_CASE)) { m ->
+                    val arg = m.groupValues[1].trim()
+                    if (arg.startsWith("(") && arg.endsWith(")")) "log$arg" else "log($arg)"
+                }
+                .replace(Regex("""\bln\s+(?:of\s+)?(\([^)]+\)|[0-9a-zA-Z.]+)""", RegexOption.IGNORE_CASE)) { m ->
+                    val arg = m.groupValues[1].trim()
+                    if (arg.startsWith("(") && arg.endsWith(")")) "ln$arg" else "ln($arg)"
+                }
+
             // 7. Restore root markers with clean parentheses:
             //    "__SQRT_OF__ 16 + 9" -> "sqrt(16 + 9)"
             //    "__SQRT__ 16" -> "sqrt(16)"
@@ -473,7 +503,7 @@ class FloatingVoiceRecognizer(private val context: Context) {
             activeIsHindi = isHindi
             _voiceState.value = VoiceState.Starting
 
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         if (sessionId != currentSessionId) return

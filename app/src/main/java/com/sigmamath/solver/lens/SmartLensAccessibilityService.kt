@@ -674,6 +674,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
             if (node == null || depth > 25) return
             // CRITICAL PRIVACY & PLAY STORE POLICY: Never inspect or extract password fields or sensitive apps (H7)
             if (node.isPassword) return
+            if (!node.isVisibleToUser) return
             if (node.contentDescription?.toString() == SIGMA_OVERLAY_IGNORE_TAG) return
             val packageName = node.packageName?.toString()
             if (InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(packageName)) return
@@ -760,17 +761,25 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                     ocrExecutor,
                     object : TakeScreenshotCallback {
                         override fun onSuccess(screenshotResult: ScreenshotResult) {
+                            val hardwareBuffer = screenshotResult.hardwareBuffer
+                            var hwBitmap: Bitmap? = null
+                            var softwareBitmap: Bitmap? = null
                             try {
-                                val hardwareBuffer = screenshotResult.hardwareBuffer
                                 val colorSpace = screenshotResult.colorSpace
-                                val bitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
-                                    ?.copy(Bitmap.Config.ARGB_8888, false)
-                                hardwareBuffer.close()
-                                onResult(bitmap)
+                                hwBitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
+                                softwareBitmap = hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
                             } catch (e: Exception) {
                                 Logger.e("Error converting HardwareBuffer to Bitmap", e, TAG)
-                                onResult(null)
+                                softwareBitmap = null
+                            } finally {
+                                runCatching {
+                                    if (hwBitmap != null && !hwBitmap.isRecycled) {
+                                        hwBitmap.recycle()
+                                    }
+                                }
+                                runCatching { hardwareBuffer.close() }
                             }
+                            onResult(softwareBitmap)
                         }
 
                         override fun onFailure(errorCode: Int) {

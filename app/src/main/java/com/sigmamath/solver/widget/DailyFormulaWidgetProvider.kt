@@ -12,6 +12,7 @@ import com.sigmamath.solver.MainActivity
 import com.sigmamath.solver.R
 import com.sigmamath.solver.data.model.MathFormula
 import com.sigmamath.solver.data.repository.FormulaRepository
+import com.sigmamath.solver.ui.components.formatMathForPlainText
 import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
@@ -42,7 +43,8 @@ class DailyFormulaWidgetProvider : AppWidgetProvider() {
             if (providedToken != expectedToken) return
 
             val now = SystemClock.elapsedRealtime()
-            if (now - lastNextClickElapsedMs < MIN_CYCLE_INTERVAL_MS) return
+            val prev = lastNextClickElapsedMs
+            if (prev != Long.MIN_VALUE && now >= prev && now - prev < MIN_CYCLE_INTERVAL_MS) return
             lastNextClickElapsedMs = now
 
             val nextOffset = incrementFormulaOffset(context)
@@ -64,7 +66,7 @@ class DailyFormulaWidgetProvider : AppWidgetProvider() {
         private const val MIN_CYCLE_INTERVAL_MS = 200L
 
         @Volatile
-        private var lastNextClickElapsedMs: Long = 0L
+        private var lastNextClickElapsedMs: Long = Long.MIN_VALUE
 
         fun pickDailyFormula(
             epochDay: Long = LocalDate.now().toEpochDay(),
@@ -145,7 +147,10 @@ class DailyFormulaWidgetProvider : AppWidgetProvider() {
                 R.id.widget_formula_title,
                 if (isHindi) formula.titleHi else formula.title
             )
-            views.setTextViewText(R.id.widget_formula_expr, formula.formula)
+            views.setTextViewText(
+                R.id.widget_formula_expr,
+                formatMathForPlainText(formula.formula).ifBlank { formula.formula }
+            )
             views.setTextViewText(
                 R.id.widget_formula_category,
                 FormulaRepository.localizedCategory(formula.category, isHindi)

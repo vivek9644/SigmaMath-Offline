@@ -212,10 +212,11 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
      */
     fun setSpeechRate(rate: Float) {
         val clamped = rate.coerceIn(0.65f, 1.6f)
+        val unchanged = kotlin.math.abs(clamped - _speechRate.value) < 0.001f
         _speechRate.value = clamped
         if (isInitialized && tts != null) {
             tts?.setSpeechRate(clamped)
-            if (_state.value == AudioTutorState.SPEAKING) {
+            if (!unchanged && _state.value == AudioTutorState.SPEAKING) {
                 pause()
                 resume()
             }
@@ -329,6 +330,10 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         targetLang: String,
         onComplete: (() -> Unit)?
     ): Boolean {
+        val validSentences = sentences.map { it.trim() }.filter { it.isNotBlank() }
+        if (validSentences.isEmpty()) {
+            return false
+        }
         if (!ensureTtsReadyOrRecover()) {
             return false
         }
@@ -336,14 +341,14 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
         stopInternal()
         val epoch = ++playbackEpoch
         isCancelled = false
-        speechQueue = sentences
+        speechQueue = validSentences
         currentQueueIndex = 0
         currentSentenceBaseOffset = 0
         pausedResumeOffset = 0
         lastRangeStartRelative = 0
         hasRangeCallbackForUtterance = false
         onQueueCompleteCallback = onComplete
-        _queueProgress.value = (if (sentences.isNotEmpty()) 1 else 0) to sentences.size
+        _queueProgress.value = 1 to validSentences.size
         _state.value = AudioTutorState.PREPARING
 
         if (!isInitialized) {
@@ -612,9 +617,15 @@ class AudioTutorEngine(private val context: Context) : TextToSpeech.OnInitListen
                 .replace("≠", if (isHi) " बराबर नहीं " else " not equal to ")
                 .replace("→", if (isHi) " की ओर अग्रसर " else " approaches ")
                 .replace("∞", if (isHi) " अनंत " else " infinity ")
+                .replace("π", if (isHi) " पाई " else " pi ")
+                .replace("θ", if (isHi) " थीटा " else " theta ")
+                .replace("°", if (isHi) " डिग्री " else " degrees ")
+                .replace("−", if (isHi) " माइनस " else " minus ")
                 .replace("=", if (isHi) " बराबर " else " equals ")
                 .replace("+", if (isHi) " प्लस " else " plus ")
                 .replace(" - ", if (isHi) " माइनस " else " minus ")
+                .replace(Regex("""(^|(?<=[\s=(,;]))-(?=\d|\(|[xyzXYZ]\b)"""), if (isHi) " माइनस " else " minus ")
+                .replace(Regex("""(?<=[\d\)xyzXYZ])-(?=\d|\(|[xyzXYZ]\b)"""), if (isHi) " माइनस " else " minus ")
                 .replace("*", if (isHi) " गुणा " else " times ")
                 .replace("·", if (isHi) " गुणा " else " times ")
                 .replace("×", if (isHi) " गुणा " else " multiplied by ")

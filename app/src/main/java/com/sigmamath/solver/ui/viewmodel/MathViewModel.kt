@@ -34,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 open class MathViewModel(
     application: Application,
@@ -149,6 +150,7 @@ open class MathViewModel(
     fun onClearInput() {
         activeSolveJob?.cancel()
         activeSolveJob = null
+        stopAudioSolution()
         _inputEquation.value = ""
         _practiceProblem.value = null
         _uiState.value = SolverUiState.Idle
@@ -212,6 +214,7 @@ open class MathViewModel(
         }
 
         activeSolveJob?.cancel()
+        stopAudioSolution()
         _practiceProblem.value = null
         _inputEquation.value = eq
         _uiState.value = SolverUiState.Solving(
@@ -224,11 +227,13 @@ open class MathViewModel(
                 syncMathEngineConfig()
                 val targetLang = resolveEffectiveSolutionLanguage(eq)
 
-                val result = solveMathUseCase(
-                    equation = eq,
-                    language = targetLang,
-                    forceRefresh = forceRefresh
-                )
+                val result = withTimeout(12_000L) {
+                    solveMathUseCase(
+                        equation = eq,
+                        language = targetLang,
+                        forceRefresh = forceRefresh
+                    )
+                }
                 when (result) {
                     is Result.Success -> {
                         if (_inputEquation.value.isBlank()) {
@@ -300,6 +305,7 @@ open class MathViewModel(
     fun loadFromHistory(entity: ProblemEntity) {
         activeSolveJob?.cancel()
         activeSolveJob = null
+        stopAudioSolution()
         _practiceProblem.value = null
         val decoded = repository.decodeSolution(entity)
         _inputEquation.value = entity.equation
@@ -379,14 +385,38 @@ open class MathViewModel(
         repository.importHistoryFromJson(rawJson)
 
     fun setLanguage(lang: String) {
+        val changed = !language.value.equals(lang, ignoreCase = true)
         preferencesManager.setLanguage(lang)
+        if (changed) {
+            stopAudioSolution()
+            val activeEq = _inputEquation.value.trim()
+            if (_uiState.value is SolverUiState.Solved && activeEq.isNotBlank()) {
+                val desiredLang = resolveEffectiveSolutionLanguage(activeEq)
+                val currentSolutionLang = (_uiState.value as? SolverUiState.Solved)?.solution?.detectLanguage()
+                if (currentSolutionLang != desiredLang) {
+                    solveMath(activeEq, forceRefresh = false)
+                }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             com.sigmamath.solver.widget.DailyFormulaWidgetProvider.refreshAllWidgets(getApplication())
         }
     }
 
     fun setSolutionLanguage(lang: String) {
+        val changed = !userPreferences.value.solutionLanguage.equals(lang, ignoreCase = true)
         preferencesManager.setSolutionLanguage(lang)
+        if (changed) {
+            stopAudioSolution()
+            val activeEq = _inputEquation.value.trim()
+            if (_uiState.value is SolverUiState.Solved && activeEq.isNotBlank()) {
+                val desiredLang = resolveEffectiveSolutionLanguage(activeEq)
+                val currentSolutionLang = (_uiState.value as? SolverUiState.Solved)?.solution?.detectLanguage()
+                if (currentSolutionLang != desiredLang) {
+                    solveMath(activeEq, forceRefresh = false)
+                }
+            }
+        }
     }
 
     private var _audioTutorEngine: AudioTutorEngine? = null

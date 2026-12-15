@@ -1,5 +1,6 @@
 package com.sigmamath.solver.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,7 +48,17 @@ fun HistoryScreen(
     val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
     val displayList by viewModel.filteredHistory.collectAsStateWithLifecycle()
 
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
+
     var showClearDialog by remember { mutableStateOf(false) }
+    val dateFormatter = remember(isHindi) {
+        SimpleDateFormat(
+            "dd MMM, hh:mm a",
+            if (isHindi) Locale.forLanguageTag("hi-IN") else Locale.getDefault()
+        )
+    }
 
     val categories = if (isHindi) {
         listOf(
@@ -343,9 +354,13 @@ fun HistoryScreen(
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 items(displayList, key = { it.id }) { item ->
+                    val formattedDate = remember(item.timestamp, dateFormatter) {
+                        dateFormatter.format(Date(item.timestamp))
+                    }
                     HistoryItemCard(
                         item = item,
                         isHindi = isHindi,
+                        dateStr = formattedDate,
                         onSelect = {
                             viewModel.loadFromHistory(item)
                             onSelectProblem()
@@ -472,14 +487,11 @@ fun HistoryScreen(
 fun HistoryItemCard(
     item: ProblemEntity,
     isHindi: Boolean,
+    dateStr: String,
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val dateStr = remember(item.timestamp) {
-        val sdf = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
-        sdf.format(Date(item.timestamp))
-    }
 
     Card(
         shape = RoundedCornerShape(16.dp),

@@ -57,8 +57,12 @@ object FractionAndPercentageSolver {
         fun toDecimal(): Double = num.toDouble() / den.toDouble()
 
         companion object {
-            fun gcd(a: Long, b: Long): Long = if (b == 0L) a else gcd(b, a % b)
-            fun lcm(a: Long, b: Long): Long = if (a == 0L || b == 0L) 0L else abs(a * b) / gcd(a, b)
+            fun gcd(a: Long, b: Long): Long = if (b == 0L) abs(a) else gcd(b, a % b)
+            fun lcm(a: Long, b: Long): Long {
+                if (a == 0L || b == 0L) return 0L
+                val g = gcd(abs(a), abs(b))
+                return abs(a / g) * abs(b)
+            }
 
             fun fromString(s: String): Fraction {
                 val trimmed = s.trim()
@@ -110,6 +114,7 @@ object FractionAndPercentageSolver {
                 val whole = m.groupValues[1].toLong()
                 val n = m.groupValues[2].toLong()
                 val d = m.groupValues[3].toLong()
+                if (d == 0L) return invalidFractionSolution(eq, isHi, isZeroDiv = true)
                 val improper = whole * d + n
                 val improperStr = "($improper/$d)"
                 convertedExpr = convertedExpr.replace(m.value, improperStr)
@@ -160,8 +165,18 @@ object FractionAndPercentageSolver {
         }
 
         if (parts.size == 2 && op != null) {
-            val f1 = Fraction.fromString(parts[0].replace("(", "").replace(")", ""))
-            val f2 = Fraction.fromString(parts[1].replace("(", "").replace(")", ""))
+            val parsedPair = try {
+                val f1 = Fraction.fromString(parts[0].replace("(", "").replace(")", ""))
+                val f2 = Fraction.fromString(parts[1].replace("(", "").replace(")", ""))
+                if (op == "/" && f2.num == 0L) return invalidFractionSolution(eq, isHi, isZeroDiv = true)
+                f1 to f2
+            } catch (e: IllegalArgumentException) {
+                return invalidFractionSolution(eq, isHi, isZeroDiv = e.message?.contains("zero", ignoreCase = true) == true)
+            } catch (_: Exception) {
+                null
+            }
+            if (parsedPair != null) {
+            val (f1, f2) = parsedPair
 
             when (op) {
                 "+" -> {
@@ -325,9 +340,17 @@ object FractionAndPercentageSolver {
                     )
                 }
             }
+            }
         }
 
         val decResult = SmartMathEngine.evaluateArithmeticExpression(convertedExpr)
+        if (!decResult.isFinite()) {
+            return invalidFractionSolution(
+                eq = eq,
+                isHi = isHi,
+                isZeroDiv = Regex("""/\s*0(?:\.0+)?(?:\D|$)""").containsMatchIn(convertedExpr)
+            )
+        }
         steps.add(
             SolutionStep(
                 stepNumber = steps.size + 1,
@@ -345,6 +368,34 @@ object FractionAndPercentageSolver {
             steps = steps,
             formulaUsed = "BODMAS Fraction Rules",
             verification = if (isHi) "गणना सत्यापित" else "Calculation verified",
+        )
+    }
+
+    private fun invalidFractionSolution(eq: String, isHi: Boolean, isZeroDiv: Boolean): MathSolution {
+        val msg = if (isZeroDiv) {
+            if (isHi) "शून्य से भाग अपरिभाषित (Undefined) है" else "Undefined (division by zero)"
+        } else {
+            if (isHi) "अमान्य भिन्न प्रारूप — कृपया समीकरण जांचें" else "Invalid fraction expression — please check syntax"
+        }
+        return MathSolution(
+            problem = eq,
+            category = SmartMathEngine.OFFLINE_UNSOLVABLE_CATEGORY,
+            finalAnswer = msg,
+            approach = if (isHi) "ऑफ़लाइन भिन्न सत्यापन" else "Offline Fraction Validation",
+            steps = listOf(
+                SolutionStep(
+                    stepNumber = 1,
+                    title = if (isHi) "अमान्य व्यंजक पहचाना गया" else "Invalid Expression Detected",
+                    explanation = if (isZeroDiv) {
+                        if (isHi) "किसी भिन्न का हर (denominator) शून्य नहीं हो सकता।" else "A fraction denominator cannot be zero."
+                    } else {
+                        if (isHi) "दिए गए भिन्न व्यंजक का सटीक मान नहीं निकाला जा सका। उदाहरण: 3/4 + 2/5"
+                        else "Could not evaluate this fraction expression. Example: 3/4 + 2/5"
+                    },
+                    expression = eq
+                )
+            ),
+            formulaUsed = if (isZeroDiv) "a / 0 = Undefined" else null
         )
     }
 

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -96,6 +97,14 @@ fun FormulasScreen(
         }
     }
 
+    BackHandler(enabled = onBack != null) {
+        onBack?.invoke()
+    }
+    BackHandler(enabled = searchQuery.isNotBlank() || selectedCategory != "All") {
+        searchQuery = ""
+        selectedCategory = "All"
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -126,7 +135,9 @@ fun FormulasScreen(
                     if (onBack != null) {
                         IconButton(
                             onClick = onBack,
-                            modifier = Modifier.testTag("formulas_back_button")
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("formulas_back_button")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -247,7 +258,12 @@ fun FormulasScreen(
                 },
                 trailingIcon = {
                     if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("formula_clear_search_btn")
+                        ) {
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = if (isHindi) "खोज साफ़ करें" else "Clear search",
@@ -572,18 +588,45 @@ fun FormulasScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        if (selectedCategory == "Custom" || searchQuery.isNotBlank()) {
+                        if (selectedCategory == "Custom" || searchQuery.isNotBlank() || selectedCategory != "All") {
                             Spacer(modifier = Modifier.height(14.dp))
-                            Button(
-                                onClick = { showAddDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("empty_add_custom_formula_btn")
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isHindi) "नया कस्टम सूत्र जोड़ें" else "Add Custom Formula")
+                                if (searchQuery.isNotBlank() || selectedCategory != "All") {
+                                    OutlinedButton(
+                                        onClick = {
+                                            searchQuery = ""
+                                            selectedCategory = "All"
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("empty_reset_filters_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (isHindi) "सभी सूत्र दिखाएँ" else "Reset Filters")
+                                    }
+                                }
+                                if (selectedCategory == "Custom" || searchQuery.isNotBlank()) {
+                                    Button(
+                                        onClick = { showAddDialog = true },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("empty_add_custom_formula_btn")
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (isHindi) "नया कस्टम सूत्र जोड़ें" else "Add Custom Formula")
+                                    }
+                                }
                             }
                         }
                     }

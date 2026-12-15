@@ -121,10 +121,16 @@ fun rememberBackupExportActions(
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
+                Logger.e("JSON backup import failed", e, "BackupExportHelper")
+                val isOversized = e.message?.contains("5 MB", ignoreCase = true) == true
                 Toast.makeText(
                     context,
-                    if (isHindi) "अमान्य बैकअप फ़ाइल! कृपया सही SigmaMath JSON चुनें।"
-                    else "Invalid backup file! Please select a valid SigmaMath JSON backup.",
+                    when {
+                        isOversized && isHindi -> "बैकअप फ़ाइल 5 MB से बड़ी है। कृपया छोटी फ़ाइल चुनें।"
+                        isOversized -> "Backup file exceeds 5 MB limit. Please select a smaller file."
+                        isHindi -> "अमान्य बैकअप फ़ाइल! कृपया सही SigmaMath JSON चुनें।"
+                        else -> "Invalid backup file! Please select a valid SigmaMath JSON backup."
+                    },
                     Toast.LENGTH_LONG
                 ).show()
             } finally {

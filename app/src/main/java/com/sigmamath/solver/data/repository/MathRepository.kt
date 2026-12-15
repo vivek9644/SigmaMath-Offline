@@ -47,19 +47,40 @@ class MathRepository(
         val canonical = EquationNormalizer.normalize(rawTrimmed).trim()
         val compact = canonical.replace(" ", "")
 
-        // 1. Config-Scoped Room DB Cache Pre-Check (0ms latency) — strictly matches current angleUnit|precision|format
+        // 1. Config-Scoped & Language-Scoped Room DB Cache Pre-Check (0ms latency)
         val currentConfigKey = SmartMathEngine.currentConfigKey()
         if (canonical.isNotBlank() && !forceRefresh) {
-            var cached = problemDao.findLatestByEquationAndConfig(canonical, currentConfigKey)
-            if (cached == null && compact != canonical) {
-                cached = problemDao.findLatestByEquationAndConfig(compact, currentConfigKey)
-            }
-            if (cached == null && rawTrimmed != canonical && rawTrimmed != compact && rawTrimmed.isNotBlank()) {
-                cached = problemDao.findLatestByEquationAndConfig(rawTrimmed, currentConfigKey)
+            val candidates = listOf(canonical, compact, rawTrimmed)
+                .filter { it.isNotBlank() }
+                .distinct()
+            val hasExplicitLanguage = language.equals("hi", ignoreCase = true) ||
+                language.equals("en", ignoreCase = true)
+
+            var cached: ProblemEntity? = null
+            for (candidate in candidates) {
+                cached = if (hasExplicitLanguage) {
+                    problemDao.findLatestByEquationLangAndConfig(candidate, language, currentConfigKey)
+                } else {
+                    problemDao.findLatestByEquationAndConfig(candidate, currentConfigKey)
+                }
+                if (cached != null) break
             }
 
-            if (cached != null && cached.finalAnswer.isNotBlank() && (cached.language.equals(language, ignoreCase = true) || language == "auto")) {
-                Logger.i("Room DB Cache HIT for '$canonical' [$currentConfigKey] (0ms offline)", "MathRepository")
+            if (cached == null && compact.isNotBlank()) {
+                val targetKey = normalizeForEquivalence(canonical)
+                cached = problemDao.findAllByCompactEquation(compact.lowercase())
+                    .firstOrNull { row ->
+                        row.engineConfig == currentConfigKey &&
+                            row.finalAnswer.isNotBlank() &&
+                            (!hasExplicitLanguage || row.language.equals(language, ignoreCase = true)) &&
+                            normalizeForEquivalence(row.equation) == targetKey
+                    }
+            }
+
+            if (cached != null && cached.finalAnswer.isNotBlank() &&
+                (cached.language.equals(language, ignoreCase = true) || language.equals("auto", ignoreCase = true))
+            ) {
+                Logger.i("Room DB Cache HIT for '$canonical' [$language|$currentConfigKey] (0ms offline)", "MathRepository")
                 return@withContext decodeSolution(cached)
             }
         }
@@ -132,26 +153,56 @@ class MathRepository(
             gObj.toString()
         }
 
-        val actualLang = if (language == "hi" || language == "en") language else solution.detectLanguage()
-        val entity = ProblemEntity(
-            equation = solution.problem,
-            category = solution.category,
-            finalAnswer = solution.finalAnswer,
-            approach = solution.approach,
-            stepsRaw = stepsJsonArray.toString(),
-            formulaUsed = solution.formulaUsed,
-            coreConcept = solution.coreConcept,
-            verification = solution.verification,
-            commonMistakes = solution.commonMistakes,
-            proTip = solution.proTip,
-            alternativeMethodsRaw = altMethodsJson,
-            graphDataRaw = graphDataJson,
-            timestamp = System.currentTimeMillis(),
-            isFavorite = false,
-            language = actualLang,
-            engineConfig = SmartMathEngine.currentConfigKey()
-        )
-        problemDao.insertProblem(entity)
+        val actualLang = if (language.equals("hi", ignoreCase = true) || language.equals("en", ignoreCase = true)) {
+            language.lowercase()
+        } else {
+            solution.detectLanguage()
+        }
+        val rawProblem = solution.problem.trim()
+        val canonicalProblem = EquationNormalizer.normalize(rawProblem).trim()
+        val compactLower = canonicalProblem.replace(" ", "").lowercase()
+        val targetEquivalenceKey = normalizeForEquivalence(rawProblem)
+
+        val upsertBlock: suspend () -> Unit = {
+            val existingMatches = (
+                problemDao.findAllByEquation(rawProblem) +
+                    if (compactLower.isNotBlank()) problemDao.findAllByCompactEquation(compactLower) else emptyList()
+                )
+                .distinctBy { it.id }
+                .filter { normalizeForEquivalence(it.equation) == targetEquivalenceKey }
+                .sortedByDescending { it.timestamp }
+
+            val sameLangMatches = existingMatches.filter { it.language.equals(actualLang, ignoreCase = true) }
+            val existingId = sameLangMatches.firstOrNull()?.id ?: 0L
+            val preservedFavorite = existingMatches.any { it.isFavorite }
+            val redundantIds = sameLangMatches.drop(1).map { it.id }
+
+            val entity = ProblemEntity(
+                id = existingId,
+                equation = solution.problem,
+                category = solution.category,
+                finalAnswer = solution.finalAnswer,
+                approach = solution.approach,
+                stepsRaw = stepsJsonArray.toString(),
+                formulaUsed = solution.formulaUsed,
+                coreConcept = solution.coreConcept,
+                verification = solution.verification,
+                commonMistakes = solution.commonMistakes,
+                proTip = solution.proTip,
+                alternativeMethodsRaw = altMethodsJson,
+                graphDataRaw = graphDataJson,
+                timestamp = System.currentTimeMillis(),
+                isFavorite = preservedFavorite,
+                language = actualLang,
+                engineConfig = SmartMathEngine.currentConfigKey()
+            )
+            problemDao.insertProblem(entity)
+            if (redundantIds.isNotEmpty()) {
+                problemDao.deleteProblemsByIds(redundantIds)
+            }
+        }
+
+        database?.withTransaction { upsertBlock() } ?: upsertBlock()
         try {
             problemDao.pruneOldHistory(500)
         } catch (_: Exception) {}
@@ -358,5 +409,13 @@ class MathRepository(
             graphData = entity.getGraphData(),
             language = entity.language
         )
+    }
+
+    private fun normalizeForEquivalence(eq: String): String {
+        val normalized = EquationNormalizer.normalize(eq).trim().lowercase()
+        // Collapse operator spacing while preserving digit-digit spaces (e.g. mixed fractions "2 1/2")
+        return normalized
+            .replace(Regex("""\s+"""), " ")
+            .replace(Regex("""(?<=[^\d])\s+|\s+(?=[^\d])"""), "")
     }
 }

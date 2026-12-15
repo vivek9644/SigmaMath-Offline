@@ -129,14 +129,13 @@ object HistoryBackupManager {
     }
 
     fun escapeCsvField(raw: String): String {
-        val trimmedLeading = raw.trimStart(' ')
-        val isFormulaTrigger = trimmedLeading.isNotEmpty() &&
+        val trimmedLeading = raw.trimStart(' ', '\t', '\r', '\n')
+        val startsWithControl = raw.isNotEmpty() && (raw[0] == '\t' || raw[0] == '\r')
+        val isFormulaTrigger = startsWithControl || (trimmedLeading.isNotEmpty() &&
             (trimmedLeading[0] == '=' ||
                 trimmedLeading[0] == '+' ||
                 trimmedLeading[0] == '-' ||
-                trimmedLeading[0] == '@' ||
-                trimmedLeading[0] == '\t' ||
-                trimmedLeading[0] == '\r')
+                trimmedLeading[0] == '@'))
         val safeValue = if (isFormulaTrigger) "'$raw" else raw
         val needsQuoting = safeValue.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
         return if (needsQuoting) {
@@ -162,7 +161,8 @@ object HistoryBackupManager {
         }
 
         val schemaVersion = root.optInt("schemaVersion", 1)
-        val exportedAt = root.optLong("exportedAt", System.currentTimeMillis())
+        val rawExportedAt = root.optLong("exportedAt", 0L)
+        val exportedAt = if (rawExportedAt > 0L) rawExportedAt else System.currentTimeMillis()
 
         val problemsList = mutableListOf<ProblemEntity>()
         val problemsArr = root.optJSONArray("problems")
@@ -175,25 +175,35 @@ object HistoryBackupManager {
             val finalAnswer = obj.optString("finalAnswer", "").trim().take(MAX_FIELD_LEN)
             if (equation.isBlank() && finalAnswer.isBlank()) continue
 
+            val rawTimestamp = obj.optLong("timestamp", 0L)
+            val safeTimestamp = if (rawTimestamp > 0L) rawTimestamp else System.currentTimeMillis()
+            val safeStepsRaw = sanitizeJsonArrayString(obj.optString("stepsRaw", "[]").take(MAX_STEPS_LEN)) ?: "[]"
+            val safeAltMethods = obj.optNullableString("alternativeMethodsRaw", MAX_STEPS_LEN)?.let {
+                sanitizeJsonArrayString(it)
+            }
+            val safeGraphData = obj.optNullableString("graphDataRaw", MAX_FIELD_LEN)?.let {
+                sanitizeJsonObjectString(it)
+            }
+
             problemsList.add(
                 ProblemEntity(
                     id = 0,
                     equation = equation,
-                    category = obj.optString("category", "General").take(120),
+                    category = obj.optString("category", "General").ifBlank { "General" }.take(120),
                     finalAnswer = finalAnswer,
                     approach = obj.optString("approach", "").take(MAX_FIELD_LEN),
-                    stepsRaw = obj.optString("stepsRaw", "[]").take(MAX_STEPS_LEN),
+                    stepsRaw = safeStepsRaw,
                     formulaUsed = obj.optNullableString("formulaUsed", MAX_FIELD_LEN),
                     coreConcept = obj.optNullableString("coreConcept", MAX_FIELD_LEN),
                     verification = obj.optNullableString("verification", MAX_FIELD_LEN),
                     commonMistakes = obj.optNullableString("commonMistakes", MAX_FIELD_LEN),
                     proTip = obj.optNullableString("proTip", MAX_FIELD_LEN),
-                    alternativeMethodsRaw = obj.optNullableString("alternativeMethodsRaw", MAX_STEPS_LEN),
-                    graphDataRaw = obj.optNullableString("graphDataRaw", MAX_FIELD_LEN),
-                    timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                    alternativeMethodsRaw = safeAltMethods,
+                    graphDataRaw = safeGraphData,
+                    timestamp = safeTimestamp,
                     isFavorite = obj.optBoolean("isFavorite", false),
-                    language = obj.optString("language", "hi").take(16),
-                    difficulty = obj.optString("difficulty", "MEDIUM").take(32),
+                    language = normalizeLanguageCode(obj.optString("language", "hi")),
+                    difficulty = obj.optString("difficulty", "MEDIUM").ifBlank { "MEDIUM" }.take(32),
                     engineConfig = obj.optString("engineConfig", "DEG|4|FRACTION").ifBlank { "DEG|4|FRACTION" }.take(32)
                 )
             )
@@ -210,6 +220,8 @@ object HistoryBackupManager {
                 if (title.isBlank() || formula.isBlank()) continue
                 val id = obj.optString("id", "").trim().take(128)
                     .ifBlank { "custom_${System.currentTimeMillis()}_$i" }
+                val rawCreatedAt = obj.optLong("createdAt", 0L)
+                val safeCreatedAt = if (rawCreatedAt > 0L) rawCreatedAt else System.currentTimeMillis()
                 formulasList.add(
                     CustomFormulaEntity(
                         id = id,
@@ -220,7 +232,7 @@ object HistoryBackupManager {
                         description = obj.optString("description", "").take(MAX_FIELD_LEN),
                         descriptionHi = obj.optString("descriptionHi", obj.optString("description", "")).take(MAX_FIELD_LEN),
                         example = obj.optString("example", formula).ifBlank { formula }.take(MAX_FIELD_LEN),
-                        createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = safeCreatedAt
                     )
                 )
             }
@@ -256,5 +268,38 @@ object HistoryBackupManager {
         if (!has(key) || isNull(key)) return null
         val v = optString(key, "").take(maxLen)
         return v.ifBlank { null }
+    }
+
+    private fun sanitizeJsonArrayString(raw: String): String? {
+        val t = raw.trim()
+        if (!t.startsWith("[")) return null
+        return try {
+            JSONArray(t)
+            t
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun sanitizeJsonObjectString(raw: String): String? {
+        val t = raw.trim()
+        if (!t.startsWith("{")) return null
+        return try {
+            JSONObject(t)
+            t
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun normalizeLanguageCode(raw: String): String {
+        val normalized = raw.trim().lowercase(Locale.ROOT)
+        return when {
+            normalized.isBlank() -> "hi"
+            normalized == "hi" || normalized.startsWith("hi-") || normalized.startsWith("hi_") -> "hi"
+            normalized == "en" || normalized.startsWith("en-") || normalized.startsWith("en_") -> "en"
+            normalized == "auto" -> "auto"
+            else -> normalized.take(16)
+        }
     }
 }

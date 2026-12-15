@@ -573,8 +573,8 @@ object EquationNormalizer {
             val trimmedLine = rawLine.trim()
             if (trimmedLine.isBlank()) continue
 
-            // Keep semicolon-separated linear systems (e.g., "x+y+z=6; 2x-y+z=3; x+2y-z=2") intact as one candidate
-            if (isSemicolonEquationSystem(trimmedLine)) {
+            // Keep semicolon- or comma-separated linear systems intact as one candidate
+            if (isSemicolonEquationSystem(trimmedLine) || isCommaEquationSystem(trimmedLine)) {
                 if (isLikelyMathExpression(trimmedLine)) {
                     candidates.add(normalize(trimmedLine))
                 }
@@ -600,6 +600,23 @@ object EquationNormalizer {
             val p = part.trim()
             p.contains('=') && p.any { it.isLetter() }
         }
+    }
+
+    private fun isCommaEquationSystem(line: String): Boolean {
+        if (!line.contains(',')) return false
+        if (line.contains('^') || line.contains('²') || line.contains('³')) return false
+        val parts = splitTopLevel(line, ',')
+        if (parts.size !in 2..4) return false
+        val varRegex = Regex("""(?<![a-zA-Z])[a-zA-Z](?![a-zA-Z])""")
+        val allVars = mutableSetOf<Char>()
+        for (part in parts) {
+            val p = part.trim()
+            if (!p.contains('=')) return false
+            val varsInPart = varRegex.findAll(p).map { it.value.lowercase()[0] }.toSet()
+            if (varsInPart.isEmpty()) return false
+            allVars.addAll(varsInPart)
+        }
+        return allVars.size >= 2
     }
 
     private fun splitTopLevel(text: String, delimiter: Char): List<String> {
@@ -683,9 +700,9 @@ object EquationNormalizer {
         latex = latex
             .replace("*", " \\times ")
             .replace("/", " \\div ")
-            .replace("sqrt", "\\sqrt")
-            .replace("pi", "\\pi")
-            .replace("inf", "\\infty")
+            .replace(Regex("""\bsqrt\b""", RegexOption.IGNORE_CASE), "\\\\sqrt")
+            .replace(Regex("""\bpi\b""", RegexOption.IGNORE_CASE), "\\\\pi")
+            .replace(Regex("""\b(?:infinity|inf)\b""", RegexOption.IGNORE_CASE), "\\\\infty")
             .replace("<=", "\\le ")
             .replace(">=", "\\ge ")
             .replace("!=", "\\ne ")

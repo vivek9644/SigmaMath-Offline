@@ -87,17 +87,23 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
 
         fun startService(context: Context): Boolean {
+            if (!SmartLensManager.isOverlayPermissionGranted(context)) {
+                isRunning = false
+                isPausedByUser = false
+                SmartLensManager.updateLensActive(false)
+                return false
+            }
             return try {
                 val intent = Intent(context, FloatingSmartLensService::class.java).apply { action = ACTION_START }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
                 else context.startService(intent)
-                isRunning = true
-                isPausedByUser = false
-                SmartLensManager.updateLensActive(true)
-                SmartLensTileService.requestTileSync(context)
                 true
             } catch (e: Exception) {
                 Logger.e("Failed to start service", e, TAG)
+                isRunning = false
+                isPausedByUser = false
+                SmartLensManager.updateLensActive(false)
+                SmartLensTileService.requestTileSync(context)
                 false
             }
         }
@@ -321,15 +327,34 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            Logger.w("FloatingSmartLensService restarted with null intent; stopping cleanly", TAG)
+            isRunning = false
+            isPausedByUser = false
+            SmartLensManager.updateLensActive(false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (intent.action) {
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_TOGGLE_PAUSE -> {
                 setPausedByUser(!isPausedByUser)
-                return START_STICKY
+                return START_NOT_STICKY
             }
+        }
+
+        if (!SmartLensManager.isOverlayPermissionGranted(this)) {
+            Logger.w("Overlay permission revoked; stopping FloatingSmartLensService cleanly", TAG)
+            isRunning = false
+            isPausedByUser = false
+            SmartLensManager.updateLensActive(false)
+            SmartLensTileService.requestTileSync(this)
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         try {
@@ -344,12 +369,10 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             }
         } catch (e: Exception) {
             Logger.e("Error starting foreground service; stopping cleanly", e, TAG)
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        if (!SmartLensManager.isOverlayPermissionGranted(this)) {
-            Logger.w("Overlay permission revoked; stopping FloatingSmartLensService cleanly", TAG)
+            isRunning = false
+            isPausedByUser = false
+            SmartLensManager.updateLensActive(false)
+            SmartLensTileService.requestTileSync(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -360,7 +383,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         SmartLensTileService.requestTileSync(this)
 
         if (bubbleView == null) setupFloatingBubble() else reattachBubbleIfAllowed()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTrimMemory(level: Int) {

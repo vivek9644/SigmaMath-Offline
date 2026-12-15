@@ -2,6 +2,7 @@ package com.sigmamath.solver.ui.screens
 
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -148,6 +149,10 @@ fun SettingsScreen(
 
     fun isSectionExpanded(id: SettingsSectionId): Boolean =
         normalizedQuery.isNotEmpty() || expandedSections.contains(id)
+
+    BackHandler(enabled = searchQuery.isNotBlank()) {
+        searchQuery = ""
+    }
 
     BoxWithConstraints(
         modifier = modifier

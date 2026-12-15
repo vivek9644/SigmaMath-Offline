@@ -35,6 +35,15 @@ interface ProblemDao {
     @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND engineConfig = :engineConfig AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
     suspend fun findLatestByEquationAndConfig(equation: String, engineConfig: String): ProblemEntity?
 
+    @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) AND LOWER(language) = LOWER(:language) AND engineConfig = :engineConfig AND finalAnswer != '' ORDER BY timestamp DESC LIMIT 1")
+    suspend fun findLatestByEquationLangAndConfig(equation: String, language: String, engineConfig: String): ProblemEntity?
+
+    @Query("SELECT * FROM math_problems WHERE TRIM(LOWER(equation)) = TRIM(LOWER(:equation)) ORDER BY timestamp DESC")
+    suspend fun findAllByEquation(equation: String): List<ProblemEntity>
+
+    @Query("SELECT * FROM math_problems WHERE REPLACE(LOWER(equation), ' ', '') = :compactLower ORDER BY timestamp DESC")
+    suspend fun findAllByCompactEquation(compactLower: String): List<ProblemEntity>
+
     @Query("SELECT * FROM math_problems ORDER BY timestamp DESC")
     suspend fun getAllProblemsSnapshot(): List<ProblemEntity>
 

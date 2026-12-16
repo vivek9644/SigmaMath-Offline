@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SigmaMath</string>
+    <string name="app_name" translatable="false">SigmaMath</string>
     <string name="accessibility_service_description">SigmaMath uses the AccessibilityService API strictly as a read-only Screen and Audio Math Reader to detect visible math expressions under the Smart Lens for step-by-step explanations and safe 1-tap Copy. Zero internet permission is requested.</string>
 
     <!-- Legal URLs -->

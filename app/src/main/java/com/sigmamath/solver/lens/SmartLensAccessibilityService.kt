@@ -232,9 +232,54 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 .map { it.key }
                 .take(maxCount)
         }
+        /**
+         * Inspects an accessibility node subtree for any visible password field (`isPassword == true`)
+         * with strict depth and node-count caps so screenshot capture never runs over login/PIN screens
+         * even in unlisted apps that omit `FLAG_SECURE`.
+         */
+        @Suppress("DEPRECATION")
+        fun containsVisiblePasswordNode(
+            root: AccessibilityNodeInfo?,
+            maxDepth: Int = 25,
+            maxVisitedNodes: Int = 400
+        ): Boolean {
+            if (root == null) return false
+            var visited = 0
+
+            fun scan(node: AccessibilityNodeInfo?, depth: Int, isRoot: Boolean): Boolean {
+                if (node == null || depth > maxDepth || visited >= maxVisitedNodes) return false
+                visited++
+                try {
+                    if (node.isPassword && node.isVisibleToUser) {
+                        return true
+                    }
+                    val count = node.childCount
+                    for (i in 0 until count) {
+                        if (visited >= maxVisitedNodes) break
+                        val child = node.getChild(i) ?: continue
+                        val found = try {
+                            scan(child, depth + 1, isRoot = false)
+                        } finally {
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                try { child.recycle() } catch (_: Exception) {}
+                            }
+                        }
+                        if (found) return true
+                    }
+                } catch (_: Exception) {}
+                return false
+            }
+
+            return scan(root, depth = 0, isRoot = true)
+        }
     }
 
-    private val ocrExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val ocrExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SigmaMath-Lens-OCR").apply { isDaemon = true }
+    }
+    private val screenshotCallbackExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SigmaMath-Lens-Shot").apply { isDaemon = true }
+    }
     private val ocrProcessorLock = Any()
     private var sharedOcrProcessor: MathOcrProcessor? = null
 
@@ -540,16 +585,17 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         resetSensitiveOverlayLock()
+        closeSharedOcrProcessor()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         resetSensitiveOverlayLock()
-        executeOnOcrThread(onRejected = { closeSharedOcrProcessor() }) {
-            closeSharedOcrProcessor()
-        }
-        try { ocrExecutor.shutdown() } catch (_: Exception) {}
+        // Close immediately: MathOcrProcessor defers native client teardown until in-flight ML Kit tasks complete.
+        closeSharedOcrProcessor()
+        try { screenshotCallbackExecutor.shutdownNow() } catch (_: Exception) {}
+        try { ocrExecutor.shutdownNow() } catch (_: Exception) {}
         if (instance == this) {
             instance = null
         }
@@ -565,9 +611,32 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     private fun isActiveWindowSensitive(): Boolean {
         val activePkg = currentForegroundPackage
-        val rootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+        val root = try { rootInActiveWindow } catch (_: Exception) { null }
+        val rootPkg = try { root?.packageName?.toString() } catch (_: Exception) { null }
+        recycleNodeCompat(root)
         return InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(activePkg) ||
             InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(rootPkg)
+    }
+
+    /**
+     * Checks whether the current screen must be shielded from screenshot capture:
+     * 1. Active foreground/root/window package matches [InputIntelligenceManager.SensitiveAppManager].
+     * 2. Any visible active window currently displays an `isPassword` accessibility input field
+     *    (defense-in-depth alongside Android OS `FLAG_SECURE`).
+     */
+    internal fun isScreenProtectedFromScreenshot(): Boolean {
+        if (isActiveWindowSensitive()) return true
+        val roots = getActiveRoots()
+        if (roots.isEmpty()) return false
+        return try {
+            roots.any { root ->
+                val pkg = try { root.packageName?.toString() } catch (_: Exception) { null }
+                InputIntelligenceManager.SensitiveAppManager.isSensitivePackage(pkg) ||
+                    containsVisiblePasswordNode(root)
+            }
+        } finally {
+            roots.forEach { recycleNodeCompat(it) }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -746,19 +815,20 @@ open class SmartLensAccessibilityService : AccessibilityService() {
      * requiring a separate MediaProjection foreground service permission.
      */
     fun captureScreenBitmap(onResult: (Bitmap?) -> Unit) {
-        if (isActiveWindowSensitive()) {
+        if (isScreenProtectedFromScreenshot()) {
+            Logger.d("Skipping screenshot capture: sensitive app or visible password screen detected", TAG)
             executeOnOcrThread(onRejected = { onResult(null) }) { onResult(null) }
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (ocrExecutor.isShutdown) {
+            if (ocrExecutor.isShutdown || screenshotCallbackExecutor.isShutdown) {
                 onResult(null)
                 return
             }
             try {
                 takeScreenshot(
                     Display.DEFAULT_DISPLAY,
-                    ocrExecutor,
+                    screenshotCallbackExecutor,
                     object : TakeScreenshotCallback {
                         override fun onSuccess(screenshotResult: ScreenshotResult) {
                             val hardwareBuffer = screenshotResult.hardwareBuffer

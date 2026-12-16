@@ -10,6 +10,7 @@ on:
     branches:
       - develop
       - 'feature/**'
+      - 'fix/**'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   verify:
-    name: Policy Check, Unit/Regression Tests & Debug APK
+    name: Policy Check, Lint, Unit/Regression Tests & Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -36,12 +37,10 @@ jobs:
       - name: Ensure Gradle Wrapper is Executable
         run: chmod +x ./gradlew
 
-      - name: Verify Manifest & Play Store Disclosure Consistency
+      - name: Verify Source Manifest & Play Store Disclosure Consistency
         run: |
           MANIFEST="app/src/main/AndroidManifest.xml"
           for perm in \
-            "android.permission.INTERNET" \
-            "android.permission.ACCESS_NETWORK_STATE" \
             "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" \
             "android.permission.VIBRATE" \
             "android.permission.READ_EXTERNAL_STORAGE" \
@@ -51,6 +50,14 @@ jobs:
             "android.permission.QUERY_ALL_PACKAGES"; do
             if grep -q "$perm" "$MANIFEST"; then
               echo "::error::Forbidden or unexpected permission $perm found in $MANIFEST"
+              exit 1
+            fi
+          done
+
+          # Ensure INTERNET / ACCESS_NETWORK_STATE are only referenced with tools:node="remove"
+          for net_perm in "android.permission.INTERNET" "android.permission.ACCESS_NETWORK_STATE"; do
+            if grep "$net_perm" "$MANIFEST" | grep -qv 'tools:node="remove"'; then
+              echo "::error::$net_perm declared without tools:node=\"remove\" in $MANIFEST"
               exit 1
             fi
           done
@@ -65,13 +72,38 @@ jobs:
             exit 1
           fi
 
-          echo "Policy & disclosure consistency checks passed."
+          echo "Source manifest & disclosure consistency checks passed."
 
-      - name: Run All Unit, Robolectric & Regression Tests
+      - name: Run All Unit, Robolectric & Room Migration Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Run Android Lint (Debug)
+        run: ./gradlew :app:lintDebug --no-daemon
 
       - name: Build Testable Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Verify Merged Debug Manifest (Zero Network Permissions & Zero DataTransport)
+        run: |
+          MERGED_MANIFEST="app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
+          if [ ! -f "$MERGED_MANIFEST" ]; then
+            echo "::error::Merged debug manifest not found at $MERGED_MANIFEST"
+            exit 1
+          fi
+
+          for forbidden in \
+            "android.permission.INTERNET" \
+            "android.permission.ACCESS_NETWORK_STATE" \
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" \
+            "android.permission.VIBRATE" \
+            "com.google.android.datatransport"; do
+            if grep -q "$forbidden" "$MERGED_MANIFEST"; then
+              echo "::error::Forbidden entry '$forbidden' found in merged debug manifest ($MERGED_MANIFEST)!"
+              exit 1
+            fi
+          done
+
+          echo "Merged debug manifest verified: zero INTERNET, zero ACCESS_NETWORK_STATE, zero datatransport telemetry components."
 
       - name: Upload Test Reports
         if: always()
@@ -82,9 +114,19 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Upload Lint Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sigmamath-lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload Debug APK for Manual Phone QA
         uses: actions/upload-artifact@v7
         with:
           name: sigmamath-ci-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 7

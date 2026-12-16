@@ -156,13 +156,14 @@ object InputIntelligenceManager {
             "com.oplus.appdetail",
             "com.android.vpndialogs",
             "com.android.certinstaller"
-        )
+        ).map { it.lowercase(Locale.ROOT) }.toSet()
 
         private val sensitivePackageTokens = listOf(
             "authenticator",
             "keepass",
             "bitwarden",
             "1password",
+            "onepassword",
             "lastpass",
             ".bank",
             "banking",
@@ -194,7 +195,7 @@ object InputIntelligenceManager {
             "com.samsung.android.honeyboard",
             "com.touchtype.swiftkey",
             "com.android.inputmethod.latin"
-        )
+        ).map { it.lowercase(Locale.ROOT) }.toSet()
 
         private val transientSystemTokens = listOf(
             "inputmethod",
@@ -207,14 +208,14 @@ object InputIntelligenceManager {
 
         fun isTransientSystemPackage(packageName: String?): Boolean {
             if (packageName.isNullOrBlank()) return true
-            val lower = packageName.lowercase(Locale.ROOT)
+            val lower = packageName.trim().lowercase(Locale.ROOT)
             if (transientSystemExactPackages.contains(lower)) return true
             return transientSystemTokens.any { token -> lower.contains(token) }
         }
 
         fun isSensitivePackage(packageName: String?): Boolean {
             if (packageName.isNullOrBlank()) return false
-            val lower = packageName.lowercase(Locale.ROOT)
+            val lower = packageName.trim().lowercase(Locale.ROOT)
             if (sensitiveExactPackages.contains(lower)) return true
             return sensitivePackageTokens.any { token -> lower.contains(token) }
         }

@@ -1,5 +1,6 @@
 package com.sigmamath.solver.lens
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -63,12 +64,17 @@ class SmartLensTileService : TileService() {
                     )
                     startActivityAndCollapse(pi)
                 } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(intent)
+                    launchLegacyStartActivityAndCollapse(intent)
                 }
                 refreshTileState(expectedActive = false, expectedPaused = false)
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    private fun launchLegacyStartActivityAndCollapse(intent: Intent) {
+        startActivityAndCollapse(intent)
     }
 
     private fun refreshTileState(

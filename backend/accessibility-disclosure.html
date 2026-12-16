@@ -93,16 +93,16 @@
           <span data-lang="hi">Android एक्सेसिबिलिटी सेटिंग्स खोलने से पहले ऐप के अंदर स्पष्ट सहमति डायलॉग दिखाया जाता है।</span>
         </li>
         <li>
-          <span data-lang="en">Core in-app features (keyboard equation solver, 2D/3D graphs, formula library, history, camera scan, photo picker) work 100% without enabling Accessibility Service.</span>
-          <span data-lang="hi">ऐप के मुख्य फीचर्स (कीपैड सॉल्वर, ग्राफ़, सूत्र, इतिहास, कैमरा व गैलरी स्कैन) बिना एक्सेसिबिलिटी चालू किए भी 100% काम करते हैं।</span>
+          <span data-lang="en">Core in-app features (keyboard equation solver, 2D graphs, formula library, history, camera scan, photo picker) work 100% without enabling Accessibility Service.</span>
+          <span data-lang="hi">ऐप के मुख्य फीचर्स (कीपैड सॉल्वर, 2D ग्राफ़, सूत्र, इतिहास, कैमरा व गैलरी स्कैन) बिना एक्सेसिबिलिटी चालू किए भी 100% काम करते हैं।</span>
         </li>
         <li>
           <span data-lang="en">While active, <code>FloatingSmartLensService</code> runs as a transparent <code>specialUse</code> foreground service with a persistent notification and one-tap <em>Stop</em> button.</span>
           <span data-lang="hi">सक्रिय रहने के दौरान फ़्लोटिंग सर्विस एक स्पष्ट नोटिफिकेशन और <em>बंद करें (Stop)</em> बटन के साथ चलती है।</span>
         </li>
         <li>
-          <span data-lang="en">Zero internet permission &amp; zero passive background caching: SigmaMath declares <strong>no <code>INTERNET</code> permission</strong> in its Android manifest. <code>onAccessibilityEvent</code> only checks active package names to auto-hide over banking/sensitive apps and never logs or stores background app text.</span>
-          <span data-lang="hi">शून्य इंटरनेट अनुमति और शून्य बैकग्राउंड कैशिंग: SigmaMath ऐप में <strong><code>INTERNET</code> अनुमति ही नहीं है</strong>। <code>onAccessibilityEvent</code> केवल बैंकिंग/संवेदनशील ऐप्स की पहचान कर ओवरले छिपाने के लिए पैकेज नाम जाँचता है और कभी भी अन्य ऐप्स का टेक्स्ट सहेजता या लॉग नहीं करता।</span>
+          <span data-lang="en">Zero internet permission &amp; password-screen shielding: SigmaMath has <strong>no <code>INTERNET</code> permission</strong> in its final merged manifest. <code>onAccessibilityEvent</code> checks active package names only to auto-hide over banking/sensitive apps and never caches background text; both Accessibility extraction and screenshot OCR skip visible password fields (<code>isPassword</code>) alongside Android's <code>FLAG_SECURE</code> protection.</span>
+          <span data-lang="hi">शून्य इंटरनेट अनुमति और पासवर्ड-स्क्रीन सुरक्षा: SigmaMath के अंतिम मर्ज्ड मैनिफ़ेस्ट में <strong><code>INTERNET</code> अनुमति नहीं है</strong>। <code>onAccessibilityEvent</code> केवल बैंकिंग/संवेदनशील ऐप्स पर ओवरले छिपाने के लिए पैकेज नाम जाँचता है और कभी बैकग्राउंड टेक्स्ट सहेजता नहीं है; एक्सेसिबिलिटी टेक्स्ट निष्कर्षण और स्क्रीनशॉट OCR दोनों ही दृश्य पासवर्ड फ़ील्ड (<code>isPassword</code>) तथा Android <code>FLAG_SECURE</code> सुरक्षा का पालन करते हैं।</span>
         </li>
       </ul>
 

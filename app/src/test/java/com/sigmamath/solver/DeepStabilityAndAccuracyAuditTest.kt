@@ -305,9 +305,31 @@ class DeepStabilityAndAccuracyAuditTest {
         val root = findRepoRoot() ?: return
 
         val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
-        assertFalse("Manifest must not declare INTERNET", manifest.contains("android.permission.INTERNET"))
+        val internetLines = manifest.lines().filter { it.contains("android.permission.INTERNET") }
+        assertTrue(
+            "Source manifest must only reference INTERNET with tools:node=\"remove\"",
+            internetLines.all { it.contains("""tools:node="remove"""") }
+        )
+        val netStateLines = manifest.lines().filter { it.contains("android.permission.ACCESS_NETWORK_STATE") }
+        assertTrue(
+            "Source manifest must only reference ACCESS_NETWORK_STATE with tools:node=\"remove\"",
+            netStateLines.all { it.contains("""tools:node="remove"""") }
+        )
         assertFalse("Manifest must not declare MEDIA_PROJECTION", manifest.contains("FOREGROUND_SERVICE_MEDIA_PROJECTION"))
         assertTrue("Manifest must enforce allowBackup=false", manifest.contains("""android:allowBackup="false""""))
+
+        listOf(
+            "app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml",
+            "app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+        ).forEach { relPath ->
+            val mergedFile = File(root, relPath)
+            if (mergedFile.exists()) {
+                val merged = mergedFile.readText()
+                assertFalse("Merged manifest $relPath must not contain INTERNET", merged.contains("android.permission.INTERNET"))
+                assertFalse("Merged manifest $relPath must not contain ACCESS_NETWORK_STATE", merged.contains("android.permission.ACCESS_NETWORK_STATE"))
+                assertFalse("Merged manifest $relPath must not contain datatransport components", merged.contains("com.google.android.datatransport"))
+            }
+        }
 
         val accDisclosure = File(root, "backend/accessibility-disclosure.html").readText()
         val privacyPolicy = File(root, "backend/privacy-policy.html").readText()

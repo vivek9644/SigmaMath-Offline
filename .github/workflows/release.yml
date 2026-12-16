@@ -141,10 +141,14 @@ jobs:
             fi
           done
 
-          # Enforce strictly offline zero-internet and zero-MediaProjection guarantees
-          for forbidden_net in "android.permission.INTERNET" "android.permission.ACCESS_NETWORK_STATE" "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"; do
-            if grep -q "$forbidden_net" "$MANIFEST"; then
-              echo "::error::Unexpected permission $forbidden_net found in AndroidManifest.xml."
+          # Enforce strictly offline zero-MediaProjection and tools:node="remove" for transitive network permissions
+          if grep -q "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" "$MANIFEST"; then
+            echo "::error::Unexpected permission FOREGROUND_SERVICE_MEDIA_PROJECTION found in AndroidManifest.xml."
+            exit 1
+          fi
+          for net_perm in "android.permission.INTERNET" "android.permission.ACCESS_NETWORK_STATE"; do
+            if grep "$net_perm" "$MANIFEST" | grep -qv 'tools:node="remove"'; then
+              echo "::error::Unexpected permission $net_perm declared without tools:node=\"remove\" in AndroidManifest.xml."
               exit 1
             fi
           done
@@ -163,17 +167,40 @@ jobs:
             fi
           done
 
-          echo "Verified: Policy-compliant manifest & aligned web disclosures (zero INTERNET, zero VIBRATE, zero MEDIA_PROJECTION, Read-Only Accessibility)."
+          echo "Verified: Source manifest & aligned web disclosures."
 
-      - name: Run Unit Tests Prior to Artifact Creation
+      - name: Run Unit Tests & Android Lint Prior to Artifact Creation
         run: |
-          echo "Running Robolectric and JUnit unit tests via pinned Gradle Wrapper..."
-          ./gradlew :app:testDebugUnitTest --no-daemon
+          echo "Running Robolectric, Room migration, JUnit tests, and Android Lint via pinned Gradle Wrapper..."
+          ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon
 
       - name: Build Debug & Release Binaries (APK & AAB)
         run: |
           echo "Building debug APK, release APK, and release AAB bundle via pinned Gradle Wrapper..."
           ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace --no-daemon
+
+      - name: Verify Merged Debug & Release Manifests (Zero Network Permissions & Zero DataTransport)
+        run: |
+          for MERGED in \
+            "app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml" \
+            "app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"; do
+            if [ ! -f "$MERGED" ]; then
+              echo "::error::Expected merged manifest missing at $MERGED"
+              exit 1
+            fi
+            for forbidden in \
+              "android.permission.INTERNET" \
+              "android.permission.ACCESS_NETWORK_STATE" \
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" \
+              "android.permission.VIBRATE" \
+              "com.google.android.datatransport"; do
+              if grep -q "$forbidden" "$MERGED"; then
+                echo "::error::Forbidden entry '$forbidden' leaked into merged manifest $MERGED!"
+                exit 1
+              fi
+            done
+          done
+          echo "Verified: Both debug and release merged manifests contain zero INTERNET, zero ACCESS_NETWORK_STATE, and zero datatransport components."
 
       - name: Sign and Align Release APK & AAB
         env:
@@ -305,7 +332,6 @@ jobs:
 
       - name: Publish Release to GitHub Releases
         id: publish_release
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -352,14 +378,13 @@ jobs:
       - name: Upload Artifacts (Actions Storage Backup)
         id: upload_artifact
         uses: actions/upload-artifact@v7
-        continue-on-error: true
         with:
           name: sigmamath-offline-binaries
           path: |
             app/build/outputs/apk/release/app-release-signed.apk
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
 
       - name: Clean Up Decoded Release Keystore
@@ -373,7 +398,10 @@ jobs:
           echo "### 🚀 SigmaMath Offline Android Release Build Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- **App Version:** \`v${{ steps.prep_asset.outputs.app_version }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Release APK:** \`${{ steps.prep_asset.outputs.release_apk_name }}\` (Signed, R8-optimized, ready to install)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Release AAB:** \`${{ steps.prep_asset.outputs.release_aab_name }}\` (Signed App Bundle for Google Play Store)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Debug APK:** \`${{ steps.prep_asset.outputs.debug_apk_name }}\` (Developer debug binary)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Architecture & Policy Status:** Offline-First On-Device Processing (zero AI/cloud solver calls, zero AdMob/analytics, no VIBRATE), Google Play Accessibility Prominent Disclosure & Photo Picker compliant." >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Verify Outputs:** \`${{ steps.verify_outputs.outcome }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **GitHub Release Publish:** \`${{ steps.publish_release.outcome }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Actions Artifact Upload:** \`${{ steps.upload_artifact.outcome }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Release APK:** \`${{ steps.prep_asset.outputs.release_apk_name }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Release AAB:** \`${{ steps.prep_asset.outputs.release_aab_name }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Debug APK:** \`${{ steps.prep_asset.outputs.debug_apk_name }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Architecture & Policy Status:** Offline-First On-Device Processing (merged-manifest verified: zero INTERNET, zero ACCESS_NETWORK_STATE, zero datatransport, zero VIBRATE), Google Play Accessibility Prominent Disclosure & Photo Picker compliant." >> "$GITHUB_STEP_SUMMARY"

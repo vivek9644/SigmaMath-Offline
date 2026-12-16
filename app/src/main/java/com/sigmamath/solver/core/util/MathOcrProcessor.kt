@@ -2,6 +2,7 @@ package com.sigmamath.solver.core.util
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -9,6 +10,9 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 data class OcrLiveNormalizedBox(
@@ -35,14 +39,23 @@ data class ReticleCropBounds(
  * - Raised superscript exponents (`x2` -> `x^2`, `(x+1)3` -> `(x+1)^3`)
  * - Vertical stacked fractions divided by a horizontal rule (`(numerator)/(denominator)`)
  * - Hindi Devanagari word problems seamlessly alongside English equations
+ * - Bounded per-task timeouts, cooperative cancellation, and task-completion-bound leases
+ *   so native JNI recognizers are never closed while an in-flight ML Kit task is still running.
  */
-class MathOcrProcessor {
+class MathOcrProcessor(
+    private val taskTimeoutMs: Long = DEFAULT_OCR_TASK_TIMEOUT_MS,
+    internal val onClientsClosedForTest: (() -> Unit)? = null
+) {
 
     @Volatile
     private var isClosed = false
     private var activeCalls = 0
     private var latinClient: TextRecognizer? = null
     private var devanagariClient: TextRecognizer? = null
+
+    fun isProcessorClosed(): Boolean = isClosed
+
+    internal fun activeLeaseCountForTest(): Int = synchronized(this) { activeCalls }
 
     fun getLatinClient(): TextRecognizer? = synchronized(this) {
         if (isClosed) return null
@@ -79,6 +92,9 @@ class MathOcrProcessor {
 
     fun close() {
         synchronized(this) {
+            if (isClosed && activeCalls == 0 && latinClient == null && devanagariClient == null) {
+                return
+            }
             isClosed = true
             if (activeCalls == 0) {
                 closeClientsLocked()
@@ -91,24 +107,82 @@ class MathOcrProcessor {
         try { devanagariClient?.close() } catch (_: Exception) {}
         latinClient = null
         devanagariClient = null
+        try { onClientsClosedForTest?.invoke() } catch (_: Exception) {}
+    }
+
+    private fun isCancelledOrClosed(): Boolean = isClosed || Thread.currentThread().isInterrupted
+
+    /**
+     * Awaits a GMS/ML Kit [Task] with a bounded timeout while tying lease release to actual task
+     * completion (`addOnCompleteListener`). Because `Tasks.await(task, timeout, unit)` does not
+     * cancel the underlying native ML Kit inference on timeout, deferring lease release until
+     * task completion prevents closing native recognizers while an in-flight call is still running.
+     */
+    internal fun <T> awaitTaskWithLease(
+        taskProvider: () -> Task<T>,
+        timeoutMs: Long = taskTimeoutMs
+    ): T? {
+        if (isCancelledOrClosed()) return null
+        if (!acquireLease()) return null
+
+        val released = AtomicBoolean(false)
+        fun releaseOnce() {
+            if (released.compareAndSet(false, true)) {
+                releaseLease()
+            }
+        }
+
+        val task = try {
+            taskProvider()
+        } catch (e: Exception) {
+            Logger.w("OCR task creation failed: ${e.message}", "MathOcrProcessor")
+            releaseOnce()
+            return null
+        }
+
+        try {
+            task.addOnCompleteListener(java.util.concurrent.Executor { runnable -> runnable.run() }) { releaseOnce() }
+        } catch (e: Exception) {
+            Logger.w("Failed to attach completion listener: ${e.message}", "MathOcrProcessor")
+            releaseOnce()
+            return null
+        }
+
+        return try {
+            Tasks.await(task, timeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            Logger.w("OCR task timed out after ${timeoutMs}ms (deferring client cleanup until task completes)", "MathOcrProcessor")
+            null
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Logger.d("OCR task interrupted during await", "MathOcrProcessor")
+            null
+        } catch (e: Exception) {
+            Logger.w("OCR task execution failed: ${e.message}", "MathOcrProcessor")
+            null
+        }
     }
 
     /**
      * Runs dual-script OCR synchronously (call from background/IO executor) with automatic
-     * 2D geometric math reconstruction and low-light / notebook contrast retry.
+     * 2D geometric math reconstruction, bounded per-task timeouts, cooperative cancellation,
+     * and low-light / notebook contrast retry.
      */
     fun recognizeBitmap(
         bitmap: Bitmap,
         forceHighContrastFallback: Boolean = true,
         preferDevanagariIfPresent: Boolean = true
     ): String {
+        if (isCancelledOrClosed()) return ""
         val primaryText = runDualRecognizerOnBitmap(bitmap, preferDevanagariIfPresent)
+        if (isCancelledOrClosed()) return primaryText
         if (!forceHighContrastFallback || (primaryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(primaryText))) {
             return primaryText
         }
 
         var enhanced: Bitmap? = null
         return try {
+            if (isCancelledOrClosed()) return primaryText
             enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
             val retryText = runDualRecognizerOnBitmap(enhanced, preferDevanagariIfPresent)
             val best = when {
@@ -130,33 +204,28 @@ class MathOcrProcessor {
         bitmap: Bitmap,
         preferDevanagariIfPresent: Boolean
     ): String {
-        if (!acquireLease()) return ""
-        return try {
-            val inputImage = InputImage.fromBitmap(bitmap, 0)
-            val latinTextObj = getLatinClient()?.let { client ->
-                try {
-                    Tasks.await(client.process(inputImage))
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            val latinReconstructed = latinTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
-
-            val devTextObj = if (preferDevanagariIfPresent) {
-                getDevanagariClient()?.let { client ->
-                    try {
-                        Tasks.await(client.process(inputImage))
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-            } else null
-            val devReconstructed = devTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
-
-            selectBestDualOcrResult(latinReconstructed, devReconstructed)
-        } finally {
-            releaseLease()
+        if (isCancelledOrClosed()) return ""
+        val inputImage = try {
+            InputImage.fromBitmap(bitmap, 0)
+        } catch (_: Exception) {
+            return ""
         }
+
+        val latinTextObj = getLatinClient()?.let { client ->
+            awaitTaskWithLease({ client.process(inputImage) })
+        }
+        val latinReconstructed = latinTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
+
+        if (isCancelledOrClosed()) return latinReconstructed
+
+        val devTextObj = if (preferDevanagariIfPresent) {
+            getDevanagariClient()?.let { client ->
+                awaitTaskWithLease({ client.process(inputImage) })
+            }
+        } else null
+        val devReconstructed = devTextObj?.let { reconstructMathText(it, sourceBitmap = bitmap) }?.trim().orEmpty()
+
+        return selectBestDualOcrResult(latinReconstructed, devReconstructed)
     }
 
     data class BoxedSnippet(
@@ -173,6 +242,8 @@ class MathOcrProcessor {
     }
 
     companion object {
+
+        const val DEFAULT_OCR_TASK_TIMEOUT_MS = 6_000L
 
         fun selectBestDualOcrResult(latinText: String, devanagariText: String): String {
             return mergeDualScriptOcrLines(latinText, devanagariText)

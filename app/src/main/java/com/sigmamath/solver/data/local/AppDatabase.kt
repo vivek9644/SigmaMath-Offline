@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FormulaBookmarkEntity::class
     ],
     version = 9,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 

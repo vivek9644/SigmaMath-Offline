@@ -72,23 +72,24 @@ internal fun reticleNormalizedRectFor(scope: CameraScanScope): NormalizedRect {
 class SafeCameraExecutor : java.util.concurrent.Executor {
     @Volatile
     private var isDisposed = false
-    private var executorService = Executors.newSingleThreadExecutor()
+    private val executorService: java.util.concurrent.ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SigmaMath-Camera").apply { isDaemon = true }
+    }
+
+    val isShutdown: Boolean
+        get() = isDisposed || executorService.isShutdown
 
     fun getExecutor(): java.util.concurrent.ExecutorService {
         synchronized(this) {
-            if (executorService.isShutdown || executorService.isTerminated) {
-                executorService = Executors.newSingleThreadExecutor()
-                isDisposed = false
-            }
             return executorService
         }
     }
 
     override fun execute(command: Runnable) {
         synchronized(this) {
-            if (!isDisposed) {
+            if (!isDisposed && !executorService.isShutdown) {
                 try {
-                    getExecutor().execute(command)
+                    executorService.execute(command)
                 } catch (_: java.util.concurrent.RejectedExecutionException) {
                     // Suppress during unbinding/teardown
                 }
@@ -98,6 +99,7 @@ class SafeCameraExecutor : java.util.concurrent.Executor {
 
     fun shutdown() {
         synchronized(this) {
+            if (isDisposed) return
             isDisposed = true
             try {
                 executorService.shutdown()

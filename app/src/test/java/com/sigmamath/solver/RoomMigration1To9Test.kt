@@ -131,11 +131,67 @@ class RoomMigration1To9Test {
             assertEquals("DEG|4|FRACTION", item.engineConfig)
             assertEquals(1, item.getSteps().size)
 
-            // Verify legacy columns were dropped in MIGRATION_7_8
-            val columns = listColumns(roomDb.openHelper.readableDatabase, "math_problems")
+            // Verify legacy columns were dropped in MIGRATION_7_8 and verify exact column types, NOT NULL, PK, indexes & FKs
+            val sqliteDb = roomDb.openHelper.readableDatabase
+            val columns = listColumns(sqliteDb, "math_problems")
             assertFalse("isAiGenerated must be dropped by v8", "isAiGenerated" in columns)
             assertFalse("syncStatus must be dropped by v8", "syncStatus" in columns)
             assertTrue("engineConfig must exist in v9", "engineConfig" in columns)
+
+            data class ColMeta(val type: String, val notNull: Int, val dflt: String?, val pk: Int)
+            fun readTableMeta(table: String): Map<String, ColMeta> {
+                val map = linkedMapOf<String, ColMeta>()
+                sqliteDb.query("PRAGMA table_info(`$table`)").use { c ->
+                    val nameIdx = c.getColumnIndex("name")
+                    val typeIdx = c.getColumnIndex("type")
+                    val nnIdx = c.getColumnIndex("notnull")
+                    val dfltIdx = c.getColumnIndex("dflt_value")
+                    val pkIdx = c.getColumnIndex("pk")
+                    while (c.moveToNext()) {
+                        map[c.getString(nameIdx)] = ColMeta(
+                            type = c.getString(typeIdx),
+                            notNull = c.getInt(nnIdx),
+                            dflt = if (c.isNull(dfltIdx)) null else c.getString(dfltIdx),
+                            pk = c.getInt(pkIdx)
+                        )
+                    }
+                }
+                return map
+            }
+
+            val mathMeta = readTableMeta("math_problems")
+            assertEquals(18, mathMeta.size)
+            assertEquals(ColMeta("INTEGER", 1, null, 1), mathMeta["id"])
+            assertEquals(ColMeta("TEXT", 1, null, 0), mathMeta["equation"])
+            assertEquals(ColMeta("TEXT", 0, null, 0), mathMeta["formulaUsed"])
+            assertEquals(ColMeta("INTEGER", 1, null, 0), mathMeta["timestamp"])
+            assertEquals(ColMeta("INTEGER", 1, null, 0), mathMeta["isFavorite"])
+            assertEquals(ColMeta("TEXT", 1, null, 0), mathMeta["difficulty"])
+            assertEquals(ColMeta("TEXT", 1, "'DEG|4|FRACTION'", 0), mathMeta["engineConfig"])
+
+            val customMeta = readTableMeta("custom_formulas")
+            assertEquals(9, customMeta.size)
+            assertEquals(ColMeta("TEXT", 1, null, 1), customMeta["id"])
+            assertEquals(ColMeta("INTEGER", 1, null, 0), customMeta["createdAt"])
+
+            val bookmarkMeta = readTableMeta("formula_bookmarks")
+            assertEquals(2, bookmarkMeta.size)
+            assertEquals(ColMeta("TEXT", 1, null, 1), bookmarkMeta["formulaId"])
+            assertEquals(ColMeta("INTEGER", 1, null, 0), bookmarkMeta["bookmarkedAt"])
+
+            // Verify no unexpected indexes or broken foreign keys exist on migrated tables
+            for (table in listOf("math_problems", "custom_formulas", "formula_bookmarks")) {
+                sqliteDb.query("PRAGMA foreign_key_list(`$table`)").use { fkCursor ->
+                    assertEquals(0, fkCursor.count)
+                }
+                sqliteDb.query("PRAGMA index_list(`$table`)").use { idxCursor ->
+                    // TEXT PK tables expose sqlite_autoindex_*; none should be unverified extra indexes
+                    while (idxCursor.moveToNext()) {
+                        val name = idxCursor.getString(idxCursor.getColumnIndex("name"))
+                        assertTrue("Unexpected index '$name' on $table", name.startsWith("sqlite_autoindex_"))
+                    }
+                }
+            }
 
             // Verify custom_formulas & formula_bookmarks tables created in MIGRATION_6_7 are usable
             roomDb.formulaDao().insertCustomFormula(

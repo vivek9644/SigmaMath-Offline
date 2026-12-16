@@ -238,6 +238,29 @@ class AuditRemediationVerificationTest {
         val derivRes = SolveMathUseCase.validateSolution(deriv, "d/dx(x^3)")
         assertEquals(MathValidationStatus.UNVERIFIED, derivRes.status)
         assertTrue(derivRes.isAccepted)
+
+        // Negative root and ± root verification + sign error rejection
+        val negRootOk = SolveMathUseCase.validateSolution(fakeSolution("x + 5 = 2", "x = -3", "Linear Equation"), "x + 5 = 2")
+        assertEquals(MathValidationStatus.VERIFIED, negRootOk.status)
+        val negRootBad = SolveMathUseCase.validateSolution(fakeSolution("x + 5 = 2", "x = 3", "Linear Equation"), "x + 5 = 2")
+        assertEquals(MathValidationStatus.INVALID, negRootBad.status)
+        val pmRootOk = SolveMathUseCase.validateSolution(fakeSolution("x^2 - 9 = 0", "x = ± 3", "Quadratic Equation"), "x^2 - 9 = 0")
+        assertEquals(MathValidationStatus.VERIFIED, pmRootOk.status)
+        val approxFractionOk = SolveMathUseCase.validateSolution(fakeSolution("3x = 1", "x = 1/3 (≈ 0.3333)", "Linear Equation"), "3x = 1")
+        assertEquals(MathValidationStatus.VERIFIED, approxFractionOk.status)
+    }
+
+    @Test
+    fun testCancelledOcrProcessorDiscardsBitmapRecognitionImmediately() {
+        val processor = MathOcrProcessor(taskTimeoutMs = 50L)
+        processor.close()
+        val dummyBitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            val result = processor.recognizeBitmap(dummyBitmap)
+            assertEquals("Closed/cancelled MathOcrProcessor must discard OCR and return empty string", "", result)
+        } finally {
+            dummyBitmap.recycle()
+        }
     }
 
     // =========================================================================

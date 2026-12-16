@@ -283,6 +283,8 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     private val ocrProcessorLock = Any()
     private var sharedOcrProcessor: MathOcrProcessor? = null
 
+    private val isServiceTornDown = java.util.concurrent.atomic.AtomicBoolean(false)
+
     @Volatile
     private var currentForegroundPackage: String? = null
 
@@ -315,6 +317,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        isServiceTornDown.set(false)
         instance = this
         Logger.i("SmartLensAccessibilityService connected and active", TAG)
     }
@@ -584,6 +587,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        isServiceTornDown.set(true)
         resetSensitiveOverlayLock()
         closeSharedOcrProcessor()
         return super.onUnbind(intent)
@@ -591,6 +595,7 @@ open class SmartLensAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isServiceTornDown.set(true)
         resetSensitiveOverlayLock()
         // Close immediately: MathOcrProcessor defers native client teardown until in-flight ML Kit tasks complete.
         closeSharedOcrProcessor()
@@ -880,10 +885,15 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         onResult: (detectedMath: String?, rawOcrText: String?, croppedBitmap: Bitmap?) -> Unit
     ) {
         captureScreenBitmap { fullBitmap ->
+            if (isServiceTornDown.get()) {
+                try { if (fullBitmap != null && !fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                onResult(null, null, null)
+                return@captureScreenBitmap
+            }
             onBitmapCaptured?.invoke()
             if (fullBitmap == null) {
                 executeOnOcrThread(onRejected = { onResult(null, null, null) }) {
-                    val fallbackText = extractTextAtPosition(screenX, screenY)
+                    val fallbackText = if (isServiceTornDown.get()) null else extractTextAtPosition(screenX, screenY)
                     onResult(fallbackText, fallbackText, null)
                 }
                 return@captureScreenBitmap
@@ -896,6 +906,11 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             ) {
                 try {
+                    if (isServiceTornDown.get() || isScreenProtectedFromScreenshot()) {
+                        try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                        onResult(null, null, null)
+                        return@executeOnOcrThread
+                    }
                     val cropLeft = (screenX - boxWidthPx / 2).coerceIn(0, (fullBitmap.width - 1).coerceAtLeast(0))
                     val cropTop = (screenY - boxHeightPx / 2).coerceIn(0, (fullBitmap.height - 1).coerceAtLeast(0))
                     val cropWidth = boxWidthPx.coerceIn(1, (fullBitmap.width - cropLeft).coerceAtLeast(1))
@@ -912,6 +927,11 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                             forceHighContrastFallback = true,
                             preferDevanagariIfPresent = true
                         )
+                        if (isServiceTornDown.get() || ocrProcessor.isProcessorClosed() || Thread.currentThread().isInterrupted) {
+                            try { if (!rawCropped.isRecycled) rawCropped.recycle() } catch (_: Exception) {}
+                            onResult(null, null, null)
+                            return@executeOnOcrThread
+                        }
                         val bestMath = selectBestOcrMathCandidate(combinedText)
                         onResult(bestMath, combinedText, rawCropped)
                     } catch (e: Exception) {
@@ -944,10 +964,15 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         onResult: (result: ContextTextDetectionResult?, croppedBitmap: Bitmap?) -> Unit
     ) {
         captureScreenBitmap { fullBitmap ->
+            if (isServiceTornDown.get()) {
+                try { if (fullBitmap != null && !fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                onResult(null, null)
+                return@captureScreenBitmap
+            }
             onBitmapCaptured?.invoke()
             if (fullBitmap == null) {
                 executeOnOcrThread(onRejected = { onResult(null, null) }) {
-                    val fallback = scanContextNearPoint(screenX.toFloat(), screenY.toFloat())
+                    val fallback = if (isServiceTornDown.get()) null else scanContextNearPoint(screenX.toFloat(), screenY.toFloat())
                     onResult(fallback, null)
                 }
                 return@captureScreenBitmap
@@ -960,6 +985,11 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             ) {
                 try {
+                    if (isServiceTornDown.get() || isScreenProtectedFromScreenshot()) {
+                        try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                        onResult(null, null)
+                        return@executeOnOcrThread
+                    }
                     val cropLeft = (screenX - boxWidthPx / 2).coerceIn(0, (fullBitmap.width - 1).coerceAtLeast(0))
                     val cropTop = (screenY - boxHeightPx / 2).coerceIn(0, (fullBitmap.height - 1).coerceAtLeast(0))
                     val cropWidth = boxWidthPx.coerceIn(1, (fullBitmap.width - cropLeft).coerceAtLeast(1))
@@ -976,6 +1006,11 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                             forceHighContrastFallback = true,
                             preferDevanagariIfPresent = true
                         )
+                        if (isServiceTornDown.get() || ocrProcessor.isProcessorClosed() || Thread.currentThread().isInterrupted) {
+                            try { if (!rawCropped.isRecycled) rawCropped.recycle() } catch (_: Exception) {}
+                            onResult(null, null)
+                            return@executeOnOcrThread
+                        }
                         val cropBounds = Rect(cropLeft, cropTop, cropLeft + cropWidth, cropTop + cropHeight)
                         val bestMath = selectBestOcrMathCandidate(combinedText)
                         val detected = if (!bestMath.isNullOrBlank()) {
@@ -1070,6 +1105,11 @@ open class SmartLensAccessibilityService : AccessibilityService() {
         onResult: (equations: List<String>, fullBitmap: Bitmap?) -> Unit
     ) {
         captureScreenBitmap { fullBitmap ->
+            if (isServiceTornDown.get()) {
+                try { if (fullBitmap != null && !fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                onResult(emptyList(), null)
+                return@captureScreenBitmap
+            }
             if (fullBitmap == null) {
                 onResult(emptyList(), null)
                 return@captureScreenBitmap
@@ -1082,12 +1122,22 @@ open class SmartLensAccessibilityService : AccessibilityService() {
                 }
             ) {
                 try {
+                    if (isServiceTornDown.get() || isScreenProtectedFromScreenshot()) {
+                        try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                        onResult(emptyList(), null)
+                        return@executeOnOcrThread
+                    }
                     val ocrProcessor = getOrCreateOcrProcessor()
                     val recognizedText = ocrProcessor.recognizeBitmap(
                         bitmap = fullBitmap,
                         forceHighContrastFallback = true,
                         preferDevanagariIfPresent = true
                     )
+                    if (isServiceTornDown.get() || ocrProcessor.isProcessorClosed() || Thread.currentThread().isInterrupted) {
+                        try { if (!fullBitmap.isRecycled) fullBitmap.recycle() } catch (_: Exception) {}
+                        onResult(emptyList(), null)
+                        return@executeOnOcrThread
+                    }
                     val ranked = mutableListOf<String>()
                     selectBestOcrMathCandidate(recognizedText)?.let { best ->
                         if (best.isNotBlank()) ranked.add(best)

@@ -175,16 +175,17 @@ class MathOcrProcessor(
     ): String {
         if (isCancelledOrClosed()) return ""
         val primaryText = runDualRecognizerOnBitmap(bitmap, preferDevanagariIfPresent)
-        if (isCancelledOrClosed()) return primaryText
+        if (isCancelledOrClosed()) return ""
         if (!forceHighContrastFallback || (primaryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(primaryText))) {
             return primaryText
         }
 
         var enhanced: Bitmap? = null
         return try {
-            if (isCancelledOrClosed()) return primaryText
+            if (isCancelledOrClosed()) return ""
             enhanced = ImageOptimizationUtil.enhanceLowLightAndNotebook(bitmap)
             val retryText = runDualRecognizerOnBitmap(enhanced, preferDevanagariIfPresent)
+            if (isCancelledOrClosed()) return ""
             val best = when {
                 retryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(retryText) -> retryText
                 primaryText.isNotBlank() && !ImageOptimizationUtil.isLikelyGarbledOcr(primaryText) -> primaryText

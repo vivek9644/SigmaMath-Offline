@@ -113,6 +113,8 @@ object InputIntelligenceManager {
     // 4. SENSITIVE APP MANAGER (Unified Banking, Password & DRM Shield)
     // ==========================================
     object SensitiveAppManager {
+        // Android package names are case-sensitive in practice, but normalize this lookup
+        // because isSensitivePackage() lowercases the incoming package before matching.
         private val sensitiveExactPackages = setOf(
             // UPI & Payments
             "com.google.android.apps.nbu.paisa.user", // Google Pay (Tez)
@@ -156,7 +158,7 @@ object InputIntelligenceManager {
             "com.oplus.appdetail",
             "com.android.vpndialogs",
             "com.android.certinstaller"
-        )
+        ).map { it.lowercase(Locale.ROOT) }.toSet()
 
         private val sensitivePackageTokens = listOf(
             "authenticator",

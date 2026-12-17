@@ -1,17 +1,13 @@
 package com.sigmamath.solver
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -40,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sigmamath.solver.lens.FloatingSmartLensService
 import com.sigmamath.solver.ui.components.OnboardingFlow
 import com.sigmamath.solver.ui.screens.FormulasScreen
 import com.sigmamath.solver.ui.screens.HistoryScreen
@@ -71,16 +67,17 @@ private enum class MainLegalDialog {
 private enum class SolverLaunchTarget {
     NONE,
     CAMERA_SCAN,
-    GRAPH_EXPLORER
+    GRAPH_EXPLORER,
+    VOICE_INPUT
 }
 
 data class PendingLaunchAction(
     val seq: Long = 0L,
     val openScanner: Boolean = false,
     val openGraph: Boolean = false,
+    val openVoiceInput: Boolean = false,
     val openTab: String? = null,
     val equation: String? = null,
-    val requestAudioPermission: Boolean = false,
     val showAccessibilityDisclosure: Boolean = false
 )
 
@@ -89,6 +86,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_TAB = "EXTRA_OPEN_TAB"
         const val EXTRA_OPEN_EQUATION = "EXTRA_OPEN_EQUATION"
         const val EXTRA_OPEN_GRAPH = "EXTRA_OPEN_GRAPH"
+        const val EXTRA_OPEN_VOICE_INPUT = "EXTRA_OPEN_VOICE_INPUT"
     }
 
     private var pendingLaunchAction by mutableStateOf(PendingLaunchAction())
@@ -155,26 +153,26 @@ class MainActivity : ComponentActivity() {
         if (targetIntent == null) return
         val openScanner = targetIntent.getBooleanExtra("OPEN_SCANNER", false)
         val openGraph = targetIntent.getBooleanExtra(EXTRA_OPEN_GRAPH, false)
+        val openVoiceInput = targetIntent.getBooleanExtra(EXTRA_OPEN_VOICE_INPUT, false)
         val openTab = targetIntent.getStringExtra(EXTRA_OPEN_TAB)
         val equation = targetIntent.getStringExtra(EXTRA_OPEN_EQUATION)
-        val requestAudio = targetIntent.getBooleanExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION", false)
         val showAccDisclosure = targetIntent.getBooleanExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE", false)
 
         if (openScanner) targetIntent.removeExtra("OPEN_SCANNER")
         if (openGraph) targetIntent.removeExtra(EXTRA_OPEN_GRAPH)
+        if (openVoiceInput) targetIntent.removeExtra(EXTRA_OPEN_VOICE_INPUT)
         if (openTab != null) targetIntent.removeExtra(EXTRA_OPEN_TAB)
         if (equation != null) targetIntent.removeExtra(EXTRA_OPEN_EQUATION)
-        if (requestAudio) targetIntent.removeExtra("EXTRA_REQUEST_RECORD_AUDIO_PERMISSION")
         if (showAccDisclosure) targetIntent.removeExtra("EXTRA_REQUEST_ACCESSIBILITY_DISCLOSURE")
 
-        if (openScanner || openGraph || openTab != null || !equation.isNullOrBlank() || requestAudio || showAccDisclosure) {
+        if (openScanner || openGraph || openVoiceInput || openTab != null || !equation.isNullOrBlank() || showAccDisclosure) {
             pendingLaunchAction = PendingLaunchAction(
                 seq = ++actionSeq,
                 openScanner = openScanner,
                 openGraph = openGraph,
+                openVoiceInput = openVoiceInput,
                 openTab = openTab,
                 equation = equation,
-                requestAudioPermission = requestAudio,
                 showAccessibilityDisclosure = showAccDisclosure
             )
         }
@@ -187,35 +185,41 @@ fun SigmaMathApp(
     pendingLaunchAction: PendingLaunchAction = PendingLaunchAction(),
     onLaunchActionConsumed: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     var currentTab by remember { mutableStateOf(ScreenTab.SOLVER) }
     var solverLaunchTarget by remember { mutableStateOf(SolverLaunchTarget.NONE) }
     var triggerAccessibilityDisclosure by remember { mutableStateOf(false) }
     val language by viewModel.language.collectAsStateWithLifecycle()
     val isHindi = language == "hi"
     val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
-
-    // Runtime Permission Launcher: RECORD_AUDIO
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            Toast.makeText(context, if (isHindi) "माइक्रोफ़ोन अनुमति स्वीकृत!" else "Microphone permission granted!", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, if (isHindi) "वॉइस इनपुट हेतु माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission is required for voice input", Toast.LENGTH_LONG).show()
-        }
-    }
-
     val showOnboarding = !userPrefs.hasAcceptedTermsAndPrivacy
+
+    // Automatically hide the floating Smart Lens bubble & hub while inside Solver/History/Formulas/Settings
+    // so it never overlaps in-app buttons (like Solve) or Settings, and restore when switching to Lens or leaving the app.
+    val shouldHideFloatingOverlayInApp = showOnboarding || currentTab != ScreenTab.SMART_LENS
+    LaunchedEffect(shouldHideFloatingOverlayInApp) {
+        FloatingSmartLensService.setOverlayHiddenInOwnApp(shouldHideFloatingOverlayInApp)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        FloatingSmartLensService.setOverlayHiddenInOwnApp(shouldHideFloatingOverlayInApp)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        FloatingSmartLensService.setOverlayHiddenInOwnApp(shouldHideFloatingOverlayInApp)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        FloatingSmartLensService.setOverlayHiddenInOwnApp(false)
+    }
+    DisposableEffect(Unit) {
+        onDispose { FloatingSmartLensService.setOverlayHiddenInOwnApp(false) }
+    }
 
     // Consume deep-link / overlay actions reliably ONLY after onboarding completes
     LaunchedEffect(pendingLaunchAction.seq, showOnboarding) {
         if (showOnboarding) return@LaunchedEffect
         val hasAction = pendingLaunchAction.openScanner ||
             pendingLaunchAction.openGraph ||
+            pendingLaunchAction.openVoiceInput ||
             pendingLaunchAction.openTab != null ||
             !pendingLaunchAction.equation.isNullOrBlank() ||
-            pendingLaunchAction.requestAudioPermission ||
             pendingLaunchAction.showAccessibilityDisclosure
         if (!hasAction) return@LaunchedEffect
 
@@ -240,14 +244,13 @@ fun SigmaMathApp(
             solverLaunchTarget = SolverLaunchTarget.CAMERA_SCAN
             currentTab = ScreenTab.SOLVER
         }
+        if (pendingLaunchAction.openVoiceInput) {
+            solverLaunchTarget = SolverLaunchTarget.VOICE_INPUT
+            currentTab = ScreenTab.SOLVER
+        }
         if (pendingLaunchAction.showAccessibilityDisclosure) {
             triggerAccessibilityDisclosure = true
             currentTab = ScreenTab.SMART_LENS
-        }
-        if (pendingLaunchAction.requestAudioPermission) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
         }
         onLaunchActionConsumed()
     }
@@ -307,9 +310,9 @@ fun SigmaMathApp(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = if (isHindi)
-                                "• 100% ऑफ़लाइन • शून्य इंटरनेट अनुमति: इस ऐप में इंटरनेट की अनुमति ही नहीं है। सभी गणित हल, कैमरा OCR और वॉइस सॉल्विंग पूरी तरह आपके फ़ोन पर चलते हैं।\n• कोई डेटा संग्रहण नहीं: आपका कोई भी प्रश्न, फ़ोटो, इतिहास या व्यक्तिगत जानकारी कभी किसी सर्वर पर नहीं भेजी जाती।\n• सुरक्षित रीड-ओनली लेंस: स्मार्ट लेंस केवल स्क्रीन के गणित टेक्स्ट को पढ़ने के लिए है और बैंकिंग व UPI ऐप्स पर स्वतः छिप जाता है।"
+                                "• 100% ऑफ़लाइन • शून्य इंटरनेट व माइक अनुमति: इस ऐप में इंटरनेट और माइक्रोफ़ोन (RECORD_AUDIO) की अनुमति ही नहीं है। सभी गणित हल और कैमरा OCR पूरी तरह आपके फ़ोन पर चलते हैं। वैकल्पिक 'बोलें' बटन फ़ोन के मानक कीबोर्ड वॉइस टाइपिंग पॉप-अप का उपयोग करता है।\n• कोई डेटा संग्रहण नहीं: आपका कोई भी प्रश्न, फ़ोटो, इतिहास या व्यक्तिगत जानकारी कभी किसी सर्वर पर नहीं भेजी जाती।\n• सुरक्षित रीड-ओनली लेंस: स्मार्ट लेंस केवल स्क्रीन के गणित टेक्स्ट को पढ़ने के लिए है और बैंकिंग व UPI ऐप्स पर स्वतः छिप जाता है।"
                             else
-                                "• 100% Offline • Zero Internet Permission: SigmaMath requests no internet permission at all. Every calculation, camera scan, and voice solve runs strictly on your device.\n• Zero Data Collection: Your equations, photos, and history never leave your phone.\n• Read-Only Privacy Shield: Smart Lens is a read-only math reader that automatically hides over banking and UPI apps.",
+                                "• 100% Offline • Zero Internet or Mic Permission: SigmaMath declares zero internet and zero microphone (RECORD_AUDIO) permissions. All math calculations and camera scans run strictly on your device; optional Voice uses Android's built-in system Voice Typing popup.\n• Zero Data Collection: Your equations, photos, and history never leave your phone.\n• Read-Only Privacy Shield: Smart Lens is a read-only math reader that automatically hides over banking and UPI apps.",
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp
                         )
@@ -505,6 +508,12 @@ fun SigmaMathApp(
                                 initialOpenGraph = solverLaunchTarget == SolverLaunchTarget.GRAPH_EXPLORER,
                                 onGraphOpened = {
                                     if (solverLaunchTarget == SolverLaunchTarget.GRAPH_EXPLORER) {
+                                        solverLaunchTarget = SolverLaunchTarget.NONE
+                                    }
+                                },
+                                initialOpenVoiceInput = solverLaunchTarget == SolverLaunchTarget.VOICE_INPUT,
+                                onVoiceInputOpened = {
+                                    if (solverLaunchTarget == SolverLaunchTarget.VOICE_INPUT) {
                                         solverLaunchTarget = SolverLaunchTarget.NONE
                                     }
                                 }

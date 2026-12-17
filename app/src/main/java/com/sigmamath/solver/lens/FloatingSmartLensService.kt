@@ -70,12 +70,21 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             private set
 
         @Volatile
+        var isHiddenInOwnApp: Boolean = false
+            private set
+
+        @Volatile
         var activeInstance: FloatingSmartLensService? = null
             private set
 
         fun setOverlayHiddenBySensitiveApp(hidden: Boolean) {
             isHiddenBySensitiveApp = hidden
-            activeInstance?.updateVisibilityForSensitiveApp(hidden)
+            activeInstance?.refreshOverlayVisibility()
+        }
+
+        fun setOverlayHiddenInOwnApp(hidden: Boolean) {
+            isHiddenInOwnApp = hidden
+            activeInstance?.refreshOverlayVisibility()
         }
 
         fun onForegroundAppChanged(packageName: String) {
@@ -143,10 +152,10 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     private var hoverLensView: HoverLensView? = null
     private var edgeDockHandleView: EdgeDockHandleView? = null
     private var ocrRequestEpoch: Long = 0L
-    private val autoStartVoiceSeq = mutableLongStateOf(0L)
+    private val useHubSystemKeyboard = mutableStateOf(false)
 
     private fun isOverlayAllowed(): Boolean =
-        shieldController.isOverlayAllowed(isRunning, isHiddenBySensitiveApp, isPausedByUser)
+        shieldController.isOverlayAllowed(isRunning, isHiddenBySensitiveApp, isPausedByUser, isHiddenInOwnApp)
 
     private fun invalidatePendingOcr() {
         ocrRequestEpoch++
@@ -273,10 +282,15 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
     }
 
-    fun updateVisibilityForSensitiveApp(hidden: Boolean) {
+    fun refreshOverlayVisibility() {
         serviceScope.launch(Dispatchers.Main) {
-            if (hidden) detachAllOverlaysTemporarily() else reattachBubbleIfAllowed()
+            if (isOverlayAllowed()) reattachBubbleIfAllowed() else detachAllOverlaysTemporarily()
         }
+    }
+
+    fun updateVisibilityForSensitiveApp(hidden: Boolean) {
+        isHiddenBySensitiveApp = hidden
+        refreshOverlayVisibility()
     }
 
     fun handleForegroundAppChanged(packageName: String) {
@@ -455,7 +469,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             layoutParams = ViewGroup.LayoutParams(sizePx, sizePx)
             contentDescription = SmartLensAccessibilityService.SIGMA_OVERLAY_IGNORE_TAG
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            if (isHiddenBySensitiveApp) visibility = View.GONE
+            if (!isOverlayAllowed()) visibility = View.GONE
         }
 
         val normalView = FrameLayout(this).apply {
@@ -614,6 +628,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         miniPillPresenter.hide(restoreBubble = false)
         lensGestureController.cancelIdleTimer()
         stateCoordinator.refreshLanguageFromPreferences()
+        if (mode != FloatingOverlayMode.QUICK_MENU) {
+            useHubSystemKeyboard.value = false
+        }
         stateCoordinator.overlayMode.value = mode
         if (hubView != null) {
             hubView?.visibility = View.VISIBLE
@@ -624,6 +641,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         }
         val (w, h) = overlayWindowManager.getDimensionsForMode(mode)
         val params = overlayWindowManager.createHubLayoutParams(w, h)
+        applyHubFocusabilityFlags(params, mode)
         hubView = createHubComposeView()
         if (!overlayWindowManager.addViewSafe(hubView!!, params)) {
             closeHub()
@@ -635,6 +653,9 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
     internal fun updateHubDimensions(mode: FloatingOverlayMode) {
         val p = overlayWindowManager.hubParams ?: return
         val v = hubView ?: return
+        if (mode != FloatingOverlayMode.QUICK_MENU) {
+            useHubSystemKeyboard.value = false
+        }
         val (w, h) = overlayWindowManager.getDimensionsForMode(mode)
         p.width = w
         p.height = h
@@ -646,30 +667,34 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
         p: android.view.WindowManager.LayoutParams,
         mode: FloatingOverlayMode
     ) {
-        // QUICK_MENU needs IME keyboard focus even when pinned; SOLUTION_DIALOG also allows inline editing when unpinned.
-        val needsKeyboardFocus = mode == FloatingOverlayMode.QUICK_MENU ||
-            (mode == FloatingOverlayMode.SOLUTION_DIALOG && !isHubPinned)
-        if (isHubPinned && !needsKeyboardFocus) {
-            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()) or
-                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            p.dimAmount = 0f
-        } else if (isHubPinned && needsKeyboardFocus) {
-            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) and
-                android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
-            p.dimAmount = 0f
-            p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        // QUICK_MENU suppresses Android IME keyboard (FLAG_NOT_FOCUSABLE) unless user explicitly toggled Phone Keyboard.
+        // Pinned windows also stay non-focusable unless Phone Keyboard is explicitly active so scrolling behind works.
+        val allowKeyboardFocus = mode == FloatingOverlayMode.QUICK_MENU && useHubSystemKeyboard.value
+        val shouldBeNotFocusable = if (mode == FloatingOverlayMode.QUICK_MENU) {
+            !allowKeyboardFocus
         } else {
-            p.flags = (p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
-                android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            isHubPinned
+        }
+
+        if (shouldBeNotFocusable) {
+            p.flags = p.flags or android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        } else {
+            p.flags = p.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        }
+
+        if (isHubPinned) {
+            p.flags = p.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+            p.dimAmount = 0f
+        } else {
+            p.flags = p.flags or android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
             p.dimAmount = 0.25f
-            if (needsKeyboardFocus) {
-                p.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
-            }
         }
     }
 
     fun closeHub() {
         isHubPinned = false
+        useHubSystemKeyboard.value = false
         invalidatePendingOcr()
         audioBridge.stop()
         stateCoordinator.cancelActiveSolve()
@@ -714,7 +739,7 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             val isHindi by stateCoordinator.isHindiState
             val clipboardSuggestion by stateCoordinator.clipboardMathSuggestion
             val scanCandidates by stateCoordinator.screenScanCandidates
-            val voiceTriggerSeq by autoStartVoiceSeq
+            val sysKeyboardEnabled by useHubSystemKeyboard
             var pinnedState by remember { mutableStateOf(isHubPinned) }
 
             FloatingQuickMenuAndSolutionDialog(
@@ -724,7 +749,14 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
                 currentSolution = solution,
                 isLoading = isLoading,
                 audioTutorEngine = audioBridge.getEngine(),
-                autoStartVoiceSeq = voiceTriggerSeq,
+                useSystemKeyboard = sysKeyboardEnabled,
+                onUseSystemKeyboardChange = { enabled ->
+                    useHubSystemKeyboard.value = enabled
+                    overlayWindowManager.hubParams?.let { p ->
+                        applyHubFocusabilityFlags(p, stateCoordinator.overlayMode.value)
+                        overlayWindowManager.updateViewLayoutSafe(hubView, p)
+                    }
+                },
                 isPinned = pinnedState,
                 onPinToggle = {
                     val nextPinned = !pinnedState
@@ -806,9 +838,11 @@ class FloatingSmartLensService : Service(), LensGestureController.Callbacks {
             SigmaActionId.AREA_SNIP -> areaSnipCoordinator.startAreaSnip()
             SigmaActionId.OCR_SCAN -> performScreenScan()
             SigmaActionId.VOICE_INPUT -> {
-                stateCoordinator.overlayMode.value = FloatingOverlayMode.QUICK_MENU
-                updateHubDimensions(FloatingOverlayMode.QUICK_MENU)
-                autoStartVoiceSeq.longValue = autoStartVoiceSeq.longValue + 1L
+                closeHub()
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(MainActivity.EXTRA_OPEN_VOICE_INPUT, true)
+                })
             }
             SigmaActionId.COPY_TEXT -> {
                 val toCopy = stateCoordinator.solution.value?.finalAnswer?.ifBlank { textToProcess } ?: textToProcess

@@ -1,19 +1,13 @@
 package com.sigmamath.solver.lens
 
-import android.Manifest
-import android.app.Activity
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import androidx.core.content.ContextCompat
 import com.sigmamath.solver.core.util.Logger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,49 +53,32 @@ class FloatingVoiceRecognizer(private val context: Context) {
         stopTimeoutRunnable = null
     }
 
-    fun hasAudioPermission(): Boolean {
-        return hasAudioPermission(context)
-    }
-
     companion object {
-        fun hasAudioPermission(context: Context): Boolean {
-            return ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
+        /**
+         * Builds a standard Google-Keyboard-style system speech dictation Intent (`ACTION_RECOGNIZE_SPEECH`).
+         * Supports both Hindi (`hi-IN`) and English (`en-IN`) without forcing offline-only voice packs.
+         */
+        fun buildSystemVoiceTypingIntent(isHindi: Boolean): Intent {
+            val languageTag = if (isHindi) "hi-IN" else "en-IN"
+            return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+                putExtra(
+                    RecognizerIntent.EXTRA_PROMPT,
+                    if (isHindi) "अपना गणितीय प्रश्न बोलें (जैसे: दो x प्लस पाँच बराबर पंद्रह)"
+                    else "Speak your math equation (e.g. 2x plus 5 equals 15)"
+                )
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
         }
 
-        /**
-         * Opens Android's Offline Speech Recognition / Voice Input settings screen directly
-         * with graceful fallbacks across OEMs so users can download Hindi/English offline packs.
-         */
-        fun openOfflineSpeechSettings(context: Context): Boolean {
-            val candidates = listOf(
-                Intent().apply {
-                    component = ComponentName(
-                        "com.google.android.googlequicksearchbox",
-                        "com.google.android.voicesearch.greco3.languagepack.InstallActivity"
-                    )
-                },
-                Intent("android.settings.VOICE_INPUT_SETTINGS"),
-                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
-                Intent(Settings.ACTION_LOCALE_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
-            )
-            for (intent in candidates) {
-                try {
-                    if (context !is Activity) {
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    if (intent.resolveActivity(context.packageManager) != null) {
-                        context.startActivity(intent)
-                        return true
-                    }
-                } catch (_: Exception) {
-                    // Try next fallback settings screen
-                }
+        fun isSystemVoiceTypingAvailable(context: Context): Boolean {
+            return try {
+                buildSystemVoiceTypingIntent(false).resolveActivity(context.packageManager) != null
+            } catch (_: Exception) {
+                false
             }
-            return false
         }
 
         private val ENGLISH_UNITS = mapOf(
@@ -482,17 +459,9 @@ class FloatingVoiceRecognizer(private val context: Context) {
 
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _voiceState.value = VoiceState.Error(
-                message = if (isHindi) "इस डिवाइस पर ऑफ़लाइन वॉइस पहचान उपलब्ध नहीं है। सेटिंग्स से वॉइस पैक जांचें।"
-                else "Offline speech recognition is not available. Check voice input settings.",
-                isOfflinePackIssue = true
-            )
-            return
-        }
-
-        if (!hasAudioPermission()) {
-            _voiceState.value = VoiceState.Error(
-                if (isHindi) "माइक्रोफ़ोन अनुमति आवश्यक है। कृपया ऑडियो अनुमति दें।"
-                else "Record audio permission required. Please allow microphone access."
+                message = if (isHindi) "इस डिवाइस पर वॉइस टाइपिंग उपलब्ध नहीं है।"
+                else "Voice typing is not available on this device.",
+                isOfflinePackIssue = false
             )
             return
         }
@@ -584,12 +553,11 @@ class FloatingVoiceRecognizer(private val context: Context) {
                 })
             }
 
-            val languageTag = if (isHindi) "hi-IN" else "en-US"
+            val languageTag = if (isHindi) "hi-IN" else "en-IN"
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)

@@ -579,8 +579,8 @@ class OverlayWindowManager(private val context: Context) {
                 Pair(w, h)
             }
             FloatingOverlayMode.QUICK_MENU -> {
-                val w = (screenWidth * 0.90f).toInt().coerceAtMost(dpToPx(380f))
-                val h = dpToPx(370f)
+                val w = (screenWidth * 0.92f).toInt().coerceAtMost(dpToPx(400f))
+                val h = (screenHeight * 0.64f).toInt().coerceIn(dpToPx(440f), dpToPx(540f))
                 Pair(w, h)
             }
             FloatingOverlayMode.SOLUTION_DIALOG -> {

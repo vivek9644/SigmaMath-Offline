@@ -25,19 +25,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,12 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,7 +80,8 @@ fun FloatingQuickMenuAndSolutionDialog(
     currentSolution: MathSolution?,
     isLoading: Boolean,
     audioTutorEngine: AudioTutorEngine,
-    autoStartVoiceSeq: Long = 0L,
+    useSystemKeyboard: Boolean = false,
+    onUseSystemKeyboardChange: (Boolean) -> Unit = {},
     isPinned: Boolean = false,
     onPinToggle: () -> Unit = {},
     onSolveEquation: (String) -> Unit,
@@ -144,9 +135,6 @@ fun FloatingQuickMenuAndSolutionDialog(
         dynamicColor = effectiveDynamicColor
     ) {
         val cs = MaterialTheme.colorScheme
-        var editedFieldValue by remember(currentEquation) {
-            mutableStateOf(TextFieldValue(currentEquation, TextRange(currentEquation.length)))
-        }
         var areStepsExpanded by remember(currentSolution, currentEquation) { mutableStateOf(true) }
         var copySuccess by remember(currentSolution, currentEquation) { mutableStateOf(false) }
 
@@ -227,19 +215,29 @@ fun FloatingQuickMenuAndSolutionDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            screenContext?.let { sc ->
-                                val badgeText = when (sc.contextType) {
-                                    ContextType.MATH_EQUATION -> if (isHindi) "गणित समीकरण पहचाना" else "Math Detected"
-                                    ContextType.TEXT_SNIPPET -> if (isHindi) "स्क्रीन टेक्स्ट पहचाना" else "Screen Text Detected"
-                                    else -> if (isHindi) "100% ऑफ़लाइन लेंस" else "100% Offline Lens"
-                                }
+                            if (mode == FloatingOverlayMode.SOLUTION_DIALOG && currentSolution != null) {
                                 Text(
-                                    text = badgeText,
+                                    text = if (isHindi) "100% ऑफ़लाइन • तैयार" else "100% Offline • Ready",
                                     color = cs.primary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1
                                 )
+                            } else {
+                                screenContext?.let { sc ->
+                                    val badgeText = when (sc.contextType) {
+                                        ContextType.MATH_EQUATION -> if (isHindi) "गणित समीकरण पहचाना" else "Math Detected"
+                                        ContextType.TEXT_SNIPPET -> if (isHindi) "स्क्रीन टेक्स्ट पहचाना" else "Screen Text Detected"
+                                        else -> if (isHindi) "100% ऑफ़लाइन लेंस" else "100% Offline Lens"
+                                    }
+                                    Text(
+                                        text = badgeText,
+                                        color = cs.primary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -459,7 +457,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                                         ).show()
                                     },
                                     onEditEquation = {
-                                        val eqToEdit = editedFieldValue.text.ifBlank { currentEquation }
+                                        val eqToEdit = currentEquation.ifBlank { currentSolution.problem }
                                         if (onEditEquation != null) {
                                             onEditEquation(eqToEdit)
                                         } else {
@@ -481,7 +479,7 @@ fun FloatingQuickMenuAndSolutionDialog(
                                         ).show()
                                     },
                                     onRefresh = {
-                                        onSolveEquation(editedFieldValue.text.ifBlank { currentEquation })
+                                        onSolveEquation(currentEquation.ifBlank { currentSolution.problem })
                                     },
                                     onOpenGraph = {
                                         val graphExpr = currentSolution.graphData?.functionExpression
@@ -501,7 +499,8 @@ fun FloatingQuickMenuAndSolutionDialog(
                                 QuickSolverInputSurface(
                                     currentEquation = currentEquation,
                                     isHindi = isHindi,
-                                    autoStartVoiceSeq = autoStartVoiceSeq,
+                                    useSystemKeyboard = useSystemKeyboard,
+                                    onUseSystemKeyboardChange = onUseSystemKeyboardChange,
                                     onSolveEquation = onSolveEquation
                                 )
                             }
@@ -528,147 +527,10 @@ fun FloatingQuickMenuAndSolutionDialog(
                             QuickSolverInputSurface(
                                 currentEquation = currentEquation,
                                 isHindi = isHindi,
-                                autoStartVoiceSeq = autoStartVoiceSeq,
+                                useSystemKeyboard = useSystemKeyboard,
+                                onUseSystemKeyboardChange = onUseSystemKeyboardChange,
                                 onSolveEquation = onSolveEquation
                             )
-                        }
-                    }
-                }
-
-                // Full inline equation editor (keyboard + digits 0-9 + cursor-aware symbols + 48dp targets)
-                if (mode == FloatingOverlayMode.SOLUTION_DIALOG && currentSolution != null && !isLoading) {
-                    Spacer(Modifier.height(4.dp))
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    Spacer(Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = editedFieldValue,
-                            onValueChange = { editedFieldValue = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = cs.onSurface,
-                                fontSize = 12.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            placeholder = {
-                                Text(
-                                    text = if (isHindi) "समीकरण सुधारें..." else "Edit equation...",
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    val target = editedFieldValue.text.trim()
-                                    if (target.isNotBlank()) onSolveEquation(target)
-                                }
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = cs.surfaceContainerHigh,
-                                unfocusedContainerColor = cs.surfaceContainerHigh,
-                                focusedBorderColor = cs.primary,
-                                unfocusedBorderColor = cs.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("floating_inline_edit_field")
-                        )
-
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = cs.secondaryContainer,
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    val eqToEdit = editedFieldValue.text.ifBlank { currentEquation }
-                                    if (onEditEquation != null) {
-                                        onEditEquation(eqToEdit)
-                                    } else {
-                                        onModeChange(FloatingOverlayMode.QUICK_MENU)
-                                    }
-                                }
-                                .testTag("floating_inline_open_quick_editor_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = if (isHindi) "पूरा एडिटर खोलें" else "Open full editor",
-                                    tint = cs.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = cs.primary,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    val target = editedFieldValue.text.trim()
-                                    if (target.isNotBlank()) onSolveEquation(target)
-                                }
-                                .testTag("floating_inline_solve_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                Text(
-                                    text = if (isHindi) "हल ✓" else "Solve ✓",
-                                    color = cs.onPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-                    val mathSymbols = listOf("+", "-", "×", "÷", "^", "√", "x", "y", "(", ")", "=", "²")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        mathSymbols.forEach { sym ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = cs.surfaceContainerHigh,
-                                border = BorderStroke(0.5.dp, cs.outlineVariant),
-                                modifier = Modifier
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        val insert = formatFloatingSymbolInsert(sym)
-                                        val curText = editedFieldValue.text
-                                        val start = editedFieldValue.selection.min.coerceIn(0, curText.length)
-                                        val end = editedFieldValue.selection.max.coerceIn(start, curText.length)
-                                        val updated = curText.substring(0, start) + insert + curText.substring(end)
-                                        val newCursor = start + insert.length
-                                        editedFieldValue = TextFieldValue(updated, TextRange(newCursor))
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
-                                    Text(
-                                        text = sym,
-                                        color = cs.onSurface,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
                         }
                     }
                 }

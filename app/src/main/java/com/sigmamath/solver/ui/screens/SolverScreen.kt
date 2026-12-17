@@ -1,6 +1,8 @@
 package com.sigmamath.solver.ui.screens
 
-import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,9 +49,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -69,7 +67,6 @@ import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +75,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -121,7 +120,9 @@ fun SolverScreen(
     initialScanOpen: Boolean = false,
     onScanOpened: (() -> Unit)? = null,
     initialOpenGraph: Boolean = false,
-    onGraphOpened: (() -> Unit)? = null
+    onGraphOpened: (() -> Unit)? = null,
+    initialOpenVoiceInput: Boolean = false,
+    onVoiceInputOpened: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -168,59 +169,59 @@ fun SolverScreen(
         }
     }
 
-    val voiceRecognizer = remember { FloatingVoiceRecognizer(context) }
-    val voiceState by voiceRecognizer.voiceState.collectAsStateWithLifecycle()
-    val voiceRms by voiceRecognizer.rmsLevel.collectAsStateWithLifecycle()
-    val voicePartial by voiceRecognizer.partialText.collectAsStateWithLifecycle()
-    val voiceNormalizedPartial by voiceRecognizer.normalizedPartialText.collectAsStateWithLifecycle()
-
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            voiceRecognizer.startListening(isHindi = isHindi)
-        } else {
-            Toast.makeText(
-                context,
-                if (isHindi) "वॉइस इनपुट के लिए माइक्रोफ़ोन अनुमति आवश्यक है" else "Microphone permission required for voice input",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
-    var offlineVoicePackErrorMsg by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(voiceState) {
-        when (val state = voiceState) {
-            is com.sigmamath.solver.lens.VoiceState.Starting,
-            is com.sigmamath.solver.lens.VoiceState.Listening -> {
-                offlineVoicePackErrorMsg = null
-            }
-            is com.sigmamath.solver.lens.VoiceState.Success -> {
-                offlineVoicePackErrorMsg = null
-                textFieldValue = TextFieldValue(state.recognizedText, TextRange(state.recognizedText.length))
-                viewModel.onEquationChange(state.recognizedText)
-                voiceRecognizer.resetState()
+    // Google-Keyboard-style System Voice Typing Launcher (Hindi + English, no RECORD_AUDIO or offline-pack lock)
+    val voiceTypingLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull { !it.isNullOrBlank() }
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                val normalized = FloatingVoiceRecognizer.normalizeVoiceMathInput(spoken)
+                textFieldValue = TextFieldValue(normalized, TextRange(normalized.length))
+                viewModel.onEquationChange(normalized)
                 Toast.makeText(
                     context,
-                    if (isHindi) "सुना गया — जाँचें और 'हल करें' दबाएँ" else "Heard — review and tap Solve",
+                    if (isHindi) "सुना गया — जाँचें और 'हल करें' दबाएँ" else "Voice captured — review and tap Solve",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    if (isHindi) "कोई समीकरण स्पष्ट नहीं सुना गया" else "Could not recognize math equation",
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            is com.sigmamath.solver.lens.VoiceState.Error -> {
-                if (state.isOfflinePackIssue) {
-                    offlineVoicePackErrorMsg = state.message
-                } else {
-                    Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
-                }
-                voiceRecognizer.resetState()
-            }
-            else -> {}
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { voiceRecognizer.destroy() }
+    fun launchSystemVoiceTyping() {
+        if (!FloatingVoiceRecognizer.isSystemVoiceTypingAvailable(context)) {
+            Toast.makeText(
+                context,
+                if (isHindi) "इस डिवाइस पर वॉइस टाइपिंग उपलब्ध नहीं है" else "Voice typing unavailable on this device",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        try {
+            voiceTypingLauncher.launch(FloatingVoiceRecognizer.buildSystemVoiceTypingIntent(isHindi))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                if (isHindi) "इस डिवाइस पर वॉइस टाइपिंग उपलब्ध नहीं है" else "Voice typing unavailable on this device",
+                Toast.LENGTH_SHORT
+            ).show()
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                if (isHindi) "वॉइस टाइपिंग शुरू नहीं हो सकी" else "Unable to start voice typing",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     fun handleKeypadInsertion(symbol: String) {
@@ -282,6 +283,7 @@ fun SolverScreen(
     }
 
     var showKeypad by remember { mutableStateOf(uiState !is SolverUiState.Solved) }
+    val equationFocusRequester = remember { FocusRequester() }
     val equationInputInteractionSource = remember { MutableInteractionSource() }
     var showGraphExplorerDialog by remember { mutableStateOf(false) }
     var showUnitConverterDialog by remember { mutableStateOf(false) }
@@ -323,6 +325,13 @@ fun SolverScreen(
         if (initialOpenGraph) {
             showGraphExplorerDialog = true
             onGraphOpened?.invoke()
+        }
+    }
+
+    LaunchedEffect(initialOpenVoiceInput) {
+        if (initialOpenVoiceInput) {
+            launchSystemVoiceTyping()
+            onVoiceInputOpened?.invoke()
         }
     }
 
@@ -405,9 +414,6 @@ fun SolverScreen(
                     )
                 }
             }
-
-            val isVoiceActive = voiceState is com.sigmamath.solver.lens.VoiceState.Listening ||
-                voiceState is com.sigmamath.solver.lens.VoiceState.Starting
 
             BoxWithConstraints(
                 modifier = modifier
@@ -632,14 +638,27 @@ fun SolverScreen(
                                             }
                                         }
                                         IconButton(
-                                            onClick = { showKeypad = !showKeypad },
+                                            onClick = {
+                                                val nextShowKeypad = !showKeypad
+                                                showKeypad = nextShowKeypad
+                                                if (nextShowKeypad) {
+                                                    keyboardController?.hide()
+                                                } else {
+                                                    equationFocusRequester.requestFocus()
+                                                    keyboardController?.show()
+                                                }
+                                            },
                                             modifier = Modifier
                                                 .size(48.dp)
                                                 .testTag("toggle_keypad_btn")
                                         ) {
                                             Icon(
-                                                imageVector = if (showKeypad) Icons.Default.KeyboardHide else Icons.Default.Keyboard,
-                                                contentDescription = if (isHindi) "कीपैड टॉगल" else "Keypad Toggle",
+                                                imageVector = if (showKeypad) Icons.Default.Keyboard else Icons.Default.KeyboardHide,
+                                                contentDescription = if (showKeypad) {
+                                                    if (isHindi) "फ़ोन कीबोर्ड खोलें" else "Switch to Phone Keyboard"
+                                                } else {
+                                                    if (isHindi) "मैथ कीपैड दिखाएँ" else "Show Math Keypad"
+                                                },
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -654,6 +673,7 @@ fun SolverScreen(
                                             textFieldValue = newValue
                                             viewModel.onEquationChange(newValue.text)
                                         },
+                                        readOnly = showKeypad,
                                         interactionSource = equationInputInteractionSource,
                                         placeholder = {
                                             Text(
@@ -683,6 +703,7 @@ fun SolverScreen(
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .focusRequester(equationFocusRequester)
                                             .onFocusChanged { focusState ->
                                                 if (focusState.isFocused && showKeypad) {
                                                     keyboardController?.hide()
@@ -745,151 +766,6 @@ fun SolverScreen(
                                         }
                                     }
 
-                                    // Live Voice Waveform Bar
-                                    AnimatedVisibility(visible = isVoiceActive) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 8.dp)
-                                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                                .testTag("solver_voice_waveform_bar")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.height(22.dp)
-                                                ) {
-                                                    val multipliers = listOf(0.45f, 0.75f, 1.0f, 0.8f, 0.5f)
-                                                    multipliers.forEach { mul ->
-                                                        val barHeight = (6f + voiceRms * 16f * mul).coerceIn(5f, 22f).dp
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(4.dp)
-                                                                .height(barHeight)
-                                                                .clip(CircleShape)
-                                                                .background(MaterialTheme.colorScheme.primary)
-                                                        )
-                                                    }
-                                                }
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = if (voiceState is com.sigmamath.solver.lens.VoiceState.Starting) {
-                                                            if (isHindi) "माइक्रोफ़ोन तैयार हो रहा है..." else "Starting microphone..."
-                                                        } else if (voicePartial.isNotBlank()) {
-                                                            voicePartial
-                                                        } else {
-                                                            if (isHindi) "सुन रहा हूँ... अपना प्रश्न बोलें" else "Listening... Speak your math problem"
-                                                        },
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    if (voiceNormalizedPartial.isNotBlank() && voiceNormalizedPartial != voicePartial) {
-                                                        Text(
-                                                            text = voiceNormalizedPartial,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontFamily = FontFamily.Monospace,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                                FilledTonalButton(
-                                                    onClick = { voiceRecognizer.stopListening() },
-                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                    modifier = Modifier.heightIn(min = 48.dp)
-                                                ) {
-                                                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(if (isHindi) "रोकें" else "Stop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Inline Offline Voice Pack Recovery Card with direct Android Settings shortcut
-                                    AnimatedVisibility(visible = offlineVoicePackErrorMsg != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 8.dp)
-                                                .testTag("voice_offline_pack_banner")
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = offlineVoicePackErrorMsg.orEmpty(),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    IconButton(
-                                                        onClick = { offlineVoicePackErrorMsg = null },
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .testTag("voice_offline_pack_dismiss_btn")
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Default.Clear,
-                                                            contentDescription = if (isHindi) "बंद करें" else "Dismiss",
-                                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                }
-                                                FilledTonalButton(
-                                                    onClick = {
-                                                        val opened = FloatingVoiceRecognizer.openOfflineSpeechSettings(context)
-                                                        if (!opened) {
-                                                            Toast.makeText(
-                                                                context,
-                                                                if (isHindi) "वॉइस सेटिंग्स नहीं खुल सकीं" else "Could not open voice settings",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        }
-                                                    },
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .heightIn(min = 48.dp)
-                                                        .testTag("voice_offline_pack_settings_btn")
-                                                ) {
-                                                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(
-                                                        text = if (isHindi) "ऑफ़लाइन वॉइस पैक सेटिंग्स खोलें" else "Open Offline Voice Pack Settings",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
                                     Spacer(modifier = Modifier.height(10.dp))
 
                                     // Focused Input Actions: Scan (Camera/Gallery), Voice, and Solve CTA
@@ -922,15 +798,7 @@ fun SolverScreen(
                                         }
 
                                         FilledTonalButton(
-                                            onClick = {
-                                                if (isVoiceActive) {
-                                                    voiceRecognizer.stopListening()
-                                                } else if (FloatingVoiceRecognizer.hasAudioPermission(context)) {
-                                                    voiceRecognizer.startListening(isHindi = isHindi)
-                                                } else {
-                                                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                                }
-                                            },
+                                            onClick = { launchSystemVoiceTyping() },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .heightIn(min = 48.dp)
@@ -938,21 +806,13 @@ fun SolverScreen(
                                                 .testTag("voice_input_btn"),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = if (isVoiceActive) {
-                                                    MaterialTheme.colorScheme.errorContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceVariant
-                                                },
-                                                contentColor = if (isVoiceActive) {
-                                                    MaterialTheme.colorScheme.onErrorContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.tertiary
-                                                }
+                                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                contentColor = MaterialTheme.colorScheme.tertiary
                                             ),
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (isVoiceActive) Icons.Default.MicOff else Icons.Default.Mic,
+                                                imageVector = Icons.Default.Mic,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )

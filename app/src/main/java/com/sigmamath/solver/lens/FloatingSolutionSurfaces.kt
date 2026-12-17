@@ -83,9 +83,7 @@ internal fun MathSolutionSurface(
     val cs = MaterialTheme.colorScheme
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 420.dp),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Clean Status Header Banner (Zero duplicate controls — actions live in the unified bar below)
@@ -124,7 +122,7 @@ internal fun MathSolutionSurface(
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (isHindi) "100% ऑफ़लाइन त्वरित हल" else "100% Offline Instant Solution",
+                            text = if (isHindi) "ऑफ़लाइन हल" else "Offline Solution",
                             color = cs.onPrimaryContainer,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -155,7 +153,7 @@ internal fun MathSolutionSurface(
             }
         }
 
-        // Detected Equation Card (1-Tap Editable for any valid or OCR-detected equation)
+        // Detected Equation Card (clean read-only display; unified Edit lives in the action bar below)
         item {
             Card(
                 shape = RoundedCornerShape(12.dp),
@@ -163,53 +161,20 @@ internal fun MathSolutionSurface(
                 border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onEditEquation)
                     .testTag("floating_detected_equation_card")
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isHindi) "पहचाना गया समीकरण" else "DETECTED EQUATION",
-                            color = cs.primary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = cs.primaryContainer.copy(alpha = 0.85f),
-                            border = BorderStroke(0.8.dp, cs.primary.copy(alpha = 0.45f)),
-                            modifier = Modifier.testTag("floating_detected_eq_edit_badge")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = if (isHindi) "संपादित करें" else "Edit",
-                                    color = cs.onPrimaryContainer,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = if (isHindi) "पहचाना गया समीकरण" else "DETECTED EQUATION",
+                        color = cs.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = EquationNormalizer.toReadableMath(currentEquation.ifBlank { solution.problem }),
                         color = cs.onSurface,
-                        fontSize = 13.5.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }

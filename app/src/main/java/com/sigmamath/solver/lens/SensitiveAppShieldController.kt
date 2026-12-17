@@ -29,7 +29,12 @@ internal class SensitiveAppShieldController {
         delay(45L)
     }
 
-    fun isOverlayAllowed(isRunning: Boolean, isHiddenBySensitiveApp: Boolean, isPausedByUser: Boolean): Boolean {
-        return isRunning && !isHiddenBySensitiveApp && !isPausedByUser
+    fun isOverlayAllowed(
+        isRunning: Boolean,
+        isHiddenBySensitiveApp: Boolean,
+        isPausedByUser: Boolean,
+        isHiddenInOwnApp: Boolean = false
+    ): Boolean {
+        return isRunning && !isHiddenBySensitiveApp && !isPausedByUser && !isHiddenInOwnApp
     }
 }
